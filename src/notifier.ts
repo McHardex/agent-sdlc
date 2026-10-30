@@ -1,0 +1,20 @@
+/** Console NotifierPort — default when NOTIFY_WEBHOOK_URL is unset. */
+import type { NotifierPort } from "./ports.ts";
+
+/** Make https URLs clickable in terminals that support OSC 8 (Cursor/VS Code, iTerm, …). */
+function withClickableUrls(text: string): string {
+  return text.replace(/https?:\/\/[^\s)]+/g, (url) => {
+    return `\u001b]8;;${url}\u0007${url}\u001b]8;;\u0007`;
+  });
+}
+
+export const notifier: NotifierPort = {
+  async notify({ title, body }) {
+    console.log(`\nNOTIFY → ${title}`);
+    // URLs on their own line so terminals can turn them into links.
+    for (const line of body.split("\n")) {
+      console.log(withClickableUrls(line));
+    }
+    console.log("");
+  },
+};

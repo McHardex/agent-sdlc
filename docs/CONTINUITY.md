@@ -1,0 +1,111 @@
+# Continuity
+
+## North star
+Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are swappable. Coding uses a hosted coder (Cursor Cloud Agents first), not a DIY sandbox loop.
+
+## Locked
+- Budget: $100/month, $5/day guard, one coding job at a time until cost is known
+- Sandbox: **personal** GitHub + personal Cursor subscription (no company org / company Cursor)
+- Quality: definition of done, bot and human review follow-ups, acceptance criteria, retry caps
+- Priority: P0 / P1 / P2, queue instead of preempt; digest for low-signal noise later (Jev) — PR-ready and needs_you always notify now
+- MCP: design context via Figma MCP on the coder (no REST); later Jira/Sentry as granted
+- Morning briefing: one short unprompted update (manual first, scheduled later)
+
+## Current phase
+Move control plane + sandbox to personal GitHub, then Cloud Agents + Figma MCP. UC2 frozen.
+
+## Done
+- 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
+- 2026-10-30: Local demo checklist proven (classify, PR, duplicate, budget, needs_you, memory, notify, briefing).
+- 2026-10-30: Inngest `worker/ticket.received` runs the same checklist with fake plugs (ready → PR notify; `?` in text → needs_you).
+- 2026-10-30: Thin E2B CoderPort opens real PRs on company sandbox; GitHub auth via `gh auth token`.
+- 2026-10-31: Design = MCP-only (REST removed). Company org Cloud Agents path abandoned.
+
+## Test repo
+- **Old (company, abandoned for Cloud Agents):** `housinganywhere/agent-sdlc-sandbox`
+- **Next:** personal `owner/agent-sdlc` (or similar) under the user’s GitHub + Cursor GitHub App
+
+## UC1 done criteria (met on company sandbox; re-prove on personal)
+- `agent` issue → PR without pasting code
+- PR body includes `Fixes #N`; issue gets PR comment
+- Notify reaches webhook sink (or console)
+- Worker logs outcomes; budget/queue/dedupe remain
+- Plugs: GitHub tracker + CI, rules Jev, **Cloud Agents** coder, Figma MCP via brief URL
+
+## Next exact step
+1. Create private personal GitHub repo; push this tree; install Cursor GitHub App on that repo.
+2. Open that clone as the workspace (move this chat there).
+3. Set `TRACKER_REPO=you/repo` in `.env`.
+4. Swap CoderPort → Cloud Agents + enable Figma MCP; re-run UC1 E2E.
+
+## Blockers
+- Waiting on personal repo + Cursor GitHub App on that repo (company org App no longer in path)
+- Cursor Cloud Agent cost per run unknown
+- Slack-branded NotifierPort: deferred (use `NOTIFY_WEBHOOK_URL`)
+- GitHub webhooks: deferred (polling is enough)
+- Real Jev: deferred — rules stand-in is enough while building
+
+## Session log
+- 2026-10-30: Started build. User pastes code; agent guides.
+- 2026-10-30: First demo passed (classify, PR, duplicate).
+- 2026-10-30: Second demo passed (budget pause + needs_you).
+- 2026-10-30: MemoryPort demo passed (three jobs listed).
+- 2026-10-30: NotifierPort demo passed (PR + needs_you only; no budget spam).
+- 2026-10-30: Morning briefing demo passed (one digest from memory).
+- 2026-10-30: Inngest worker path passed (fake coder, two events).
+- 2026-10-30: Test repo created: housinganywhere/agent-sdlc-sandbox.
+- 2026-10-30: README seeded in sandbox (`Homepage title: Hello`).
+- 2026-10-30: Cloud Agents shows many HA repos but not agent-sdlc-sandbox yet.
+- 2026-10-30: Search for agent-sdlc returned nothing. User cannot access org app install settings.
+- 2026-10-30: User cannot ask org admin; need alternate to Cloud Agents for now.
+- 2026-10-30: Chose option B — temporary thin E2B CoderPort (not agent.ts DIY loop). Env already has E2B + GITHUB_TOKEN.
+- 2026-10-30: Thin coder proven: PR https://github.com/housinganywhere/agent-sdlc-sandbox/pull/1 (ran with gh auth token; .env fine-grained PAT lacked repo access).
+- 2026-10-30: Locked GitHub auth to `gh auth token` for local runs; skipped HA fine-grained PAT approval.
+- 2026-10-30: Skipped personal Cursor; stay on company Cursor + temporary coder. Moving to quality/follow-up loop.
+- 2026-10-30: followUp proven on PR #1 branch (`pushed: true`); `worker/review.received` registered in Inngest.
+- 2026-10-30: TrackerPort stub + intake map proven (`SANDBOX-1` → `worker/ticket.received` payload).
+- 2026-10-30: Full intake→Inngest→thin coder E2E: PRs #2 and #3 (duplicate runs — need ticketId dedupe).
+- 2026-10-30: ticketId dedupe proven via demo-dedupe (`pr_opened` then `ignored_duplicate`).
+- 2026-10-30: Claim-before-code + Inngest concurrency 1; demo-dedupe still passes (second sees `running`).
+- 2026-10-30: Unregistered legacy `triageEvent` from live serve (personal-repo learning path offline).
+- 2026-10-30: Review classify proven (`needs_you` / `ignored_noise` / `followed_up`) via demo-review.
+- 2026-10-30: MemoryPort persists to `.data/jobs.json`; cross-process dedupe proven; `.gitignore` added.
+- 2026-10-30: Coder retry cap proven (recover after 2 fails; exhaust → needs_you after 3).
+- 2026-10-30: Morning briefing cron registered (`0 8 * * 1-5`); manual send reads persisted jobs (9 recorded).
+- 2026-10-30: Budget helper proven (`0 → 0.1 → 0.2`); worker reads spend; `pr_opened` records cost.
+- 2026-10-30: Budget pause proven (`spent 5 of 5`, coder not called).
+- 2026-10-30: DoD stub proven (valid PR URL+task ok; empty task / bad URL fail); wired into runJob retry loop.
+- 2026-10-30: Intake cron registered (`*/15`); fixed intake.ts top-level await so worker can import it.
+- 2026-10-30: Checkpoint commit `2725bfe` on `main` (no `.env` / `.data`). Starting Slack NotifierPort.
+- 2026-10-30: Slack skipped as non-critical; marked deferred. Resume on UC1 core hardening.
+- 2026-10-30: Intake skips tickets with memory status running/pr_opened/needs_you (SANDBOX-1 → skipped: 1, sent: 0).
+- 2026-10-30: Added JSDoc/policy comments on ports + runJob/intake/dod/budget/coder/worker/memory.
+- 2026-10-30: Monthly $100 cap added beside daily $5; pause demos pass (month + day).
+- 2026-10-30: Queue-if-busy: ready tickets become `queued` while any job is `running` (demo: coderCalls 0).
+- 2026-10-30: Queue drain: after slot frees, oldest queued runs (`jobState` latest-status); hermetic demo coded E then B.
+- 2026-10-30: Acceptance criteria in DoD + thin coder PR body (`## Acceptance`); missing body fails DoD.
+- 2026-10-30: PR body uses repo template when present (`prTemplate.ts`); otherwise Acceptance fallback.
+- 2026-10-30: DoD criteria coverage is content-based (any section); agent fallback is `## Agent verification`, not a fake Acceptance heading.
+- 2026-10-30: CiPort in quality gate (permissive default; scripted red→green / exhaust proven).
+- 2026-10-30: CI retries use followUp on same branch (demo: startCalls 2 across 2 jobs, followUpCalls 3).
+- 2026-10-30: CiObservation pass|fail|pending; pending skips followUp; `githubCi` live on sandbox PR#1 → pass (no checks).
+- 2026-10-30: Figma MCP authenticated (whoami ok). Sandbox file https://www.figma.com/design/cfP0AyuQwFo2CTEaWJFq7E on personal team. DesignPort stub added.
+- 2026-10-30: Documented MCP-vs-ports model (`docs/MCP_AND_PLUGS.md`); `plugs.ts` registry; Figma REST DesignPort (+ mock demo).
+- 2026-10-30: runJob pulls DesignPort into `## Design context` before coding; tracker has SANDBOX-UI-1 with Figma file key.
+- 2026-10-30: GitHub Issues TrackerPort (`TRACKER_REPO` + label `agent`); webhook NotifierPort (`NOTIFY_WEBHOOK_URL`); intake/worker use `loadPlugs()`.
+- 2026-10-30: Intake prints ticket id + title (and skips) instead of only event ids.
+- 2026-10-30: Intake prints ticket URL; ticket dedupe uses latest status (abandoned no longer blocks).
+- 2026-10-30: Every job finish logs `job <id>: <status>`; console notify uses clickable OSC-8 URLs.
+- 2026-10-30: PRs for `GH-N` tickets include `Fixes #N` so merge auto-closes the issue.
+- 2026-10-30: On `pr_opened` for `GH-N`, comment on the issue with the PR link.
+- 2026-10-30: Review intake polls open agent PRs for new comments → `worker/review.received`; briefing uses latest ticket status.
+- 2026-10-30: `send-briefing.ts` on demand; review followUp notifies.
+- 2026-10-30: Reverted P1-hold-for-digest — PR-ready always pings; Jev owns notify judgment.
+- 2026-10-30: JevPort (`jev.ts`) — classify + shouldNotify; renamed from mistaken “Jeff”.
+- 2026-10-30: Real Jev adapter (`jevAi.ts` / `typesafe-ai/jev`) behind plugs when `AI_GATEWAY_API_KEY` is set.
+- 2026-10-31: Deferred paying for Jev/OpenRouter; keep rules stand-in.
+- 2026-10-31: UC2 slice — MeetingPort + extract Action:/todos → tickets; meeting intake + cron hook; HOW_TO_RUN.md.
+- 2026-10-31: Freeze UC2 in intake cron; UC1 harden — notifySink, show-plugs, .env.example; coder empty-commit fix; E2E GH-6 → PR #7.
+- 2026-10-31: MCP-first design context — brief always carries Figma URL for get_design_context; REST token demoted to optional pre-fetch.
+- 2026-10-31: Removed Figma REST entirely; design context = MCP on Cloud Agents only.
+- 2026-10-31: Decision — recreate sandbox under personal GitHub + personal Cursor sub; drop company org as dependency.
