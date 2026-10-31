@@ -15,7 +15,7 @@ Meetings (UC2) are **frozen**.
 1. App: `npx tsx src/index.ts`
 2. Inngest Dev: `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest`
 
-Optional local notify catcher (if `NOTIFY_WEBHOOK_URL` points at it):
+If `NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify`, also run the local catcher (otherwise the webhook is down — the worker still prints the PR link to the console and comments on the issue):
 
 ```bash
 npx tsx src/notifySink.ts
