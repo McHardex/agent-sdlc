@@ -35,9 +35,9 @@ export type Plugs = {
  * - SLACK_WEBHOOK_URL → Slack incoming webhook NotifierPort
  * - else NOTIFY_WEBHOOK_URL → generic HTTP webhook NotifierPort
  * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (cron poll off)
- * - AI_GATEWAY_API_KEY → real TypeSafe Jev; else rules stand-in
+ * - JEV_API_KEY → real TypeSafe Jev; else rules stand-in
  * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip
- * - JEV_MODE=rules forces the stand-in even if a gateway key is set
+ * - JEV_MODE=rules forces the stand-in even if JEV_API_KEY is set
  */
 export function loadPlugs(): Plugs {
   const design: DesignPort = stubDesign;

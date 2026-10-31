@@ -41,6 +41,6 @@ Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Wor
 | `SLACK_WEBHOOK_URL` | Notifier | Slack |
 | `NOTIFY_WEBHOOK_URL` | Notifier | generic webhook |
 | | Design | brief URL → MCP on coder |
-| | Jev | rules stand-in (`AI_GATEWAY_API_KEY` → real Jev) |
+| `JEV_API_KEY` | Jev | real TypeSafe Jev (rules stand-in if unset) |
 
 Issue bodies: `designFileKey:` / `designNodeId:` or a Figma URL.
