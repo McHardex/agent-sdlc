@@ -13,7 +13,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-UC1 close-out on personal repo. UC2 frozen until you ask.
+**UC1 done** on personal repo (architecture + live Jev). UC2 frozen until you ask.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -48,7 +48,7 @@ UC1 close-out on personal repo. UC2 frozen until you ask.
 - Deferred (out of UC1): Jira live smoke, Slack, stable host, UC2 meetings
 
 ## Next exact step
-Commit TypeSafe Jev adapter (`JEV_API_KEY` → api.typesafe.ai). Then mark UC1 done — no UC2 until you ask.
+UC1 complete. Waiting on you for anything else (Jira / Slack / host / UC2 / stress test).
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
