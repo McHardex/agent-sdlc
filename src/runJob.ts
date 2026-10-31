@@ -160,7 +160,7 @@ export async function runJob(input: RunJobInput): Promise<{
   const finish = async (
     status: string,
     detail: string,
-    extras?: { branch?: string },
+    extras?: { branch?: string; agentId?: string },
   ) => {
     // Always say what happened — silent exits make the system feel broken.
     const who = ticketId ?? eventId;
@@ -183,6 +183,7 @@ export async function runJob(input: RunJobInput): Promise<{
         ? {
             repoUrl,
             ...(extras?.branch ? { branch: extras.branch } : {}),
+            ...(extras?.agentId ? { agentId: extras.agentId } : {}),
           }
         : {}),
     });
@@ -285,7 +286,12 @@ export async function runJob(input: RunJobInput): Promise<{
   }
 
   let lastError = "unknown coder error";
-  let opened: { prUrl: string; prBody: string; branch: string } | null = null;
+  let opened: {
+    prUrl: string;
+    prBody: string;
+    branch: string;
+    agentId?: string;
+  } | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
   let needsCiFix = false;
 
@@ -300,6 +306,8 @@ export async function runJob(input: RunJobInput): Promise<{
           repoUrl,
           branch: opened.branch,
           comment: `Fix CI failure: ${lastError}`,
+          ...(opened.agentId ? { agentId: opened.agentId } : {}),
+          prUrl: opened.prUrl,
         });
         needsCiFix = false;
       }
@@ -322,17 +330,9 @@ export async function runJob(input: RunJobInput): Promise<{
         continue;
       }
 
-      // Company CI is observed, not owned.
+      // CI is observed, not owned. Pending checks (e.g. Bugbot) must not
+      // block "PR ready" — Cloud Agents / humans can finish CI later.
       const checks = await ci.observePullRequest({ prUrl: opened.prUrl });
-      if (checks.outcome === "pending") {
-        lastError = checks.detail;
-        console.log(
-          `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} CI pending:`,
-          lastError,
-        );
-        needsCiFix = false;
-        continue;
-      }
       if (checks.outcome === "fail") {
         lastError = checks.detail;
         console.log(
@@ -342,9 +342,16 @@ export async function runJob(input: RunJobInput): Promise<{
         needsCiFix = true;
         continue;
       }
+      if (checks.outcome === "pending") {
+        console.log(
+          `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} CI pending (still opening PR):`,
+          checks.detail,
+        );
+      }
 
       const result = await finish("pr_opened", opened.prUrl, {
         branch: opened.branch,
+        ...(opened.agentId ? { agentId: opened.agentId } : {}),
       });
       if (!isDrain) await drainOldestQueued(input);
       return result;

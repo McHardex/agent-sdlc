@@ -5,14 +5,15 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 
 ## Locked
 - Budget: $100/month, $5/day guard, one coding job at a time until cost is known
-- Sandbox: **personal** GitHub + personal Cursor subscription (no company org / company Cursor)
-- Quality: definition of done, bot and human review follow-ups, acceptance criteria, retry caps
-- Priority: P0 / P1 / P2, queue instead of preempt; digest for low-signal noise later (Jev) — PR-ready and needs_you always notify now
-- MCP: design context via Figma MCP on the coder (no REST); later Jira/Sentry as granted
+- Sandbox: **personal** GitHub + personal Cursor subscription
+- Roles: **manager** = this app (tickets, budget, notify); **coder** = Cloud Agents only
+- Tickets: `TrackerPort` — GitHub Issues now; **Jira / Linear later** as adapters (same `Ticket` shape)
+- Design: Figma MCP on Cloud Agents (no REST)
+- Quality: DoD, review follow-ups, acceptance criteria, retry caps
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-Move control plane + sandbox to personal GitHub, then Cloud Agents + Figma MCP. UC2 frozen.
+UC1 **working** on personal repo (manager → Cloud Agents). Next product plug when you want it: Jira TrackerPort. UC2 frozen.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -22,24 +23,25 @@ Move control plane + sandbox to personal GitHub, then Cloud Agents + Figma MCP. 
 - 2026-10-31: Design = MCP-only (REST removed). Company org Cloud Agents path abandoned.
 
 ## Test repo
-- **Old (company, abandoned for Cloud Agents):** `housinganywhere/agent-sdlc-sandbox`
-- **Next:** personal `owner/agent-sdlc` (or similar) under the user’s GitHub + Cursor GitHub App
+- **Active:** https://github.com/McHardex/agent-sdlc (private, personal)
+- **Old (abandoned for Cloud Agents):** `housinganywhere/agent-sdlc-sandbox`
 
-## UC1 done criteria (met on company sandbox; re-prove on personal)
-- `agent` issue → PR without pasting code
+## UC1 done criteria (met on personal)
+- `agent` issue → PR without pasting code ([GH-5](https://github.com/McHardex/agent-sdlc/issues/5) → [PR #6](https://github.com/McHardex/agent-sdlc/pull/6))
 - PR body includes `Fixes #N`; issue gets PR comment
 - Notify reaches webhook sink (or console)
 - Worker logs outcomes; budget/queue/dedupe remain
 - Plugs: GitHub tracker + CI, rules Jev, **Cloud Agents** coder, Figma MCP via brief URL
 
 ## Next exact step
-1. Create private personal GitHub repo; push this tree; install Cursor GitHub App on that repo.
-2. Open that clone as the workspace (move this chat there).
-3. Set `TRACKER_REPO=you/repo` in `.env`.
-4. Swap CoderPort → Cloud Agents + enable Figma MCP; re-run UC1 E2E.
+1. Commit/push local manager+coder changes to `McHardex/agent-sdlc` when you ask.
+2. When you want multi-tracker: add Jira → `Ticket` adapter in `plugs.ts` (do not teach the worker Jira).
 
 ## Blockers
-- Waiting on personal repo + Cursor GitHub App on that repo (company org App no longer in path)
+- Jira/Linear adapters not built yet (port is ready; GitHub works)
+- (cleared) Manager E2E — [issue #5](https://github.com/McHardex/agent-sdlc/issues/5) → Cloud Agents → [PR #6](https://github.com/McHardex/agent-sdlc/pull/6) (`Fixes #5`); pending CI no longer blocks PR-ready
+- (cleared) Cloud Agents API — [PR #4](https://github.com/McHardex/agent-sdlc/pull/4)
+- (cleared) UI proof — [issue #2](https://github.com/McHardex/agent-sdlc/issues/2) → [PR #3](https://github.com/McHardex/agent-sdlc/pull/3)
 - Cursor Cloud Agent cost per run unknown
 - Slack-branded NotifierPort: deferred (use `NOTIFY_WEBHOOK_URL`)
 - GitHub webhooks: deferred (polling is enough)
@@ -109,3 +111,6 @@ Move control plane + sandbox to personal GitHub, then Cloud Agents + Figma MCP. 
 - 2026-10-31: MCP-first design context — brief always carries Figma URL for get_design_context; REST token demoted to optional pre-fetch.
 - 2026-10-31: Removed Figma REST entirely; design context = MCP on Cloud Agents only.
 - 2026-10-31: Decision — recreate sandbox under personal GitHub + personal Cursor sub; drop company org as dependency.
+- 2026-10-31: Personal repo `McHardex/agent-sdlc`; Cloud Agents PR #1; Figma MCP proven on Tife file.
+- 2026-10-31: `cloudAgentsCoder` + `resolveCoder` — `CURSOR_API_KEY` selects Cloud Agents over E2B.
+- 2026-10-31: Manager E2E GH-5 → PR #6; pending CI treated as PR-ready; Jev ignores `?` inside URLs; TrackerPort docs for Jira-later.

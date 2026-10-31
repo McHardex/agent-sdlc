@@ -23,8 +23,9 @@ export type Plugs = {
 
 /**
  * Resolve plugs from env.
- * - TRACKER_REPO=owner/name → GitHub Issues TrackerPort (label TRACKER_LABEL, default agent)
+ * - TRACKER_REPO=owner/name → GitHub Issues (Jira/Linear = later TrackerPort adapters)
  * - Design: stub only — Figma context via coder MCP (no REST)
+ * - Coder: resolveCoder() / CURSOR_API_KEY → Cloud Agents (not chosen here)
  * - NOTIFY_WEBHOOK_URL → HTTP webhook NotifierPort
  * - AI_GATEWAY_API_KEY → real TypeSafe Jev; else rules stand-in
  * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip

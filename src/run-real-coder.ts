@@ -3,7 +3,7 @@ import { runJob } from "./runJob.ts";
 import { permissiveCi } from "./ci.ts";
 import { memory } from "./memory.ts";
 import { notifier } from "./notifier.ts";
-import { coder } from "./coder.ts";
+import { resolveCoder } from "./resolveCoder.ts";
 import type { ClassifierPort } from "./ports.ts";
 
 const classifier: ClassifierPort = {
@@ -12,16 +12,20 @@ const classifier: ClassifierPort = {
   },
 };
 
+const repoUrl =
+  process.env.TRACKER_REPO_URL?.trim() ||
+  "https://github.com/McHardex/agent-sdlc.git";
+
 const result = await runJob({
   eventId: `evt-real-${Date.now()}`,
-  text: "Change the homepage title to Hello from agent",
-  repoUrl: "https://github.com/housinganywhere/agent-sdlc-sandbox.git",
+  text: "Change the homepage title to Hello from Cloud Agents",
+  repoUrl,
   dailySpendUsd: 0,
   dailyCapUsd: 5,
   monthlySpendUsd: 0,
   monthlyCapUsd: 100,
   classifier,
-  coder,
+  coder: resolveCoder(),
   memory,
   notifier,
   ci: permissiveCi,
