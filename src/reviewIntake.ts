@@ -15,25 +15,31 @@ import {
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
 
+function allowedPrUrl(prUrl: string): boolean {
+  // Skip demo / foreign repos left in local job memory from early tests.
+  if (/github\.com\/example\//i.test(prUrl)) return false;
+  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
+  if (!allowed) return true;
+  const match = prUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
+  return Boolean(match && match[1].toLowerCase() === allowed);
+}
+
+function isOpenPrJob(job: JobRecord): boolean {
+  return Boolean(
+    job.status === "pr_opened" &&
+      job.repoUrl &&
+      job.branch &&
+      /^https:\/\/github\.com\/.+\/pull\/\d+/.test(job.detail) &&
+      allowedPrUrl(job.detail),
+  );
+}
+
 function openPrJobs(jobs: JobRecord[]): JobRecord[] {
   const latest = latestByTicketId(jobs);
-  const fromTickets = [...latest.values()].filter(
-    (job) =>
-      job.status === "pr_opened" &&
-      job.repoUrl &&
-      job.branch &&
-      /^https:\/\/github\.com\/.+\/pull\/\d+/.test(job.detail),
-  );
+  const fromTickets = [...latest.values()].filter(isOpenPrJob);
 
   // Also include pr_opened rows without ticketId (rare demos).
-  const orphans = jobs.filter(
-    (job) =>
-      !job.ticketId &&
-      job.status === "pr_opened" &&
-      job.repoUrl &&
-      job.branch &&
-      /^https:\/\/github\.com\/.+\/pull\/\d+/.test(job.detail),
-  );
+  const orphans = jobs.filter((job) => !job.ticketId && isOpenPrJob(job));
 
   const byPr = new Map<string, JobRecord>();
   for (const job of [...fromTickets, ...orphans]) {
@@ -76,10 +82,20 @@ export async function pollAndSendReviews({
   const newIds: string[] = [];
 
   for (const job of jobs) {
-    const comments = await listComments({
-      prUrl: job.detail,
-      newerThan: job.createdAt,
-    });
+    let comments: Awaited<ReturnType<typeof listComments>>;
+    try {
+      comments = await listComments({
+        prUrl: job.detail,
+        newerThan: job.createdAt,
+      });
+    } catch (error) {
+      console.log(
+        "skip review poll",
+        job.detail,
+        error instanceof Error ? error.message : String(error),
+      );
+      continue;
+    }
 
     for (const comment of comments) {
       if (isIgnorableReviewComment(comment)) continue;

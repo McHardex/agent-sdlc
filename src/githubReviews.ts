@@ -28,6 +28,10 @@ async function githubGet<T>({
       "X-GitHub-Api-Version": "2022-11-28",
     },
   });
+  if (res.status === 404) {
+    // Missing / inaccessible PR (demo URLs, other orgs, deleted branches).
+    return [] as T;
+  }
   if (!res.ok) {
     throw new Error(`GitHub reviews API ${res.status}: ${await res.text()}`);
   }
