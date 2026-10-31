@@ -4,6 +4,5 @@ import { sendMorningBriefing } from "./briefing.ts";
 import { memory } from "./memory.ts";
 import { loadPlugs } from "./plugs.ts";
 
-const { notifier } = loadPlugs();
-
+const { notifier } = await loadPlugs();
 await sendMorningBriefing({ memory, notifier });

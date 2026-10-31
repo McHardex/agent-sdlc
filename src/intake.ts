@@ -4,6 +4,7 @@ import type { MemoryPort, Ticket, TrackerPort } from "./ports.ts";
 import { memory as defaultMemory } from "./memory.ts";
 import { latestByTicketId } from "./jobState.ts";
 import { loadPlugs } from "./plugs.ts";
+import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
 
@@ -37,7 +38,7 @@ function summarizeTicket(ticket: Ticket) {
  * Used by the intake cron and by `npx tsx src/intake.ts`.
  */
 export async function pollAndSendTickets({
-  tracker = loadPlugs().tracker,
+  tracker,
   memory = defaultMemory,
   send = (events: Parameters<typeof inngest.send>[0]) => inngest.send(events),
 }: {
@@ -45,11 +46,28 @@ export async function pollAndSendTickets({
   memory?: MemoryPort;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
+  if (!(await isAcceptingWork())) {
+    log.info("intake", "Skipping — workspace not running");
+    return {
+      picked: [] as ReturnType<typeof summarizeTicket>[],
+      skipped: [] as Array<ReturnType<typeof summarizeTicket> & {
+        reason: string;
+        ageMinutes: number;
+      }>,
+      eventIds: [] as string[],
+      count: 0,
+      skippedCount: 0,
+      staleCleared: 0,
+      skippedNotRunning: true as const,
+    };
+  }
+
+  const resolvedTracker = tracker ?? (await loadPlugs()).tracker;
   log.info("intake", "Looking for new tickets");
   // Free stuck running/queued before deciding what to skip — otherwise we stay stuck forever.
   const staleCleared = await clearStaleJobs({ memory });
 
-  const tickets = await tracker.listAssigned();
+  const tickets = await resolvedTracker.listAssigned();
   const jobs = await memory.listJobs();
   const latest = latestByTicketId(jobs);
 

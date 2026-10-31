@@ -36,24 +36,31 @@ type RunResponse = {
   };
 };
 
-function apiKey(): string {
-  const key = process.env.CURSOR_API_KEY?.trim();
-  if (!key) throw new Error("CURSOR_API_KEY is required for Cloud Agents coder");
-  return key;
+/** Workspace override for the active coder instance (one workspace at a time). */
+let cursorApiKeyOverride: string | undefined;
+
+export function setCursorApiKeyOverride(key: string | undefined) {
+  cursorApiKeyOverride = key?.trim() || undefined;
 }
 
-function authHeader(): string {
-  return `Basic ${Buffer.from(`${apiKey()}:`).toString("base64")}`;
+function resolveCursorApiKey(override?: string): string {
+  const key =
+    override?.trim() ||
+    cursorApiKeyOverride ||
+    process.env.CURSOR_API_KEY?.trim();
+  if (!key) throw new Error("CURSOR_API_KEY is required for Cloud Agents coder");
+  return key;
 }
 
 async function cursorFetch(
   path: string,
   init?: RequestInit,
 ): Promise<Response> {
+  const authHeader = `Basic ${Buffer.from(`${resolveCursorApiKey()}:`).toString("base64")}`;
   return fetch(`${API}${path}`, {
     ...init,
     headers: {
-      Authorization: authHeader(),
+      Authorization: authHeader,
       Accept: "application/json",
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
@@ -231,8 +238,40 @@ async function waitForRun({
   throw new Error(`Cloud Agent timed out after ${MAX_WAIT_MS}ms`);
 }
 
-export function canUseCloudAgentsCoder(): boolean {
-  return Boolean(process.env.CURSOR_API_KEY?.trim());
+export function canUseCloudAgentsCoder(apiKey?: string): boolean {
+  return Boolean(
+    apiKey?.trim() ||
+      cursorApiKeyOverride ||
+      process.env.CURSOR_API_KEY?.trim(),
+  );
+}
+
+/** Coder bound to a specific API key (workspace override). */
+export function createCloudAgentsCoder({
+  apiKey,
+}: {
+  apiKey?: string;
+} = {}): CoderPort {
+  return {
+    async startTask(args) {
+      const prev = cursorApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentsCoder.startTask(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+    async followUp(args) {
+      const prev = cursorApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentsCoder.followUp(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+  };
 }
 
 type AgentUsageReport = {

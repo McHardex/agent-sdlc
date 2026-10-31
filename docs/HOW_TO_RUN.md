@@ -10,9 +10,13 @@
 
 Meetings (UC2) are **frozen**.
 
+## Operator UI (workspaces)
+
+Open **http://localhost:3000/** after the app is up. Create/switch workspaces, set the coding repo + plug overrides, then **Start**. See [USAGE.md](./USAGE.md). State lives under `.data/workspaces/` and `.data/active.json` (gitignored). Env remains the deploy default; workspace settings override.
+
 ## Always need these two
 
-1. App: `npx tsx src/index.ts`
+1. App: `npx tsx src/index.ts` → operator at `http://localhost:3000/`
 2. Inngest Dev: `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest`
 
 If `NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify`, also run the local catcher (otherwise the webhook is down — the worker still prints the PR link to the console and comments on the issue):

@@ -1,12 +1,16 @@
 /** Persist which PR review comment ids we already forwarded to the worker. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getActive, workspaceReviewSeenPath } from "./workspace.ts";
 
-const filePath = path.join(process.cwd(), ".data", "review-seen.json");
+async function seenFile(): Promise<string> {
+  const { workspaceId } = await getActive();
+  return workspaceReviewSeenPath(workspaceId);
+}
 
 async function load(): Promise<string[]> {
   try {
-    const raw = await readFile(filePath, "utf8");
+    const raw = await readFile(await seenFile(), "utf8");
     const data = JSON.parse(raw) as { ids?: string[] };
     return data.ids ?? [];
   } catch {
@@ -15,8 +19,9 @@ async function load(): Promise<string[]> {
 }
 
 async function save(ids: string[]) {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify({ ids }, null, 2));
+  const file = await seenFile();
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify({ ids }, null, 2));
 }
 
 export async function listSeenReviewCommentIds(): Promise<Set<string>> {

@@ -17,6 +17,7 @@ import {
   listSeenReviewCommentIds,
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
+import { getEffectiveSettings, isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
 export function verifyGithubSignature({
@@ -41,8 +42,16 @@ export function verifyGithubSignature({
   }
 }
 
+let cachedAgentLabel = "agent";
+
+export async function refreshWebhookAgentLabel() {
+  const settings = await getEffectiveSettings();
+  cachedAgentLabel = settings.trackerLabel || "agent";
+  return cachedAgentLabel;
+}
+
 function agentLabel(): string {
-  return process.env.TRACKER_LABEL?.trim() || "agent";
+  return cachedAgentLabel || process.env.TRACKER_LABEL?.trim() || "agent";
 }
 
 function issueHasAgentLabel(issue: {
@@ -68,6 +77,15 @@ export async function handleGithubWebhookEvent({
 }): Promise<{ handled: boolean; detail: string; eventIds?: string[] }> {
   if (eventName === "ping") {
     return { handled: true, detail: "pong" };
+  }
+
+  await refreshWebhookAgentLabel();
+
+  if (!(await isAcceptingWork())) {
+    log.info("github-webhook", "Ignoring event — workspace not running", {
+      eventName,
+    });
+    return { handled: true, detail: "skipped_not_running" };
   }
 
   if (eventName === "issues") {

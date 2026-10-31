@@ -1,5 +1,5 @@
 /**
- * Adapter registry — bind each port to one concrete plug at process start.
+ * Adapter registry — bind each port to one concrete plug from active workspace + env.
  * Design context is MCP on the coder (Cloud Agents), not REST pre-fetch.
  */
 import type { CiPort, DesignPort, NotifierPort, TrackerPort } from "./ports.ts";
@@ -10,17 +10,17 @@ import { tracker as fakeTracker } from "./tracker.ts";
 import {
   canUseGithubTracker,
   codingRepoFromTicketText,
+  createGitHubIssuesTracker,
   createGitHubLabeledIssuesTracker,
+  parseOwnerRepo,
 } from "./githubTracker.ts";
-import {
-  canUseJiraTracker,
-  createJiraTracker,
-} from "./jiraTracker.ts";
+import { createJiraTracker } from "./jiraTracker.ts";
 import { notifier as consoleNotifier } from "./notifier.ts";
 import { createWebhookNotifier } from "./webhookNotifier.ts";
 import { createSlackNotifier } from "./slackNotifier.ts";
 import { createRulesJev, type JevPort } from "./jev.ts";
-import { canUseJevAi, createJevAi } from "./jevAi.ts";
+import { createJevAi } from "./jevAi.ts";
+import { getEffectiveSettings } from "./workspace.ts";
 
 export type Plugs = {
   tracker: TrackerPort;
@@ -30,61 +30,78 @@ export type Plugs = {
   jev: JevPort;
 };
 
+export type PlugsSummary = {
+  tickets: string;
+  ticketIntake: string;
+  coder: string;
+  alerts: string;
+  judgment: string;
+  checks: string;
+  codingRepoUrl: string;
+  workspace: string;
+  runState: string;
+};
+
 /**
- * Resolve plugs from env.
- * - JIRA_BASE_URL + JIRA_EMAIL + JIRA_API_TOKEN → Jira TrackerPort
- * - else GitHub auth → labeled Issues search (repoUrl from each issue)
+ * Resolve plugs from active workspace overrides on top of env defaults.
+ * - Workspace tracker github → single codingRepoUrl issues list
+ * - Workspace tracker jira → Jira TrackerPort (repo from issue text or workspace codingRepoUrl)
  * - Design: stub only — Figma context via coder MCP (no REST)
- * - Coder: resolveCoder() / CURSOR_API_KEY → Cloud Agents (not chosen here)
- * - SLACK_WEBHOOK_URL → Slack incoming webhook NotifierPort
- * - else NOTIFY_WEBHOOK_URL → generic HTTP webhook NotifierPort
- * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (15m poll backup)
- * - JEV_API_KEY (TypeSafe console) → real Jev via api.typesafe.ai; else rules stand-in
- * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip
- * - JEV_MODE=rules forces the stand-in even if JEV_API_KEY is set
+ * - Coder: resolveCoder() / cursorApiKey → Cloud Agents (not chosen here)
+ * - Notifier / Jev / webhook secret from workspace || env
  */
-export function loadPlugs(): Plugs {
+export async function loadPlugs(): Promise<Plugs> {
+  const settings = await getEffectiveSettings();
   const design: DesignPort = stubDesign;
 
   const ci: CiPort =
     process.env.CI_MODE === "permissive" ? permissiveCi : githubCi;
 
-  const label = process.env.TRACKER_LABEL?.trim() || "agent";
+  const label = settings.trackerLabel || "agent";
+  const codingRepo = settings.codingRepoUrl.trim();
 
   let tracker: TrackerPort = fakeTracker;
-  if (canUseJiraTracker()) {
-    const baseUrl = process.env.JIRA_BASE_URL!.trim();
-    const email = process.env.JIRA_EMAIL!.trim();
-    const apiToken = process.env.JIRA_API_TOKEN!.trim();
-    // Jira has no git repo on the issue — require repoUrl:/repo: in the description,
-    // or JIRA_DEFAULT_REPO_URL as a last-resort default for that tracker only.
-    const jiraFallbackRepo =
-      process.env.JIRA_DEFAULT_REPO_URL?.trim() || undefined;
-    tracker = createJiraTracker({
-      baseUrl,
-      email,
-      apiToken,
-      jql:
-        process.env.JIRA_JQL?.trim() ||
-        "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC",
-      resolveRepoUrl: (body) =>
-        codingRepoFromTicketText(body) || jiraFallbackRepo,
-    });
-  } else if (canUseGithubTracker()) {
-    tracker = createGitHubLabeledIssuesTracker({ label });
+  if (settings.tracker === "jira") {
+    if (settings.jiraBaseUrl && settings.jiraEmail && settings.jiraApiToken) {
+      tracker = createJiraTracker({
+        baseUrl: settings.jiraBaseUrl,
+        email: settings.jiraEmail,
+        apiToken: settings.jiraApiToken,
+        jql: settings.jiraJql,
+        resolveRepoUrl: (body) =>
+          codingRepoFromTicketText(body) || codingRepo || undefined,
+      });
+    }
+  } else if (settings.tracker === "github") {
+    if (canUseGithubTracker() && codingRepo) {
+      const { owner, repo } = parseOwnerRepo(codingRepo);
+      tracker = createGitHubIssuesTracker({
+        ownerRepo: `${owner}/${repo}`,
+        label,
+      });
+    } else if (canUseGithubTracker()) {
+      // No coding repo set yet — fall back to labeled search (legacy/dev).
+      tracker = createGitHubLabeledIssuesTracker({ label });
+    }
   }
+  // tracker === "none" → fake
 
-  const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim();
-  const webhookUrl = process.env.NOTIFY_WEBHOOK_URL?.trim();
-  const notifier: NotifierPort = slackUrl
-    ? createSlackNotifier({ webhookUrl: slackUrl })
-    : webhookUrl
-      ? createWebhookNotifier({ url: webhookUrl })
-      : consoleNotifier;
+  const notifier: NotifierPort =
+    settings.notifier === "slack" && settings.slackWebhookUrl
+      ? createSlackNotifier({ webhookUrl: settings.slackWebhookUrl })
+      : settings.notifier === "webhook" && settings.notifyWebhookUrl
+        ? createWebhookNotifier({ url: settings.notifyWebhookUrl })
+        : settings.slackWebhookUrl
+          ? createSlackNotifier({ webhookUrl: settings.slackWebhookUrl })
+          : settings.notifyWebhookUrl
+            ? createWebhookNotifier({ url: settings.notifyWebhookUrl })
+            : consoleNotifier;
 
-  const forceRules = process.env.JEV_MODE === "rules";
+  const forceRules = settings.jevMode === "rules";
   const jev: JevPort =
-    !forceRules && canUseJevAi() ? createJevAi() : createRulesJev();
+    !forceRules && settings.jevApiKey
+      ? createJevAi({ apiKey: settings.jevApiKey })
+      : createRulesJev();
 
   return {
     tracker,
@@ -92,5 +109,62 @@ export function loadPlugs(): Plugs {
     ci,
     notifier,
     jev,
+  };
+}
+
+export async function describePlugs(): Promise<PlugsSummary> {
+  const settings = await getEffectiveSettings();
+  let tickets = "fake";
+  if (settings.tracker === "jira" && settings.jiraBaseUrl) {
+    tickets = `jira:${settings.jiraBaseUrl.replace(/^https?:\/\//, "")}`;
+  } else if (settings.tracker === "github" && settings.codingRepoUrl) {
+    try {
+      const { owner, repo } = parseOwnerRepo(settings.codingRepoUrl);
+      tickets = `github:${owner}/${repo}`;
+    } catch {
+      tickets = "github:invalid-repo";
+    }
+  } else if (settings.tracker === "github" && canUseGithubTracker()) {
+    tickets = "github:label-search";
+  } else if (settings.tracker === "none") {
+    tickets = "none";
+  }
+
+  const coder = settings.cursorApiKey
+    ? "cursor-cloud-agents"
+    : "missing-CURSOR_API_KEY";
+
+  const alerts =
+    settings.notifier === "slack" && settings.slackWebhookUrl
+      ? "slack"
+      : settings.notifier === "webhook" && settings.notifyWebhookUrl
+        ? "webhook"
+        : settings.slackWebhookUrl
+          ? "slack"
+          : settings.notifyWebhookUrl
+            ? "webhook"
+            : "console";
+
+  const judgment =
+    settings.jevMode === "rules"
+      ? "rules"
+      : settings.jevApiKey
+        ? "ai"
+        : "rules";
+
+  const ticketIntake = settings.githubWebhookSecret
+    ? "github-webhooks (+ 15m poll backup)"
+    : "polling every 15m";
+
+  return {
+    tickets,
+    ticketIntake,
+    coder,
+    alerts,
+    judgment,
+    checks: process.env.CI_MODE === "permissive" ? "permissive" : "github-checks",
+    codingRepoUrl: settings.codingRepoUrl,
+    workspace: settings.workspace.name,
+    runState: settings.runState,
   };
 }

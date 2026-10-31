@@ -54,50 +54,57 @@ export type SystemOneFn = (input: {
   model?: string;
 }) => Promise<SystemOneResponse>;
 
-function requireJevApiKey(): string {
-  const key = process.env.JEV_API_KEY?.trim();
+function resolveJevApiKey(override?: string): string {
+  const key = override?.trim() || process.env.JEV_API_KEY?.trim();
   if (!key) {
     throw new Error("JEV_API_KEY is required for real Jev (TypeSafe console key)");
   }
   return key;
 }
 
-async function callTypeSafeSystemOne({
-  state,
-  questions,
-  model = DEFAULT_MODEL,
-  fetchImpl = fetch,
-}: {
-  state: unknown;
-  questions: Record<string, ChoiceQuestion>;
-  model?: string;
-  fetchImpl?: typeof fetch;
-}): Promise<SystemOneResponse> {
-  const res = await fetchImpl(TYPESAFE_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${requireJevApiKey()}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ model, state, questions }),
-  });
-  if (!res.ok) {
-    const body = (await res.text()).slice(0, 400);
-    throw new Error(`TypeSafe Jev ${res.status}: ${body}`);
-  }
-  return (await res.json()) as SystemOneResponse;
+function makeTypeSafeSystemOne(apiKey: string): SystemOneFn {
+  return async ({
+    state,
+    questions,
+    model = DEFAULT_MODEL,
+    fetchImpl = fetch,
+  }: {
+    state: unknown;
+    questions: Record<string, ChoiceQuestion>;
+    model?: string;
+    fetchImpl?: typeof fetch;
+  }) => {
+    const res = await fetchImpl(TYPESAFE_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model, state, questions }),
+    });
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 400);
+      throw new Error(`TypeSafe Jev ${res.status}: ${body}`);
+    }
+    return (await res.json()) as SystemOneResponse;
+  };
 }
 
 export function createJevAi({
-  systemOne = callTypeSafeSystemOne,
+  apiKey,
+  systemOne,
   model = DEFAULT_MODEL,
 }: {
+  apiKey?: string;
   systemOne?: SystemOneFn;
   model?: string;
 } = {}): JevPort {
+  const resolvedKey = resolveJevApiKey(apiKey);
+  const callSystemOne = systemOne ?? makeTypeSafeSystemOne(resolvedKey);
+
   return {
     async classify({ text }): Promise<Classification> {
-      const result = await systemOne({
+      const result = await callSystemOne({
         model,
         state: text,
         questions: {
@@ -115,11 +122,16 @@ export function createJevAi({
         },
       });
 
-      const label = result.answers.label.choice as Classification["label"];
-      const priority = result.answers.priority.choice as Priority;
+      const labelAnswer = result.answers.label;
+      const priorityAnswer = result.answers.priority;
+      if (!labelAnswer || !priorityAnswer) {
+        throw new Error("TypeSafe Jev response missing label/priority answers");
+      }
+      const label = labelAnswer.choice as Classification["label"];
+      const priority = priorityAnswer.choice as Priority;
       const confidence =
-        result.answers.label.confidence ??
-        result.answers.label.probabilities?.[label] ??
+        labelAnswer.confidence ??
+        labelAnswer.probabilities?.[label] ??
         0.7;
 
       return { label, priority, confidence };
@@ -132,7 +144,7 @@ export function createJevAi({
       outcome: OutcomeKind;
       priority?: Priority;
     }) {
-      const result = await systemOne({
+      const result = await callSystemOne({
         model,
         state: {
           outcome,
@@ -150,12 +162,16 @@ export function createJevAi({
         },
       });
 
-      return result.answers.action.choice as NotifyAction;
+      const actionAnswer = result.answers.action;
+      if (!actionAnswer) {
+        throw new Error("TypeSafe Jev response missing action answer");
+      }
+      return actionAnswer.choice as NotifyAction;
     },
   };
 }
 
-/** True when JEV_API_KEY is set so we can call real TypeSafe Jev. */
-export function canUseJevAi(): boolean {
-  return Boolean(process.env.JEV_API_KEY?.trim());
+/** True when a Jev API key is available (arg, or JEV_API_KEY env). */
+export function canUseJevAi(apiKey?: string): boolean {
+  return Boolean(apiKey?.trim() || process.env.JEV_API_KEY?.trim());
 }

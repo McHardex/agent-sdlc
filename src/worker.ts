@@ -15,11 +15,8 @@ import { loadPlugs } from "./plugs.ts";
 import { resolveCoder } from "./resolveCoder.ts";
 import { findJobByPrUrl } from "./jobState.ts";
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
+import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
-
-const plugs = loadPlugs();
-const { notifier, jev } = plugs;
-const coder = resolveCoder();
 
 /** One coding job at a time — matches the $100/mo / unknown unit-cost guard. */
 export const ticketWorker = inngest.createFunction(
@@ -30,7 +27,19 @@ export const ticketWorker = inngest.createFunction(
     triggers: [{ event: "worker/ticket.received" }],
   },
   async ({ event, step }) => {
+    const accepting = await step.run("check-run-state", async () =>
+      isAcceptingWork(),
+    );
+    if (!accepting) {
+      log.info("ticket-worker", "Skipping — workspace not running", {
+        ticket: event.data.ticketId ?? null,
+      });
+      return { status: "skipped_not_running" };
+    }
+
     const result = await step.run("run-checklist", async () => {
+      const plugs = await loadPlugs();
+      const coder = await resolveCoder();
       log.info("ticket-worker", "Picked up a ticket", {
         ticket: event.data.ticketId ?? null,
         preview: String(event.data.text ?? "").slice(0, 80),
@@ -43,13 +52,13 @@ export const ticketWorker = inngest.createFunction(
         dailyCapUsd: DAILY_CAP_USD,
         monthlySpendUsd: await getMonthSpendUsd(),
         monthlyCapUsd: MONTHLY_CAP_USD,
-        classifier: jev,
-        jev,
+        classifier: plugs.jev,
+        jev: plugs.jev,
         coder,
         ci: plugs.ci,
         design: plugs.design,
         memory,
-        notifier,
+        notifier: plugs.notifier,
         ticketId: event.data.ticketId,
         designFileKey: event.data.designFileKey,
         designNodeId: event.data.designNodeId,
@@ -67,6 +76,20 @@ export const reviewWorker = inngest.createFunction(
     triggers: [{ event: "worker/review.received" }],
   },
   async ({ event, step }) => {
+    const accepting = await step.run("check-run-state", async () =>
+      isAcceptingWork(),
+    );
+    if (!accepting) {
+      log.info("review-worker", "Skipping — workspace not running", {
+        prUrl: event.data.prUrl ?? null,
+      });
+      return { status: "skipped_not_running" };
+    }
+
+    const plugs = await loadPlugs();
+    const { notifier, jev } = plugs;
+    const coder = await resolveCoder();
+
     const commentId = String(event.data.commentId ?? "");
     const isConflict = commentId.startsWith("conflict:");
     log.info(

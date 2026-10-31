@@ -11,7 +11,7 @@ if (!canUseJevAi()) {
   process.exit(1);
 }
 
-const plugs = loadPlugs();
+const plugs = await loadPlugs();
 console.log("plugs jev keyed", canUseJevAi() && process.env.JEV_MODE !== "rules");
 
 const jev = createJevAi();

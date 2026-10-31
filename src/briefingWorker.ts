@@ -3,8 +3,6 @@ import { sendMorningBriefing } from "./briefing.ts";
 import { memory } from "./memory.ts";
 import { loadPlugs } from "./plugs.ts";
 
-const { notifier } = loadPlugs();
-
 export const morningBriefing = inngest.createFunction(
   {
     id: "morning-briefing",
@@ -12,6 +10,7 @@ export const morningBriefing = inngest.createFunction(
   },
   async ({ step }) => {
     await step.run("send-briefing", async () => {
+      const { notifier } = await loadPlugs();
       await sendMorningBriefing({ memory, notifier });
     });
     return { ok: true };

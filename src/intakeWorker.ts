@@ -3,12 +3,14 @@ import { pollAndSendTickets } from "./intake.ts";
 import { pollAndSendReviews } from "./reviewIntake.ts";
 import { clearStaleJobs } from "./staleJobs.ts";
 import { memory } from "./memory.ts";
+import { getEffectiveSettings, isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 // UC2 meeting intake frozen until UC1 is confirmed solid.
 // import { pollAndSendMeetingTickets } from "./meetingIntake.ts";
 
-function webhooksEnabled(): boolean {
-  return Boolean(process.env.GITHUB_WEBHOOK_SECRET?.trim());
+async function webhooksEnabled(): Promise<boolean> {
+  const settings = await getEffectiveSettings();
+  return Boolean(settings.githubWebhookSecret);
 }
 
 export const intakeWorker = inngest.createFunction(
@@ -22,13 +24,22 @@ export const intakeWorker = inngest.createFunction(
       clearStaleJobs({ memory }),
     );
 
+    const accepting = await step.run("check-run-state", async () =>
+      isAcceptingWork(),
+    );
+    if (!accepting) {
+      log.info("intake-cron", "Skipping poll — workspace not running");
+      return { mode: "stopped", skippedNotRunning: true, staleCleared };
+    }
+
     // Webhooks are primary when configured; cron still polls as a safety net
     // (missed deliveries, Inngest down during the webhook, GitHub giving up).
     // Intake + worker dedupe keep this from double-coding the same ticket.
-    const mode = webhooksEnabled() ? "webhooks+poll-backup" : "polling";
+    const hooksOn = await webhooksEnabled();
+    const mode = hooksOn ? "webhooks+poll-backup" : "polling";
     log.info(
       "intake-cron",
-      webhooksEnabled()
+      hooksOn
         ? "Scheduled backup poll starting (webhooks primary)"
         : "Scheduled poll starting",
     );

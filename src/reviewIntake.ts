@@ -21,6 +21,7 @@ import {
   listSeenReviewCommentIds,
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
+import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
 function allowedPrUrl(prUrl: string): boolean {
@@ -68,6 +69,23 @@ export async function pollAndSendReviews({
   markSeen?: typeof markReviewCommentsSeen;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
+  if (!(await isAcceptingWork())) {
+    log.info("reviews", "Skipping — workspace not running");
+    return {
+      picked: [] as Array<{
+        prUrl: string;
+        ticketId?: string;
+        commentPreview: string;
+        kind?: "comment" | "conflict";
+      }>,
+      count: 0,
+      openPrs: 0,
+      conflicts: 0,
+      eventIds: [] as string[],
+      skippedNotRunning: true as const,
+    };
+  }
+
   log.info("reviews", "Looking for new review comments and merge conflicts");
   const jobs = openPrJobs(await memory.listJobs());
   log.info("reviews", "Open pull requests to watch", {

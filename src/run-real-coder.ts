@@ -25,7 +25,7 @@ const result = await runJob({
   monthlySpendUsd: 0,
   monthlyCapUsd: 100,
   classifier,
-  coder: resolveCoder(),
+  coder: await resolveCoder(),
   memory,
   notifier,
   ci: permissiveCi,

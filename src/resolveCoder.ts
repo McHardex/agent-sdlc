@@ -1,23 +1,26 @@
 /**
- * CoderPort: Cloud Agents only (CURSOR_API_KEY required).
+ * CoderPort: Cloud Agents only (CURSOR_API_KEY or workspace override required).
  */
 import type { CoderPort } from "./ports.ts";
 import {
   canUseCloudAgentsCoder,
-  cloudAgentsCoder,
+  createCloudAgentsCoder,
 } from "./cloudAgentsCoder.ts";
+import { getEffectiveSettings } from "./workspace.ts";
 
-export function resolveCoder(): CoderPort {
-  if (!canUseCloudAgentsCoder()) {
+export async function resolveCoder(): Promise<CoderPort> {
+  const settings = await getEffectiveSettings();
+  if (!canUseCloudAgentsCoder(settings.cursorApiKey)) {
     throw new Error(
       "CURSOR_API_KEY is required — Cloud Agents is the only coder",
     );
   }
-  return cloudAgentsCoder;
+  return createCloudAgentsCoder({ apiKey: settings.cursorApiKey });
 }
 
-export function coderKind(): string {
-  return canUseCloudAgentsCoder()
+export async function coderKind(): Promise<string> {
+  const settings = await getEffectiveSettings();
+  return canUseCloudAgentsCoder(settings.cursorApiKey)
     ? "cursor-cloud-agents"
     : "missing-CURSOR_API_KEY";
 }

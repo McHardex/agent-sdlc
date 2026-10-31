@@ -13,7 +13,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-**UC1 done** on personal repo (architecture + live Jev). UC2 frozen until you ask.
+**UC1 done** on personal repo (architecture + live Jev). **Workspaces + operator UI** in progress (as important as UC1; hosting later). UC2 frozen until you ask.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -48,7 +48,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Deferred (out of UC1): Jira live smoke, Slack, stable host, UC2 meetings
 
 ## Next exact step
-UC1 complete. Waiting on you for anything else (Jira / Slack / host / UC2 / stress test).
+Prove workspaces locally: create personal/work profiles in the operator UI (`http://localhost:3000/`), start → pause → switch without losing `.data/workspaces/*/jobs.json`. Hosting still deferred.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -56,6 +56,7 @@ UC1 complete. Waiting on you for anything else (Jira / Slack / host / UC2 / stre
 - (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
+- 2026-10-31: Workspace store + operator UI (start/pause/stop, per-workspace memory, plug overrides). Docs: USAGE.md.
 - 2026-10-30: Started build. User pastes code; agent guides.
 - 2026-10-30: First demo passed (classify, PR, duplicate).
 - 2026-10-30: Second demo passed (budget pause + needs_you).

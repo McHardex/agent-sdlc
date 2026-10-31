@@ -65,7 +65,7 @@ const quiet = await jev.shouldNotify({ outcome: "paused_budget" });
 
 console.log({ ask, ready, nit, ping, quiet, canUseJevAi: canUseJevAi() });
 
-const plugs = loadPlugs();
+const plugs = await loadPlugs();
 console.log(
   "plugs.jev is",
   canUseJevAi() && process.env.JEV_MODE !== "rules"

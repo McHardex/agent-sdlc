@@ -5,49 +5,14 @@ import { inngest } from "./client.ts";
 import { ticketWorker, reviewWorker } from "./worker.ts";
 import { morningBriefing } from "./briefingWorker.ts";
 import { intakeWorker } from "./intakeWorker.ts";
-import { canUseJevAi } from "./jevAi.ts";
-import { canUseGithubTracker } from "./githubTracker.ts";
-import { canUseJiraTracker } from "./jiraTracker.ts";
-import { coderKind } from "./resolveCoder.ts";
 import {
   handleGithubWebhookEvent,
   verifyGithubSignature,
 } from "./githubWebhook.ts";
+import { describePlugs } from "./plugs.ts";
+import { mountOperatorRoutes } from "./operatorApi.ts";
+import { ensureDefaultWorkspace, getEffectiveSettings } from "./workspace.ts";
 import { log } from "./log.ts";
-
-function describePlugs() {
-  const tracker = canUseJiraTracker()
-    ? `jira:${process.env.JIRA_BASE_URL?.replace(/^https?:\/\//, "")}`
-    : canUseGithubTracker()
-      ? "github:label-search (repo from each issue)"
-      : "fake";
-  const notifier = process.env.SLACK_WEBHOOK_URL?.trim()
-    ? "slack"
-    : process.env.NOTIFY_WEBHOOK_URL?.trim()
-      ? "webhook"
-      : "console";
-  const jev =
-    process.env.JEV_MODE === "rules"
-      ? "rules"
-      : canUseJevAi()
-        ? "ai"
-        : "rules";
-  const ci =
-    process.env.CI_MODE === "permissive" ? "permissive" : "github-checks";
-  const ticketsIn =
-    process.env.GITHUB_WEBHOOK_SECRET?.trim()
-      ? "github-webhooks (+ 15m poll backup)"
-      : "polling every 15m";
-
-  return {
-    tickets: tracker,
-    ticketIntake: ticketsIn,
-    coder: coderKind(),
-    alerts: notifier,
-    judgment: jev,
-    checks: ci,
-  };
-}
 
 const app = express();
 
@@ -60,10 +25,13 @@ app.use(
   }),
 );
 
+mountOperatorRoutes(app);
+
 app.post("/api/github/webhook", async (req, res) => {
-  const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+  const settings = await getEffectiveSettings();
+  const secret = settings.githubWebhookSecret;
   if (!secret) {
-    log.warn("github-webhook", "Webhook hit but GITHUB_WEBHOOK_SECRET is unset");
+    log.warn("github-webhook", "Webhook hit but no secret configured");
     res.status(503).json({ ok: false, error: "webhooks not configured" });
     return;
   }
@@ -113,11 +81,24 @@ app.use(
 );
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  log.info("boot", "Control plane is up", {
-    port: Number(PORT),
-    inngest: `http://localhost:${PORT}/api/inngest`,
-    githubWebhook: `http://localhost:${PORT}/api/github/webhook`,
+
+async function boot() {
+  await ensureDefaultWorkspace();
+  app.listen(PORT, () => {
+    void (async () => {
+      const plugs = await describePlugs();
+      log.info("boot", "Control plane is up", {
+        port: Number(PORT),
+        operator: `http://localhost:${PORT}/`,
+        inngest: `http://localhost:${PORT}/api/inngest`,
+        githubWebhook: `http://localhost:${PORT}/api/github/webhook`,
+      });
+      log.info("boot", "Connected pieces", plugs);
+    })();
   });
-  log.info("boot", "Connected pieces", describePlugs());
+}
+
+boot().catch((error) => {
+  console.error(error);
+  process.exit(1);
 });
