@@ -33,3 +33,22 @@ export function findOldestQueued(jobs: JobRecord[]): JobRecord | undefined {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return queued[0];
 }
+
+/** Latest pr_opened job for a PR URL (for review follow-ups / agentId). */
+export function findJobByPrUrl({
+  jobs,
+  prUrl,
+}: {
+  jobs: JobRecord[];
+  prUrl: string;
+}): JobRecord | undefined {
+  const matches = jobs
+    .filter(
+      (job) =>
+        job.status === "pr_opened" &&
+        job.detail === prUrl &&
+        !IGNORED.has(job.status),
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return matches[matches.length - 1];
+}

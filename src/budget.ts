@@ -4,7 +4,7 @@ import path from "node:path";
 const filePath = path.join(process.cwd(), ".data", "budget.json");
 
 /**
- * Placeholder unit cost per successful PR until real Cloud Agent / E2B pricing is known.
+ * Placeholder unit cost per successful PR until real Cloud Agent pricing is known.
  */
 export const COST_PER_PR_USD = 0.1;
 
