@@ -78,7 +78,8 @@ export type CoderPort = {
 /**
  * One persisted job row.
  * status values used today:
- * running | queued | pr_opened | needs_you | paused_budget | ignored_duplicate
+ * running | queued | pr_opened | needs_you | paused_budget | ignored_duplicate | abandoned
+ * (`abandoned` = stale claim cleared; does not block re-intake)
  */
 export type JobRecord = {
   eventId: string;

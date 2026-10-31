@@ -10,10 +10,13 @@ import {
 } from "./acceptance.ts";
 import { githubIssueClosingLine } from "./prTemplate.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
+import { log } from "./log.ts";
 
 const API = "https://api.cursor.com/v1";
 const POLL_MS = 5_000;
 const MAX_WAIT_MS = 25 * 60_000;
+/** Heartbeat while waiting on Cloud Agent — avoid a silent 5s poll loop. */
+const HEARTBEAT_MS = 30_000;
 
 type CreateAgentResponse = {
   agent: { id: string; url?: string; latestRunId?: string };
@@ -148,6 +151,13 @@ async function waitForRun({
   needPr: boolean;
 }): Promise<{ prUrl?: string; branch?: string }> {
   const started = Date.now();
+  let lastStatus = "";
+  let lastHeartbeat = 0;
+  log.info("coder", "Waiting for the cloud coder to finish", {
+    agentId,
+    needPullRequest: needPr,
+  });
+
   while (Date.now() - started < MAX_WAIT_MS) {
     const res = await cursorFetch(`/agents/${agentId}/runs/${runId}`);
     if (!res.ok) {
@@ -156,8 +166,32 @@ async function waitForRun({
     const run = (await res.json()) as RunResponse;
     const branchEntry =
       run.git?.branches?.find((b) => b.prUrl) ?? run.git?.branches?.[0];
+    const elapsedSec = Math.round((Date.now() - started) / 1000);
+
+    if (run.status !== lastStatus) {
+      log.info("coder", "Cloud coder update", {
+        agentId,
+        status: run.status,
+        seconds: elapsedSec,
+        hasPullRequest: Boolean(branchEntry?.prUrl),
+      });
+      lastStatus = run.status;
+    } else if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
+      log.debug("coder", "Still waiting on the cloud coder", {
+        agentId,
+        status: run.status,
+        seconds: elapsedSec,
+      });
+      lastHeartbeat = Date.now();
+    }
 
     if (needPr && branchEntry?.prUrl) {
+      log.info("coder", "Pull request showed up", {
+        agentId,
+        prUrl: branchEntry.prUrl,
+        branch: branchEntry.branch ?? "unknown",
+        seconds: elapsedSec,
+      });
       return {
         prUrl: branchEntry.prUrl,
         branch: branchEntry.branch ?? "unknown",
@@ -180,9 +214,15 @@ async function waitForRun({
           `Cloud Agent finished without PR: ${run.result ?? "no result"}`,
         );
       }
+      log.info("coder", "Cloud coder finished", {
+        agentId,
+        prUrl: branchEntry?.prUrl ?? null,
+        branch: branchEntry?.branch ?? null,
+        seconds: elapsedSec,
+      });
       return {
-        prUrl: branchEntry?.prUrl,
-        branch: branchEntry?.branch,
+        ...(branchEntry?.prUrl ? { prUrl: branchEntry.prUrl } : {}),
+        ...(branchEntry?.branch ? { branch: branchEntry.branch } : {}),
       };
     }
 
@@ -208,25 +248,27 @@ async function logAgentUsage({
       `/agents/${agentId}/usage?runId=${encodeURIComponent(runId)}`,
     );
     if (!res.ok) {
-      console.log("cloud agent usage fetch failed", res.status);
+      log.warn("coder", "Could not read token usage", {
+        agentId,
+        status: res.status,
+      });
       return;
     }
     const data = (await res.json()) as {
       totalUsage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number };
     };
     const u = data.totalUsage;
-    console.log("cloud agent usage", {
+    log.info("coder", "Token usage for this run", {
       agentId,
-      runId,
       totalTokens: u?.totalTokens ?? 0,
       inputTokens: u?.inputTokens ?? 0,
       outputTokens: u?.outputTokens ?? 0,
     });
   } catch (error) {
-    console.log(
-      "cloud agent usage error",
-      error instanceof Error ? error.message : String(error),
-    );
+    log.warn("coder", "Could not read token usage", {
+      agentId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -235,6 +277,12 @@ export const cloudAgentsCoder: CoderPort = {
     const url = normalizeRepoUrl(repoUrl);
     const startingRef = await resolveStartingRef(url);
     const prompt = buildPrompt({ task });
+
+    log.info("coder", "Starting the cloud coder", {
+      repoUrl: url,
+      baseBranch: startingRef,
+      task: task.replace(/\s+/g, " ").slice(0, 100),
+    });
 
     const createRes = await cursorFetch("/agents", {
       method: "POST",
@@ -254,11 +302,10 @@ export const cloudAgentsCoder: CoderPort = {
     }
 
     const created = (await createRes.json()) as CreateAgentResponse;
-    console.log(
-      "cloud agent started",
-      created.agent.id,
-      created.agent.url ?? "",
-    );
+    log.info("coder", "Cloud coder is running", {
+      agentId: created.agent.id,
+      url: created.agent.url ?? null,
+    });
 
     const { prUrl, branch } = await waitForRun({
       agentId: created.agent.id,
@@ -290,6 +337,14 @@ export const cloudAgentsCoder: CoderPort = {
       comment,
     ].join("\n");
 
+    log.info("coder", "Asking the cloud coder to follow up", {
+      repoUrl: url,
+      branch,
+      prUrl: prUrl ?? null,
+      comment: comment.slice(0, 100),
+      continuingAgent: Boolean(agentId),
+    });
+
     if (agentId) {
       const followRes = await cursorFetch(`/agents/${agentId}/runs`, {
         method: "POST",
@@ -301,6 +356,10 @@ export const cloudAgentsCoder: CoderPort = {
         );
       }
       const created = (await followRes.json()) as { run: { id: string } };
+      log.info("coder", "Follow-up started on the same agent", {
+        agentId,
+        runId: created.run.id,
+      });
       await waitForRun({
         agentId,
         runId: created.run.id,
@@ -330,6 +389,9 @@ export const cloudAgentsCoder: CoderPort = {
     }
 
     const created = (await createRes.json()) as CreateAgentResponse;
+    log.info("coder", "Follow-up started with a new agent", {
+      agentId: created.agent.id,
+    });
     await waitForRun({
       agentId: created.agent.id,
       runId: created.run.id,

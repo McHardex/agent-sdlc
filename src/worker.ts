@@ -14,6 +14,7 @@ import {
 import { loadPlugs } from "./plugs.ts";
 import { resolveCoder } from "./resolveCoder.ts";
 import { findJobByPrUrl } from "./jobState.ts";
+import { log } from "./log.ts";
 
 const plugs = loadPlugs();
 const { notifier, jev } = plugs;
@@ -29,11 +30,10 @@ export const ticketWorker = inngest.createFunction(
   },
   async ({ event, step }) => {
     const result = await step.run("run-checklist", async () => {
-      console.log(
-        "worker picked up",
-        event.data.ticketId ?? "(no ticket id)",
-        event.data.text?.slice(0, 80),
-      );
+      log.info("ticket-worker", "Picked up a ticket", {
+        ticket: event.data.ticketId ?? null,
+        preview: String(event.data.text ?? "").slice(0, 80),
+      });
       return runJob({
         eventId: event.id,
         text: event.data.text,
@@ -66,13 +66,27 @@ export const reviewWorker = inngest.createFunction(
     triggers: [{ event: "worker/review.received" }],
   },
   async ({ event, step }) => {
+    log.info("review-worker", "Got a review comment", {
+      prUrl: event.data.prUrl ?? null,
+      preview: String(event.data.comment ?? "").slice(0, 100),
+    });
+
     const decision = await step.run("classify-review", async () => {
       return jev.classify({ text: event.data.comment });
+    });
+    log.info("review-worker", "Read the review", {
+      decision:
+        decision.label === "ready_to_code"
+          ? "can fix it"
+          : decision.label === "needs_you"
+            ? "needs your decision"
+            : "noise",
     });
 
     if (decision.label === "needs_you") {
       await step.run("ask-human", async () => {
         const action = await jev.shouldNotify({ outcome: "needs_you" });
+        log.info("review-worker", "Needs your decision", { willPing: action });
         if (action === "now") {
           await notifier.notify({
             title: "I need a decision from you",
@@ -84,6 +98,7 @@ export const reviewWorker = inngest.createFunction(
     }
 
     if (decision.label !== "ready_to_code") {
+      log.info("review-worker", "Ignoring noise");
       await jev.shouldNotify({ outcome: "ignored_noise" });
       return { status: "ignored_noise", decision };
     }
@@ -95,6 +110,10 @@ export const reviewWorker = inngest.createFunction(
         ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.agentId
         : undefined;
       const agentId = fromEvent || fromMemory;
+      log.info("review-worker", "Asking the coder to address the review", {
+        prUrl: prUrl ?? null,
+        hasAgent: Boolean(agentId),
+      });
 
       const result = await coder.followUp({
         repoUrl: event.data.repoUrl,
@@ -105,6 +124,9 @@ export const reviewWorker = inngest.createFunction(
       });
       const action = await jev.shouldNotify({
         outcome: "review_addressed",
+      });
+      log.info("review-worker", "Review follow-up finished", {
+        willPing: action,
       });
       if (action === "now") {
         await notifier.notify({

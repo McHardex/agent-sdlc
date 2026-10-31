@@ -14,6 +14,7 @@ import {
   listSeenReviewCommentIds,
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
+import { log } from "./log.ts";
 
 function allowedPrUrl(prUrl: string): boolean {
   // Skip demo / foreign repos left in local job memory from early tests.
@@ -61,7 +62,12 @@ export async function pollAndSendReviews({
   markSeen?: typeof markReviewCommentsSeen;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
+  log.info("reviews", "Looking for new review comments");
   const jobs = openPrJobs(await memory.listJobs());
+  log.info("reviews", "Open pull requests to watch", {
+    count: jobs.length,
+    prUrls: jobs.map((j) => j.detail),
+  });
   const seen = await listSeen();
   const picked: Array<{
     prUrl: string;
@@ -89,11 +95,10 @@ export async function pollAndSendReviews({
         newerThan: job.createdAt,
       });
     } catch (error) {
-      console.log(
-        "skip review poll",
-        job.detail,
-        error instanceof Error ? error.message : String(error),
-      );
+      log.warn("reviews", "Could not read comments on this pull request", {
+        prUrl: job.detail,
+        error: error instanceof Error ? error.message : String(error),
+      });
       continue;
     }
 
@@ -123,15 +128,22 @@ export async function pollAndSendReviews({
   }
 
   if (events.length === 0) {
+    log.info("reviews", "No new human comments");
     return { picked, eventIds: [] as string[], count: 0, openPrs: jobs.length };
   }
 
   const sendResult = (await send(events)) as { ids?: string[] };
   await markSeen(newIds);
+  const eventIds = sendResult.ids ?? [];
+  log.info("reviews", "Sent review comments to the worker", {
+    count: events.length,
+    eventIds,
+    prUrls: picked.map((p) => p.prUrl),
+  });
 
   return {
     picked,
-    eventIds: sendResult.ids ?? [],
+    eventIds,
     count: events.length,
     openPrs: jobs.length,
   };

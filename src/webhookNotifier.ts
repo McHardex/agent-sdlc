@@ -4,6 +4,7 @@
  * or abort the job after a PR already opened.
  */
 import type { NotifierPort } from "./ports.ts";
+import { log } from "./log.ts";
 
 export function createWebhookNotifier({
   url,
@@ -18,6 +19,11 @@ export function createWebhookNotifier({
 
   return {
     async notify({ title, body }) {
+      log.info("notify", "Sending alert", {
+        title,
+        preview: body.slice(0, 200),
+      });
+      // Always print the full payload — observability if the sink is down.
       console.log(`NOTIFY → ${title}\n${body}\n`);
       try {
         const res = await fetchImpl(url, {
@@ -26,14 +32,20 @@ export function createWebhookNotifier({
           body: JSON.stringify({ title, body, text: `${title}\n${body}` }),
         });
         if (!res.ok) {
-          console.log(
-            `notify webhook failed ${res.status}: ${(await res.text()).slice(0, 200)}`,
-          );
+          log.warn("notify", "Alert webhook failed", {
+            status: res.status,
+            body: (await res.text()).slice(0, 200),
+          });
+          return;
         }
+        log.info("notify", "Alert delivered", { status: res.status });
       } catch (error) {
-        console.log(
-          "notify webhook unreachable (is notifySink running?):",
-          error instanceof Error ? error.message : String(error),
+        log.warn(
+          "notify",
+          "Could not reach the alert webhook (is notifySink running?)",
+          {
+            error: error instanceof Error ? error.message : String(error),
+          },
         );
       }
     },

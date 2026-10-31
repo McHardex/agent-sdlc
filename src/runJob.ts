@@ -22,8 +22,10 @@ import {
   type JevPort,
   type OutcomeKind,
 } from "./jev.ts";
+import { log } from "./log.ts";
+import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
 
-/** Statuses that mean “do not start this ticket again”. */
+/** Statuses that mean “do not start this ticket again” (fresh claims only). */
 const ACTIVE_OR_DONE = new Set([
   "running",
   "queued",
@@ -133,7 +135,15 @@ export async function runJob(input: RunJobInput): Promise<{
     shouldNotify: createRulesJev().shouldNotify,
   };
 
+  const who = ticketId ?? eventId;
+  log.info("job", "Starting", {
+    ticket: who,
+    fromQueue: isDrain,
+    preview: text.slice(0, 80),
+  });
+
   if (seen.has(eventId)) {
+    log.info("job", "Already handled this event", { ticket: who, eventId });
     return { status: "ignored_duplicate", detail: eventId };
   }
   seen.add(eventId);
@@ -152,9 +162,7 @@ export async function runJob(input: RunJobInput): Promise<{
       await notifier.notify({ title, body });
       return;
     }
-    console.log(
-      `job ${ticketId ?? eventId}: notify=${action} (${outcome}) — ${body.slice(0, 120)}`,
-    );
+    log.debug("job", "Not pinging you", { ticket: who, outcome, action });
   };
 
   const finish = async (
@@ -163,8 +171,24 @@ export async function runJob(input: RunJobInput): Promise<{
     extras?: { branch?: string; agentId?: string },
   ) => {
     // Always say what happened — silent exits make the system feel broken.
-    const who = ticketId ?? eventId;
-    console.log(`job ${who}: ${status} — ${detail}`);
+    const plain =
+      status === "pr_opened"
+        ? "Pull request ready"
+        : status === "needs_you"
+          ? "Needs your decision"
+          : status === "queued"
+            ? "Waiting in line"
+            : status === "paused_budget"
+              ? "Paused for budget"
+              : status === "ignored_duplicate"
+                ? "Skipped — already handled"
+                : status;
+    log.info("job", plain, {
+      ticket: who,
+      status,
+      detail: detail.slice(0, 160),
+      ...(extras?.branch ? { branch: extras.branch } : {}),
+    });
 
     await memory.saveJob({
       eventId,
@@ -199,12 +223,15 @@ export async function runJob(input: RunJobInput): Promise<{
             ticketId,
             body: `Opened a PR for review:\n${detail}`,
           });
-          console.log("issue comment", noted.detail);
+          log.info("job", "Left a comment on the issue", {
+            ticket: who,
+            detail: noted.detail,
+          });
         } catch (error) {
-          console.log(
-            "issue comment failed",
-            error instanceof Error ? error.message : String(error),
-          );
+          log.warn("job", "Could not comment on the issue", {
+            ticket: who,
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
       }
 
@@ -227,10 +254,19 @@ export async function runJob(input: RunJobInput): Promise<{
   };
 
   // Cross-event dedupe: use the *latest* status for this ticket (memory is append-only).
-  // Abandoned / old rows must not block a fresh run. Drain skips this gate.
+  // Stale running/queued get abandoned first so a crashed claim cannot stick forever.
   if (ticketId && !isDrain) {
+    await clearStaleJobs({ memory });
     const prior = latestByTicketId(await memory.listJobs()).get(ticketId);
-    if (prior && ACTIVE_OR_DONE.has(prior.status)) {
+    if (prior && ACTIVE_OR_DONE.has(prior.status) && !isStaleJob(prior)) {
+      const ageMinutes = Math.round(ageMs(prior) / 60_000);
+      if (prior.status === "running" || prior.status === "queued") {
+        log.warn("job", "Still in progress — not starting again yet", {
+          ticket: ticketId,
+          status: prior.status,
+          ageMinutes,
+        });
+      }
       return finish(
         "ignored_duplicate",
         `ticket ${ticketId} already ${prior.status}`,
@@ -250,7 +286,15 @@ export async function runJob(input: RunJobInput): Promise<{
   }
 
   const decision = await jev.classify({ text });
-  console.log("classified", decision);
+  log.info("job", "Read the ticket", {
+    ticket: who,
+    decision:
+      decision.label === "ready_to_code"
+        ? "ready to code"
+        : decision.label === "needs_you"
+          ? "needs your decision"
+          : "noise",
+  });
 
   if (decision.label !== "ready_to_code") {
     const result = await finish("needs_you", decision.label);
@@ -261,6 +305,10 @@ export async function runJob(input: RunJobInput): Promise<{
   // One coder at a time: park ready work as queued (keep task text + repo for resume).
   const active = findActiveRunning(await memory.listJobs());
   if (active && !isDrain) {
+    log.info("job", "Waiting behind another job", {
+      ticket: who,
+      waitingBehind: active.ticketId ?? active.eventId,
+    });
     return finish("queued", text);
   }
 
@@ -271,6 +319,12 @@ export async function runJob(input: RunJobInput): Promise<{
     designFileKey,
     designNodeId,
   });
+  if (designFileKey) {
+    log.info("job", "Attached the design link", {
+      ticket: who,
+      designFileKey,
+    });
+  }
 
   // Claim before side effects so a parallel twin sees "running" in memory.
   if (ticketId) {
@@ -284,6 +338,7 @@ export async function runJob(input: RunJobInput): Promise<{
       ...(designFileKey ? { designFileKey } : {}),
       ...(designNodeId ? { designNodeId } : {}),
     });
+    log.info("job", "Started work", { ticket: ticketId });
   }
 
   let lastError = "unknown coder error";
@@ -297,12 +352,27 @@ export async function runJob(input: RunJobInput): Promise<{
   let needsCiFix = false;
 
   for (let attempt = 1; attempt <= MAX_CODER_ATTEMPTS; attempt++) {
+    log.info("job", "Asking the coder to work", {
+      ticket: who,
+      attempt,
+      of: MAX_CODER_ATTEMPTS,
+      fixingChecks: needsCiFix,
+    });
     try {
       if (!opened) {
         opened = await coder.startTask({ repoUrl, task: codingBrief });
+        log.info("job", "Coder opened a pull request", {
+          ticket: who,
+          prUrl: opened.prUrl,
+          branch: opened.branch,
+        });
         needsCiFix = false;
       } else if (needsCiFix) {
         // Same PR/branch — red CI should not open a second PR.
+        log.info("job", "Asking the coder to fix failing checks", {
+          ticket: who,
+          prUrl: opened.prUrl,
+        });
         await coder.followUp({
           repoUrl,
           branch: opened.branch,
@@ -321,10 +391,10 @@ export async function runJob(input: RunJobInput): Promise<{
       });
       if (!dod.ok) {
         lastError = dod.reasons.join("; ");
-        console.log(
-          `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} failed DoD:`,
-          lastError,
-        );
+        log.warn("job", "Pull request is missing required details", {
+          ticket: who,
+          reasons: lastError,
+        });
         // Body is wrong on a fresh PR — abandon and let the next attempt open anew.
         opened = null;
         needsCiFix = false;
@@ -334,20 +404,21 @@ export async function runJob(input: RunJobInput): Promise<{
       // CI is observed, not owned. Pending checks (e.g. Bugbot) must not
       // block "PR ready" — Cloud Agents / humans can finish CI later.
       const checks = await ci.observePullRequest({ prUrl: opened.prUrl });
+      const checkPlain =
+        checks.outcome === "pass"
+          ? "Checks look fine"
+          : checks.outcome === "fail"
+            ? "Checks failed"
+            : "Checks still running";
+      log.info("job", checkPlain, {
+        ticket: who,
+        outcome: checks.outcome,
+        detail: checks.detail.slice(0, 120),
+      });
       if (checks.outcome === "fail") {
         lastError = checks.detail;
-        console.log(
-          `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} failed CI:`,
-          lastError,
-        );
         needsCiFix = true;
         continue;
-      }
-      if (checks.outcome === "pending") {
-        console.log(
-          `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} CI pending (still opening PR):`,
-          checks.detail,
-        );
       }
 
       const result = await finish("pr_opened", opened.prUrl, {
@@ -358,10 +429,11 @@ export async function runJob(input: RunJobInput): Promise<{
       return result;
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
-      console.log(
-        `coder attempt ${attempt}/${MAX_CODER_ATTEMPTS} failed:`,
-        lastError,
-      );
+      log.error("job", "Coder hit an error", {
+        ticket: who,
+        attempt,
+        error: lastError,
+      });
       // Hard failure mid-flight: next attempt starts clean if we never opened.
     }
   }
@@ -382,7 +454,9 @@ async function drainOldestQueued(input: RunJobInput) {
   const next = findOldestQueued(jobs);
   if (!next?.ticketId || !next.repoUrl) return;
 
-  console.log("draining queued ticket", next.ticketId);
+  log.info("job", "Starting the next waiting ticket", {
+    ticket: next.ticketId,
+  });
   await runJob({
     ...input,
     eventId: `drain-${next.ticketId}-${Date.now()}`,

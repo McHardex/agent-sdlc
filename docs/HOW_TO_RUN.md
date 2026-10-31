@@ -33,6 +33,9 @@ npx tsx src/notifySink.ts
 | `NOTIFY_WEBHOOK_URL` | Real ping (or `http://127.0.0.1:8788/notify` + notifySink) |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
 | `JEV_MODE=rules` | Rules stand-in (default if no gateway key) |
+| `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
+| `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
+| `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
 
 Check active plugs: `npx tsx src/show-plugs.ts`
 

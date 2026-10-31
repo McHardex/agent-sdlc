@@ -43,7 +43,7 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, UC2 meetings
 
 ## Next exact step
-Morning check: did #9/#10 get PRs from the 15m intake cron? Then optional USD mapping from token usage.
+Restart control plane (`tsx src/index.ts`) — structured logs + stale `running` auto-abandon (40m TTL). Confirm WARN lines if anything is cleared. Then optional USD mapping from token usage.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -119,3 +119,5 @@ Morning check: did #9/#10 get PRs from the 15m intake cron? Then optional USD ma
 - 2026-10-31: Manager E2E GH-5 → PR #6; pending CI treated as PR-ready; Jev ignores `?` inside URLs; TrackerPort docs for Jira-later.
 - 2026-10-31: Removed E2B DIY coder; review follow-ups resolve Cloud Agent id from memory.
 - 2026-10-31: Cloud Agents starting ref falls back to `main` (new-repo default); `CODER_STARTING_REF` still overrides.
+- 2026-10-31: Structured console observability (`src/log.ts`) — intake/cron/reviews/job/coder poll heartbeats/boot plugs; notify soft-fail stays visible.
+- 2026-10-31: Stale memory fix — `running` >40m / `queued` >24h → append `abandoned` on intake+runJob; LOG_LEVEL filter; no more forever-blocked coder slot.
