@@ -39,7 +39,7 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - [x] Figma MCP on coder; no REST
 - [x] GitHub TrackerPort + Jira adapter (live Jira token optional)
 - [ ] Confirm auto-intake for #9 / #10 (15m cron)
-- [ ] Cost visibility per Cloud Agent run (budget still $ caps only)
+- [x] Log Cloud Agent token usage per run (USD still estimated via COST_PER_PR_USD)
 - Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, UC2 meetings
 
 ## Next exact step

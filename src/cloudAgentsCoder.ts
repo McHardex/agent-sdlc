@@ -190,6 +190,41 @@ export function canUseCloudAgentsCoder(): boolean {
   return Boolean(process.env.CURSOR_API_KEY?.trim());
 }
 
+/** Log token usage for cost visibility (API returns tokens, not USD yet). */
+async function logAgentUsage({
+  agentId,
+  runId,
+}: {
+  agentId: string;
+  runId: string;
+}) {
+  try {
+    const res = await cursorFetch(
+      `/agents/${agentId}/usage?runId=${encodeURIComponent(runId)}`,
+    );
+    if (!res.ok) {
+      console.log("cloud agent usage fetch failed", res.status);
+      return;
+    }
+    const data = (await res.json()) as {
+      totalUsage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number };
+    };
+    const u = data.totalUsage;
+    console.log("cloud agent usage", {
+      agentId,
+      runId,
+      totalTokens: u?.totalTokens ?? 0,
+      inputTokens: u?.inputTokens ?? 0,
+      outputTokens: u?.outputTokens ?? 0,
+    });
+  } catch (error) {
+    console.log(
+      "cloud agent usage error",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 export const cloudAgentsCoder: CoderPort = {
   async startTask({ repoUrl, task }) {
     const url = normalizeRepoUrl(repoUrl);
@@ -227,6 +262,11 @@ export const cloudAgentsCoder: CoderPort = {
     });
 
     if (!prUrl) throw new Error("Cloud Agent returned no PR URL");
+
+    await logAgentUsage({
+      agentId: created.agent.id,
+      runId: created.run.id,
+    });
 
     const prBody = await fetchPrBody(prUrl);
     return {
