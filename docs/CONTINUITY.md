@@ -129,3 +129,4 @@ Expose the app (tunnel or host), set `GITHUB_WEBHOOK_SECRET` + repo webhook, set
 - 2026-10-31: Fresh E2E GH-18 → PR #19 — intake, Cloud Agents, issue comment, notify, plain logs. Usage API returned zeros (budget correctly skipped).
 - 2026-10-31: Review E2E on PR #19 — comment → follow-up commit → notify. Morning briefing polished (spend + real tickets only).
 - 2026-10-31: Dropped Linear from plan. GitHub webhooks + Slack notifier shipped; polling only when webhook secret unset.
+- 2026-10-31: Jev AI env key renamed from `AI_GATEWAY_API_KEY` to `JEV_API_KEY` so the name says it is for Jev (GH-20).

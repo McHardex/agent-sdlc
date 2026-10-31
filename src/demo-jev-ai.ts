@@ -1,6 +1,6 @@
 /**
  * Hermetic proof: createJevAi maps decide() answers onto JevPort.
- * Live call only when AI_GATEWAY_API_KEY is set (optional).
+ * Live call only when JEV_API_KEY is set and JEV_LIVE=1 (optional).
  */
 import { createJevAi, canUseJevAi } from "./jevAi.ts";
 import { loadPlugs } from "./plugs.ts";
@@ -90,6 +90,39 @@ if (!ok) {
   console.error("FAIL");
   process.exit(1);
 }
+
+const savedJevKey = process.env.JEV_API_KEY;
+const savedGatewayKey = process.env.AI_GATEWAY_API_KEY;
+delete process.env.JEV_API_KEY;
+delete process.env.AI_GATEWAY_API_KEY;
+const offWithoutKey = canUseJevAi() === false;
+process.env.AI_GATEWAY_API_KEY = "old-gateway-key";
+const ignoresOldName = canUseJevAi() === false;
+process.env.JEV_API_KEY = "jev-key";
+const onWithJevKey = canUseJevAi() === true;
+await jev.classify({ text: "Change the homepage title" });
+const copiedForGateway = process.env.AI_GATEWAY_API_KEY === "jev-key";
+if (savedJevKey === undefined) delete process.env.JEV_API_KEY;
+else process.env.JEV_API_KEY = savedJevKey;
+if (savedGatewayKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
+else process.env.AI_GATEWAY_API_KEY = savedGatewayKey;
+
+if (!offWithoutKey || !ignoresOldName || !onWithJevKey || !copiedForGateway) {
+  console.error("FAIL jev key name", {
+    offWithoutKey,
+    ignoresOldName,
+    onWithJevKey,
+    copiedForGateway,
+  });
+  process.exit(1);
+}
+
+console.log("jev key name", {
+  offWithoutKey,
+  ignoresOldName,
+  onWithJevKey,
+  copiedForGateway,
+});
 console.log("PASS");
 
 if (canUseJevAi() && process.env.JEV_LIVE === "1") {

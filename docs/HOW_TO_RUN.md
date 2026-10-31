@@ -34,7 +34,8 @@ npx tsx src/notifySink.ts
 | `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
 | `GITHUB_WEBHOOK_SECRET` | GitHub webhook HMAC — turns off 15m ticket/review polling |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
-| `JEV_MODE=rules` | Rules stand-in (default if no gateway key) |
+| `JEV_MODE=rules` | Rules stand-in (default if `JEV_API_KEY` is unset) |
+| `JEV_API_KEY` | Jev AI decider (Vercel AI Gateway credential for Jev) |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
 | `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
@@ -72,6 +73,6 @@ Manual intake (`npx tsx src/intake.ts`) still works anytime.
 ## Deferred
 
 - Jira live smoke (adapter ready)
-- Real Jev (`AI_GATEWAY_API_KEY`)
+- Real Jev (`JEV_API_KEY`)
 - Meetings (UC2)
 

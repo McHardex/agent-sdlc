@@ -28,7 +28,7 @@ On weekdays at 08:00 UTC the app also sends a short morning note: what is ready,
 | Tracker | Finds tickets | GitHub Issues. Jira if you set `JIRA_*`. |
 | Intake | Sends new tickets to the worker | Runs every 15 minutes |
 | Worker | Runs one ticket at a time | Budget, queue, and duplicate checks |
-| Jev | Decides: code, ask you, or ignore | Simple rules. Real AI only if you add a gateway key. |
+| Jev | Decides: code, ask you, or ignore | Simple rules. Real AI only if you set `JEV_API_KEY`. |
 | Coder | Writes code and opens the pull request | Cursor Cloud Agents (`CURSOR_API_KEY`) |
 | CI | Reads check results | GitHub Checks |
 | Notifier | Tells you what happened | Your terminal, or a webhook |
@@ -201,7 +201,7 @@ Copy from `.env.example`. Only fill what you use.
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
 | `JIRA_JQL` | No | Which Jira issues to list |
 | `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |
-| `AI_GATEWAY_API_KEY` | No | Turn on the AI decider. Skip this for now. |
+| `JEV_API_KEY` | No | Turn on the Jev AI decider. Skip this for now. |
 | `CI_MODE=permissive` | No | Skip real GitHub checks |
 | `PORT` | No | App port. Default `3000`. |
 

@@ -1,6 +1,6 @@
 /**
  * Real Jev (TypeSafe) behind JevPort via AI SDK experimental_decide.
- * Needs AI_GATEWAY_API_KEY (Vercel AI Gateway).
+ * Needs JEV_API_KEY (Vercel AI Gateway credential for Jev).
  */
 import { experimental_decide as decide } from "ai";
 import type { Classification } from "./ports.ts";
@@ -29,6 +29,12 @@ const NOTIFY_CRITERIA = {
   silent: "Do not notify",
 } as const;
 
+/** The AI SDK gateway client still reads AI_GATEWAY_API_KEY. */
+function applyJevApiKey(): void {
+  const key = process.env.JEV_API_KEY?.trim();
+  if (key) process.env.AI_GATEWAY_API_KEY = key;
+}
+
 export function createJevAi({
   decideImpl = decide,
   model = "typesafe-ai/jev",
@@ -38,6 +44,7 @@ export function createJevAi({
 } = {}): JevPort {
   return {
     async classify({ text }): Promise<Classification> {
+      applyJevApiKey();
       const result = await decideImpl({
         model,
         state: text,
@@ -65,6 +72,7 @@ export function createJevAi({
     },
 
     async shouldNotify({ outcome, priority }) {
+      applyJevApiKey();
       const result = await decideImpl({
         model,
         state: {
@@ -88,7 +96,7 @@ export function createJevAi({
   };
 }
 
-/** True when env is set to call real Jev through the gateway. */
+/** True when JEV_API_KEY is set so we can call real Jev. */
 export function canUseJevAi(): boolean {
-  return Boolean(process.env.AI_GATEWAY_API_KEY?.trim());
+  return Boolean(process.env.JEV_API_KEY?.trim());
 }
