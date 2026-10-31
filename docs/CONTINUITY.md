@@ -43,7 +43,7 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, UC2 meetings
 
 ## Next exact step
-Watch auto-pickup of #9/#10; then optional Cloud Agent cost logging into budget.
+Morning check: did #9/#10 get PRs from the 15m intake cron? Then optional USD mapping from token usage.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
