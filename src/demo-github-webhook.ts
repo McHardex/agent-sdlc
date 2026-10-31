@@ -22,9 +22,7 @@ const sigBad = verifyGithubSignature({
   secret,
 });
 
-process.env.TRACKER_REPO = "McHardex/agent-sdlc";
 process.env.TRACKER_LABEL = "agent";
-process.env.TRACKER_REPO_URL = "https://github.com/McHardex/agent-sdlc.git";
 
 const sent: unknown[] = [];
 const send = async (events: unknown) => {

@@ -7,7 +7,11 @@ import { githubCi } from "./githubCi.ts";
 import { permissiveCi } from "./ci.ts";
 import { stubDesign } from "./design.ts";
 import { tracker as fakeTracker } from "./tracker.ts";
-import { createGitHubIssuesTracker } from "./githubTracker.ts";
+import {
+  canUseGithubTracker,
+  codingRepoFromTicketText,
+  createGitHubLabeledIssuesTracker,
+} from "./githubTracker.ts";
 import {
   canUseJiraTracker,
   createJiraTracker,
@@ -29,12 +33,12 @@ export type Plugs = {
 /**
  * Resolve plugs from env.
  * - JIRA_BASE_URL + JIRA_EMAIL + JIRA_API_TOKEN → Jira TrackerPort
- * - else TRACKER_REPO=owner/name → GitHub Issues
+ * - else GitHub auth → labeled Issues search (repoUrl from each issue)
  * - Design: stub only — Figma context via coder MCP (no REST)
  * - Coder: resolveCoder() / CURSOR_API_KEY → Cloud Agents (not chosen here)
  * - SLACK_WEBHOOK_URL → Slack incoming webhook NotifierPort
  * - else NOTIFY_WEBHOOK_URL → generic HTTP webhook NotifierPort
- * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (cron poll off)
+ * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (15m poll backup)
  * - JEV_API_KEY → real TypeSafe Jev; else rules stand-in
  * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip
  * - JEV_MODE=rules forces the stand-in even if JEV_API_KEY is set
@@ -45,24 +49,17 @@ export function loadPlugs(): Plugs {
   const ci: CiPort =
     process.env.CI_MODE === "permissive" ? permissiveCi : githubCi;
 
-  const trackerRepo = process.env.TRACKER_REPO?.trim();
-  const defaultRepoUrl =
-    process.env.TRACKER_REPO_URL?.trim() ||
-    process.env.JIRA_DEFAULT_REPO_URL?.trim() ||
-    (trackerRepo
-      ? `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`
-      : "");
+  const label = process.env.TRACKER_LABEL?.trim() || "agent";
 
   let tracker: TrackerPort = fakeTracker;
   if (canUseJiraTracker()) {
     const baseUrl = process.env.JIRA_BASE_URL!.trim();
     const email = process.env.JIRA_EMAIL!.trim();
     const apiToken = process.env.JIRA_API_TOKEN!.trim();
-    if (!defaultRepoUrl) {
-      throw new Error(
-        "Jira tracker needs TRACKER_REPO_URL or JIRA_DEFAULT_REPO_URL (coding repo)",
-      );
-    }
+    // Jira has no git repo on the issue — require repoUrl:/repo: in the description,
+    // or JIRA_DEFAULT_REPO_URL as a last-resort default for that tracker only.
+    const jiraFallbackRepo =
+      process.env.JIRA_DEFAULT_REPO_URL?.trim() || undefined;
     tracker = createJiraTracker({
       baseUrl,
       email,
@@ -70,16 +67,11 @@ export function loadPlugs(): Plugs {
       jql:
         process.env.JIRA_JQL?.trim() ||
         "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC",
-      repoUrl: defaultRepoUrl,
+      resolveRepoUrl: (body) =>
+        codingRepoFromTicketText(body) || jiraFallbackRepo,
     });
-  } else if (trackerRepo) {
-    tracker = createGitHubIssuesTracker({
-      ownerRepo: trackerRepo,
-      repoUrl:
-        process.env.TRACKER_REPO_URL?.trim() ||
-        `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`,
-      label: process.env.TRACKER_LABEL?.trim() ?? "agent",
-    });
+  } else if (canUseGithubTracker()) {
+    tracker = createGitHubLabeledIssuesTracker({ label });
   }
 
   const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim();

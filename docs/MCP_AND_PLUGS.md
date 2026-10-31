@@ -19,11 +19,12 @@ Tickets can come from different tools. The worker only sees a `Ticket` (`id`, `t
 
 | Source | Status |
 |---|---|
-| GitHub Issues (`TRACKER_REPO` + `agent` label) | **Default** |
-| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | **Preferred intake** — Issues + review comments |
-| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — wins over GitHub when set; live smoke later |
+| GitHub Issues (`agent` label; repo from issue) | **Default** — search + webhooks |
+| Polling | 15m cron backup (label search across visible repos) |
+| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | Primary; coding repo from `repository` payload |
+| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — `repoUrl:` / `repo:` on issue (or `JIRA_DEFAULT_REPO_URL`) |
 
-Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Worker still only sees `Ticket`.
+Worker/coder only see `Ticket.repoUrl`. That value always comes from ticket context (GitHub issue/PR repo, or Jira description markers) — not `TRACKER_REPO*`.
 
 ## Design context (no REST)
 
@@ -35,8 +36,8 @@ Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Wor
 
 | Env | Port | Adapter |
 |---|---|---|
-| `TRACKER_REPO` | Tracker | GitHub Issues |
-| `GITHUB_WEBHOOK_SECRET` | Intake | GitHub webhooks (polling off) |
+| `gh` / `GITHUB_TOKEN` | Tracker | GitHub labeled-issue search |
+| `GITHUB_WEBHOOK_SECRET` | Intake | Webhooks primary; cron poll backup |
 | `CURSOR_API_KEY` | Coder | Cloud Agents (required) |
 | `SLACK_WEBHOOK_URL` | Notifier | Slack |
 | `NOTIFY_WEBHOOK_URL` | Notifier | generic webhook |

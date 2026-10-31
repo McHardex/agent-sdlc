@@ -1,5 +1,6 @@
 /**
- * Poll open agent PRs for new human review comments and emit worker/review.received.
+ * Poll open agent PRs for new human review comments + merge conflicts,
+ * then emit worker/review.received.
  */
 import "dotenv/config";
 import { inngest } from "./client.ts";
@@ -11,18 +12,21 @@ import {
   listPullRequestComments,
 } from "./githubReviews.ts";
 import {
+  conflictFollowUpComment,
+  conflictSeenId,
+  getPullRequestMergeState,
+  type PrMergeState,
+} from "./githubPrMerge.ts";
+import {
   listSeenReviewCommentIds,
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
 import { log } from "./log.ts";
 
 function allowedPrUrl(prUrl: string): boolean {
-  // Skip demo / foreign repos left in local job memory from early tests.
+  // Skip demo placeholders left in local job memory from early tests.
   if (/github\.com\/example\//i.test(prUrl)) return false;
-  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
-  if (!allowed) return true;
-  const match = prUrl.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i);
-  return Boolean(match && match[1].toLowerCase() === allowed);
+  return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(prUrl);
 }
 
 function isOpenPrJob(job: JobRecord): boolean {
@@ -52,17 +56,19 @@ function openPrJobs(jobs: JobRecord[]): JobRecord[] {
 export async function pollAndSendReviews({
   memory = defaultMemory,
   listComments = listPullRequestComments,
+  getMergeState = getPullRequestMergeState,
   listSeen = listSeenReviewCommentIds,
   markSeen = markReviewCommentsSeen,
   send = (events: Parameters<typeof inngest.send>[0]) => inngest.send(events),
 }: {
   memory?: MemoryPort;
   listComments?: typeof listPullRequestComments;
+  getMergeState?: typeof getPullRequestMergeState;
   listSeen?: typeof listSeenReviewCommentIds;
   markSeen?: typeof markReviewCommentsSeen;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
-  log.info("reviews", "Looking for new review comments");
+  log.info("reviews", "Looking for new review comments and merge conflicts");
   const jobs = openPrJobs(await memory.listJobs());
   log.info("reviews", "Open pull requests to watch", {
     count: jobs.length,
@@ -73,6 +79,7 @@ export async function pollAndSendReviews({
     prUrl: string;
     ticketId?: string;
     commentPreview: string;
+    kind?: "comment" | "conflict";
   }> = [];
   const events: Array<{
     name: "worker/review.received";
@@ -88,6 +95,35 @@ export async function pollAndSendReviews({
   const newIds: string[] = [];
 
   for (const job of jobs) {
+    let merge: PrMergeState | null = null;
+    try {
+      merge = await getMergeState({ prUrl: job.detail });
+    } catch (error) {
+      log.warn("reviews", "Could not read merge state on this pull request", {
+        prUrl: job.detail,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (merge?.state === "closed") {
+      log.info("reviews", "PR closed/merged — stopping watch", {
+        prUrl: job.detail,
+        ticket: job.ticketId ?? null,
+      });
+      // Flip latest status so openPrJobs drops this row next tick.
+      await memory.saveJob({
+        eventId: `pr-closed:${merge.number}`,
+        status: "pr_closed",
+        detail: job.detail,
+        createdAt: new Date().toISOString(),
+        ...(job.ticketId ? { ticketId: job.ticketId } : {}),
+        ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+        ...(job.branch ? { branch: job.branch } : {}),
+        ...(job.agentId ? { agentId: job.agentId } : {}),
+      });
+      continue;
+    }
+
     let comments: Awaited<ReturnType<typeof listComments>>;
     try {
       comments = await listComments({
@@ -99,7 +135,7 @@ export async function pollAndSendReviews({
         prUrl: job.detail,
         error: error instanceof Error ? error.message : String(error),
       });
-      continue;
+      comments = [];
     }
 
     for (const comment of comments) {
@@ -112,6 +148,7 @@ export async function pollAndSendReviews({
         prUrl: job.detail,
         ticketId: job.ticketId,
         commentPreview: comment.body.slice(0, 80),
+        kind: "comment",
       });
       events.push({
         name: "worker/review.received",
@@ -125,18 +162,56 @@ export async function pollAndSendReviews({
         },
       });
     }
+
+    if (merge?.conflicting) {
+      const id = conflictSeenId(merge);
+      if (!seen.has(id) && !newIds.includes(id)) {
+        const comment = conflictFollowUpComment(merge);
+        newIds.push(id);
+        picked.push({
+          prUrl: job.detail,
+          ticketId: job.ticketId,
+          commentPreview: comment.slice(0, 80),
+          kind: "conflict",
+        });
+        log.info("reviews", "Merge conflicts on open pull request", {
+          prUrl: job.detail,
+          ticket: job.ticketId ?? null,
+          mergeableState: merge.mergeableState,
+        });
+        events.push({
+          name: "worker/review.received",
+          data: {
+            repoUrl: job.repoUrl as string,
+            branch: job.branch as string,
+            comment,
+            prUrl: job.detail,
+            commentId: id,
+            ...(job.agentId ? { agentId: job.agentId } : {}),
+          },
+        });
+      }
+    }
   }
 
   if (events.length === 0) {
-    log.info("reviews", "No new human comments");
-    return { picked, eventIds: [] as string[], count: 0, openPrs: jobs.length };
+    log.info("reviews", "No new human comments or conflicts");
+    return {
+      picked,
+      eventIds: [] as string[],
+      count: 0,
+      openPrs: jobs.length,
+      conflicts: 0,
+    };
   }
 
   const sendResult = (await send(events)) as { ids?: string[] };
   await markSeen(newIds);
   const eventIds = sendResult.ids ?? [];
-  log.info("reviews", "Sent review comments to the worker", {
+  const conflicts = picked.filter((p) => p.kind === "conflict").length;
+  log.info("reviews", "Sent review follow-ups to the worker", {
     count: events.length,
+    conflicts,
     eventIds,
     prUrls: picked.map((p) => p.prUrl),
   });
@@ -146,13 +221,16 @@ export async function pollAndSendReviews({
     eventIds,
     count: events.length,
     openPrs: jobs.length,
+    conflicts,
   };
 }
 
 function printReviewIntakeResult(
   result: Awaited<ReturnType<typeof pollAndSendReviews>>,
 ) {
-  console.log(`\nChecked ${result.openPrs} open PR(s) for new review comments.`);
+  console.log(
+    `\nChecked ${result.openPrs} open PR(s) for new review comments / conflicts.`,
+  );
   if (result.picked.length === 0) {
     console.log("Nothing new to send.\n");
     return;
@@ -161,7 +239,8 @@ function printReviewIntakeResult(
   console.log("\nSending to worker:");
   for (const item of result.picked) {
     const who = item.ticketId ? `${item.ticketId} ` : "";
-    console.log(`  • ${who}${item.prUrl}`);
+    const tag = item.kind === "conflict" ? "conflict" : "comment";
+    console.log(`  • [${tag}] ${who}${item.prUrl}`);
     console.log(`    “${item.commentPreview}”`);
   }
   if (result.eventIds.length > 0) {

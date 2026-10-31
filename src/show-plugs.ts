@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { loadPlugs } from "./plugs.ts";
 import { canUseJevAi } from "./jevAi.ts";
+import { canUseGithubTracker } from "./githubTracker.ts";
 import { canUseJiraTracker } from "./jiraTracker.ts";
 import { coderKind } from "./resolveCoder.ts";
 
@@ -9,8 +10,8 @@ const plugs = loadPlugs();
 
 const trackerKind = canUseJiraTracker()
   ? `jira:${process.env.JIRA_BASE_URL?.replace(/^https?:\/\//, "")}`
-  : process.env.TRACKER_REPO?.trim()
-    ? `github:${process.env.TRACKER_REPO}`
+  : canUseGithubTracker()
+    ? "github:label-search (repo from each issue)"
     : "fake";
 const notifierKind = process.env.SLACK_WEBHOOK_URL?.trim()
   ? "slack"
@@ -18,8 +19,8 @@ const notifierKind = process.env.SLACK_WEBHOOK_URL?.trim()
     ? "webhook"
     : "console";
 const intakeKind = process.env.GITHUB_WEBHOOK_SECRET?.trim()
-  ? "github-webhooks"
-  : "polling";
+  ? "github-webhooks (+ 15m poll backup)"
+  : "polling every 15m";
 const jevKind =
   process.env.JEV_MODE === "rules"
     ? "rules (forced)"
@@ -33,8 +34,8 @@ console.log("UC1 plugs");
 console.log({
   tracker: trackerKind,
   trackerNote: canUseJiraTracker()
-    ? "Jira preferred when JIRA_* env set"
-    : "GitHub Issues; set JIRA_* to switch",
+    ? "Jira: put repoUrl:/repo: on the issue (or JIRA_DEFAULT_REPO_URL)"
+    : "GitHub: coding repo = issue’s repository (webhook/search context)",
   intake: intakeKind,
   design: "mcp-via-coder (brief URL only; no REST)",
   coder: coderKind(),

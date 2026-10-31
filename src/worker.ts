@@ -14,6 +14,7 @@ import {
 import { loadPlugs } from "./plugs.ts";
 import { resolveCoder } from "./resolveCoder.ts";
 import { findJobByPrUrl } from "./jobState.ts";
+import { getPullRequestMergeState } from "./githubPrMerge.ts";
 import { log } from "./log.ts";
 
 const plugs = loadPlugs();
@@ -66,15 +67,25 @@ export const reviewWorker = inngest.createFunction(
     triggers: [{ event: "worker/review.received" }],
   },
   async ({ event, step }) => {
-    log.info("review-worker", "Got a review comment", {
-      prUrl: event.data.prUrl ?? null,
-      preview: String(event.data.comment ?? "").slice(0, 100),
-    });
+    const commentId = String(event.data.commentId ?? "");
+    const isConflict = commentId.startsWith("conflict:");
+    log.info(
+      "review-worker",
+      isConflict
+        ? "Got a merge-conflict follow-up"
+        : "Got a review comment",
+      {
+        prUrl: event.data.prUrl ?? null,
+        commentId: commentId || null,
+        preview: String(event.data.comment ?? "").slice(0, 100),
+      },
+    );
 
     const decision = await step.run("classify-review", async () => {
       return jev.classify({ text: event.data.comment });
     });
     log.info("review-worker", "Read the review", {
+      kind: isConflict ? "conflict" : "comment",
       decision:
         decision.label === "ready_to_code"
           ? "can fix it"
@@ -105,15 +116,37 @@ export const reviewWorker = inngest.createFunction(
 
     return step.run("follow-up", async () => {
       const prUrl = event.data.prUrl as string | undefined;
+      if (prUrl) {
+        const merge = await getPullRequestMergeState({ prUrl });
+        if (!merge || merge.state !== "open") {
+          log.warn(
+            "review-worker",
+            "Skipping follow-up — pull request is not open",
+            {
+              prUrl,
+              state: merge?.state ?? "missing",
+            },
+          );
+          return { status: "skipped_closed_pr", prUrl };
+        }
+      }
+
       const fromEvent = event.data.agentId as string | undefined;
       const fromMemory = prUrl
         ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.agentId
         : undefined;
       const agentId = fromEvent || fromMemory;
-      log.info("review-worker", "Asking the coder to address the review", {
-        prUrl: prUrl ?? null,
-        hasAgent: Boolean(agentId),
-      });
+      log.info(
+        "review-worker",
+        isConflict
+          ? "Asking the coder to resolve merge conflicts"
+          : "Asking the coder to address the review",
+        {
+          prUrl: prUrl ?? null,
+          hasAgent: Boolean(agentId),
+          kind: isConflict ? "conflict" : "comment",
+        },
+      );
 
       const result = await coder.followUp({
         repoUrl: event.data.repoUrl,
@@ -127,10 +160,13 @@ export const reviewWorker = inngest.createFunction(
       });
       log.info("review-worker", "Review follow-up finished", {
         willPing: action,
+        kind: isConflict ? "conflict" : "comment",
       });
       if (action === "now") {
         await notifier.notify({
-          title: "Addressed a review comment",
+          title: isConflict
+            ? "Coder resolved merge conflicts"
+            : "Addressed a review comment",
           body: [
             event.data.prUrl ?? event.data.repoUrl,
             "",
@@ -140,7 +176,10 @@ export const reviewWorker = inngest.createFunction(
             .join("\n"),
         });
       }
-      return { status: "followed_up", result };
+      return {
+        status: isConflict ? "conflicts_followed_up" : "followed_up",
+        result,
+      };
     });
   },
 );

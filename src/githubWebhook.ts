@@ -5,6 +5,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { inngest } from "./client.ts";
 import {
+  githubCodingRepoUrl,
   issueToTicket,
   parseOwnerRepo,
   type GithubIssue,
@@ -44,16 +45,6 @@ function agentLabel(): string {
   return process.env.TRACKER_LABEL?.trim() || "agent";
 }
 
-function trackerRepoUrl(): string {
-  const trackerRepo = process.env.TRACKER_REPO?.trim();
-  return (
-    process.env.TRACKER_REPO_URL?.trim() ||
-    (trackerRepo
-      ? `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`
-      : "")
-  );
-}
-
 function issueHasAgentLabel(issue: {
   labels?: Array<{ name?: string } | string>;
 }): boolean {
@@ -62,12 +53,6 @@ function issueHasAgentLabel(issue: {
     const name = typeof label === "string" ? label : label.name;
     return name?.toLowerCase() === want;
   });
-}
-
-function isOurRepo(fullName: string | undefined): boolean {
-  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
-  if (!allowed) return true;
-  return Boolean(fullName && fullName.toLowerCase() === allowed.toLowerCase());
 }
 
 type SendFn = (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
@@ -113,8 +98,10 @@ async function handleIssueEvent({
   if (!issue || issue.pull_request) {
     return { handled: false, detail: "not an issue" };
   }
-  if (!isOurRepo(repo?.full_name)) {
-    return { handled: false, detail: "foreign repo" };
+  // Repo comes from the webhook payload (install the webhook on repos you want).
+  const fullName = repo?.full_name?.trim();
+  if (!fullName) {
+    return { handled: false, detail: "repository missing" };
   }
 
   const labelOk =
@@ -136,15 +123,18 @@ async function handleIssueEvent({
     return { handled: false, detail: `skip issues.${action}` };
   }
 
-  const repoUrl = trackerRepoUrl();
-  if (!repoUrl) {
-    return { handled: false, detail: "TRACKER_REPO unset" };
-  }
-
-  const { owner, repo: name } = parseOwnerRepo(
-    repo?.full_name ?? process.env.TRACKER_REPO!,
-  );
-  const ticket = issueToTicket({ issue, repoUrl, owner, repo: name });
+  const { owner, repo: name } = parseOwnerRepo(fullName);
+  const ticket = issueToTicket({
+    issue: {
+      ...issue,
+      html_url:
+        issue.html_url ??
+        `https://github.com/${fullName}/issues/${issue.number}`,
+    },
+    repoUrl: githubCodingRepoUrl(fullName),
+    owner,
+    repo: name,
+  });
 
   log.info("github-webhook", "New ticket from GitHub", {
     ticket: ticket.id,
@@ -187,9 +177,6 @@ async function handleReviewEvent({
   }
 
   const repo = payload.repository as { full_name?: string } | undefined;
-  if (!isOurRepo(repo?.full_name)) {
-    return { handled: false, detail: "foreign repo" };
-  }
 
   let commentBody = "";
   let commentId = "";
@@ -280,8 +267,8 @@ async function handleReviewEvent({
   const remembered = findJobByPrUrl({ jobs, prUrl });
   const repoUrl =
     remembered?.repoUrl ||
-    trackerRepoUrl() ||
-    (repo?.full_name ? `https://github.com/${repo.full_name}.git` : "");
+    (repo?.full_name ? githubCodingRepoUrl(repo.full_name) : "") ||
+    "";
   const branch =
     remembered?.branch ||
     (

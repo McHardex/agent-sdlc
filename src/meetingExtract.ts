@@ -31,7 +31,7 @@ export function extractActionLines(body: string): string[] {
 
 export function meetingToTickets({
   note,
-  repoUrl = process.env.TRACKER_REPO_URL?.trim() || DEFAULT_REPO,
+  repoUrl = process.env.JIRA_DEFAULT_REPO_URL?.trim() || DEFAULT_REPO,
 }: {
   note: MeetingNote;
   repoUrl?: string;

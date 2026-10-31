@@ -41,12 +41,13 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - [x] Confirm auto-intake for #9 / #10 (15m cron) — both closed with PRs overnight
 - [x] Log Cloud Agent token usage per run
 - [x] Budget USD from Cloud Agents usage cost (billed/list cents; token estimate only if cost missing; no fake flat fee)
-- [x] GitHub webhooks for tickets + reviews (`/api/github/webhook`; polling off when secret set)
+- [x] GitHub webhooks for tickets + reviews (`/api/github/webhook`; 15m poll backup when secret set)
 - [x] Slack NotifierPort (`SLACK_WEBHOOK_URL`)
+- [x] Proactive merge-conflict follow-up (job loop + 15m review poll) + submitted PR reviews in comment poll
 - Deferred on purpose: real Jev, Jira live smoke, UC2 meetings
 
 ## Next exact step
-Expose the app (tunnel or host), set `GITHUB_WEBHOOK_SECRET` + repo webhook, set `SLACK_WEBHOOK_URL`, restart. Optional: real Jev key.
+Commit local UC1 harden (context repos, conflict follow-ups, webhook poll backup). Then Slack alerts. Stable host later.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -130,3 +131,8 @@ Expose the app (tunnel or host), set `GITHUB_WEBHOOK_SECRET` + repo webhook, set
 - 2026-10-31: Review E2E on PR #19 — comment → follow-up commit → notify. Morning briefing polished (spend + real tickets only).
 - 2026-10-31: Dropped Linear from plan. GitHub webhooks + Slack notifier shipped; polling only when webhook secret unset.
 - 2026-10-31: Jev AI env key renamed from `AI_GATEWAY_API_KEY` to `JEV_API_KEY` so the name says it is for Jev (GH-20).
+- 2026-10-31: Local webhooks via Cloudflare tunnel (no permanent host); secret re-enabled.
+- 2026-10-31: Webhook mode keeps 15m poll as backup (missed delivery / Inngest down).
+- 2026-10-31: Conflict follow-ups — detect dirty open PRs in runJob + review poll; poll submitted reviews too; skip closed PRs.
+- 2026-10-31: Hardened after stale closed-PR conflict queue — worker refuses closed PRs; poll writes `pr_closed`; cleaned bad seen ids.
+- 2026-10-31: Dropped TRACKER_REPO / TRACKER_REPO_URL — coding repo always from issue/PR (or Jira `repoUrl:`); GitHub poll is label search.

@@ -18,6 +18,10 @@ import {
   githubIssueNumber,
 } from "./githubIssueComment.ts";
 import {
+  conflictFollowUpComment,
+  waitForPullRequestMergeState,
+} from "./githubPrMerge.ts";
+import {
   createRulesJev,
   type JevPort,
   type OutcomeKind,
@@ -30,6 +34,7 @@ const ACTIVE_OR_DONE = new Set([
   "running",
   "queued",
   "pr_opened",
+  "pr_closed",
   "needs_you",
 ]);
 
@@ -359,6 +364,8 @@ export async function runJob(input: RunJobInput): Promise<{
   } | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
   let needsCiFix = false;
+  /** Merge conflicts with base — same PR/branch follow-up. */
+  let needsConflictFix = false;
 
   for (let attempt = 1; attempt <= MAX_CODER_ATTEMPTS; attempt++) {
     log.info("job", "Asking the coder to work", {
@@ -366,6 +373,7 @@ export async function runJob(input: RunJobInput): Promise<{
       attempt,
       of: MAX_CODER_ATTEMPTS,
       fixingChecks: needsCiFix,
+      fixingConflicts: needsConflictFix,
     });
     try {
       if (!opened) {
@@ -376,6 +384,20 @@ export async function runJob(input: RunJobInput): Promise<{
           branch: opened.branch,
         });
         needsCiFix = false;
+        needsConflictFix = false;
+      } else if (needsConflictFix) {
+        log.info("job", "Asking the coder to resolve merge conflicts", {
+          ticket: who,
+          prUrl: opened.prUrl,
+        });
+        await coder.followUp({
+          repoUrl,
+          branch: opened.branch,
+          comment: lastError,
+          ...(opened.agentId ? { agentId: opened.agentId } : {}),
+          prUrl: opened.prUrl,
+        });
+        needsConflictFix = false;
       } else if (needsCiFix) {
         // Same PR/branch — red CI should not open a second PR.
         log.info("job", "Asking the coder to fix failing checks", {
@@ -407,6 +429,7 @@ export async function runJob(input: RunJobInput): Promise<{
         // Body is wrong on a fresh PR — abandon and let the next attempt open anew.
         opened = null;
         needsCiFix = false;
+        needsConflictFix = false;
         continue;
       }
 
@@ -428,6 +451,30 @@ export async function runJob(input: RunJobInput): Promise<{
         lastError = checks.detail;
         needsCiFix = true;
         continue;
+      }
+
+      // Conflicts often appear right after open (or when main moves). Wait out
+      // GitHub's mergeable=null window, then ask the coder to rebase if dirty.
+      const merge = await waitForPullRequestMergeState({
+        prUrl: opened.prUrl,
+      });
+      if (merge?.conflicting) {
+        lastError = conflictFollowUpComment(merge);
+        log.warn("job", "Pull request has merge conflicts", {
+          ticket: who,
+          prUrl: opened.prUrl,
+          mergeableState: merge.mergeableState,
+          baseRef: merge.baseRef,
+        });
+        needsConflictFix = true;
+        continue;
+      }
+      if (merge && merge.mergeable === null) {
+        log.info(
+          "job",
+          "Merge state still computing — continuing; cron will catch conflicts",
+          { ticket: who, prUrl: opened.prUrl },
+        );
       }
 
       const spend = await recordPrSpend({

@@ -13,7 +13,7 @@ const classifier: ClassifierPort = {
 };
 
 const repoUrl =
-  process.env.TRACKER_REPO_URL?.trim() ||
+  process.env.JIRA_DEFAULT_REPO_URL?.trim() ||
   "https://github.com/McHardex/agent-sdlc.git";
 
 const result = await runJob({

@@ -16,6 +16,7 @@ const BLOCKING_STATUSES = new Set([
   "running",
   "queued",
   "pr_opened",
+  "pr_closed",
   "needs_you",
 ]);
 

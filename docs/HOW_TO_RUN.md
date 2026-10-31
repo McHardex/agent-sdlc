@@ -25,14 +25,15 @@ npx tsx src/notifySink.ts
 
 | Var | Role |
 |---|---|
-| `TRACKER_REPO=McHardex/agent-sdlc` | GitHub Issues tracker |
+| `TRACKER_LABEL` | Issue label to watch (default `agent`). Repo = issue context |
 | `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` | Optional Jira tracker (overrides GitHub when set) |
 | `JIRA_JQL` | Optional Jira query (default: your open assigned issues) |
+| `JIRA_DEFAULT_REPO_URL` | Jira only — fallback if issue has no `repoUrl:` / `repo:` |
 | `CURSOR_API_KEY` | Cloud Agents coder — **required** (keep a little prepaid credit for API) |
 | `CODER_STARTING_REF` | Optional base branch (unset: repo default, else `main`) |
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (preferred alerts) |
 | `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
-| `GITHUB_WEBHOOK_SECRET` | GitHub webhook HMAC — turns off 15m ticket/review polling |
+| `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
 | `JEV_MODE=rules` | Rules stand-in (default if `JEV_API_KEY` is unset) |
 | `JEV_API_KEY` | Jev AI decider (Vercel AI Gateway credential for Jev) |
@@ -51,24 +52,54 @@ npx tsx src/intake.ts
 
 Issues need the **`agent`** label. Intake prints ticket id, title, and link.
 
+## Reviews + merge conflicts
+
+Open agent PRs are watched for:
+
+- new human conversation / line comments / submitted review bodies
+- merge conflicts with the base branch (rebase follow-up)
+
+Cron does this every 15m. To run now:
+
+```bash
+npx tsx src/reviewIntake.ts
+```
+
+After a fresh PR open, the job loop also checks mergeable state and asks the coder to resolve conflicts before treating the ticket as done.
+
 ## Morning digest anytime
 
 ```bash
 npx tsx src/send-briefing.ts
 ```
 
-## GitHub webhooks (preferred over polling)
+## GitHub webhooks (local via tunnel — no permanent host)
 
-1. Expose the control plane (deploy or a tunnel to port 3000).
-2. Set `GITHUB_WEBHOOK_SECRET` in `.env`.
-3. In the GitHub repo → Settings → Webhooks → Add webhook:
-   - Payload URL: `https://<your-host>/api/github/webhook`
+GitHub cannot hit `localhost`. Use a temporary public tunnel while you develop.
+
+1. Keep `GITHUB_WEBHOOK_SECRET` set in `.env` (same value as the GitHub webhook secret).
+2. Run the usual two processes: app (`npx tsx src/index.ts`) + Inngest Dev.
+   Cron still polls every 15m as a backup if a delivery is missed.
+3. Open a third terminal and tunnel port 3000:
+
+```bash
+npx cloudflared tunnel --url http://localhost:3000
+```
+
+Copy the printed `https://….trycloudflare.com` URL.
+
+4. Repo → Settings → Webhooks → Add / edit webhook:
+   - Payload URL: `https://….trycloudflare.com/api/github/webhook`
    - Content type: `application/json`
    - Secret: same as `GITHUB_WEBHOOK_SECRET`
    - Events: **Issues**, **Issue comments**, **Pull request reviews**, **Pull request review comments**
-4. Restart `npx tsx src/index.ts`. Cron still clears stuck jobs but stops polling tickets/reviews.
+5. Restart the app so boot logs show `ticketIntake: github-webhooks (+ 15m poll backup)`. In GitHub → Recent Deliveries, redeliver until you see **200**.
 
-Manual intake (`npx tsx src/intake.ts`) still works anytime.
+When the free tunnel URL changes (new `cloudflared` run), update the GitHub payload URL. Manual intake (`npx tsx src/intake.ts`) still works anytime.
+
+### Later: real host
+
+Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/webhook`).
 
 ## Deferred
 

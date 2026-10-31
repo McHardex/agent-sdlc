@@ -9,10 +9,10 @@ const jobs: JobRecord[] = [
   {
     eventId: "e1",
     status: "pr_opened",
-    detail: "https://github.com/housinganywhere/agent-sdlc-sandbox/pull/9",
+    detail: "https://github.com/McHardex/agent-sdlc/pull/9",
     createdAt: "2026-10-30T20:00:00.000Z",
     ticketId: "GH-9",
-    repoUrl: "https://github.com/housinganywhere/agent-sdlc-sandbox.git",
+    repoUrl: "https://github.com/McHardex/agent-sdlc.git",
     branch: "agent/demo",
   },
 ];
@@ -44,9 +44,23 @@ const comments: GithubPrComment[] = [
 const seen = new Set<string>();
 const sent: unknown[] = [];
 
+const openClean = async () =>
+  ({
+    prUrl: jobs[0].detail,
+    number: 9,
+    state: "open" as const,
+    mergeable: true,
+    mergeableState: "clean",
+    headSha: "h".repeat(40),
+    baseSha: "b".repeat(40),
+    baseRef: "main",
+    conflicting: false,
+  });
+
 const first = await pollAndSendReviews({
   memory,
   listComments: async () => comments,
+  getMergeState: openClean,
   listSeen: async () => seen,
   markSeen: async (ids) => {
     for (const id of ids) seen.add(id);
@@ -60,6 +74,7 @@ const first = await pollAndSendReviews({
 const second = await pollAndSendReviews({
   memory,
   listComments: async () => comments,
+  getMergeState: openClean,
   listSeen: async () => seen,
   markSeen: async (ids) => {
     for (const id of ids) seen.add(id);

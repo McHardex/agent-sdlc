@@ -17,26 +17,22 @@ export const intakeWorker = inngest.createFunction(
     triggers: [{ cron: "*/15 * * * *" }],
   },
   async ({ step }) => {
-    // Always free stuck claims, even when GitHub webhooks own intake.
+    // Always free stuck claims first.
     const staleCleared = await step.run("clear-stale", async () =>
       clearStaleJobs({ memory }),
     );
 
-    if (webhooksEnabled()) {
-      log.info(
-        "intake-cron",
-        "GitHub webhooks are on — skipping poll (cleared stuck jobs only)",
-        { clearedStuck: staleCleared.length },
-      );
-      return {
-        mode: "webhooks",
-        staleCleared: staleCleared.length,
-        tickets: { count: 0, skippedCount: 0 },
-        reviews: { count: 0, openPrs: 0 },
-      };
-    }
+    // Webhooks are primary when configured; cron still polls as a safety net
+    // (missed deliveries, Inngest down during the webhook, GitHub giving up).
+    // Intake + worker dedupe keep this from double-coding the same ticket.
+    const mode = webhooksEnabled() ? "webhooks+poll-backup" : "polling";
+    log.info(
+      "intake-cron",
+      webhooksEnabled()
+        ? "Scheduled backup poll starting (webhooks primary)"
+        : "Scheduled poll starting",
+    );
 
-    log.info("intake-cron", "Scheduled poll starting (webhooks unset)");
     const tickets = await step.run("poll-tracker", async () =>
       pollAndSendTickets(),
     );
@@ -44,12 +40,13 @@ export const intakeWorker = inngest.createFunction(
       pollAndSendReviews(),
     );
     log.info("intake-cron", "Scheduled poll finished", {
+      mode,
       newTickets: tickets.count,
       skippedTickets: tickets.skippedCount,
       clearedStuck: tickets.staleCleared ?? staleCleared.length,
       newReviews: reviews.count,
       openPullRequests: reviews.openPrs,
     });
-    return { mode: "polling", tickets, reviews };
+    return { mode, tickets, reviews };
   },
 );

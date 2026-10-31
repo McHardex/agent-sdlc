@@ -6,6 +6,7 @@ import { ticketWorker, reviewWorker } from "./worker.ts";
 import { morningBriefing } from "./briefingWorker.ts";
 import { intakeWorker } from "./intakeWorker.ts";
 import { canUseJevAi } from "./jevAi.ts";
+import { canUseGithubTracker } from "./githubTracker.ts";
 import { canUseJiraTracker } from "./jiraTracker.ts";
 import { coderKind } from "./resolveCoder.ts";
 import {
@@ -17,8 +18,8 @@ import { log } from "./log.ts";
 function describePlugs() {
   const tracker = canUseJiraTracker()
     ? `jira:${process.env.JIRA_BASE_URL?.replace(/^https?:\/\//, "")}`
-    : process.env.TRACKER_REPO?.trim()
-      ? `github:${process.env.TRACKER_REPO}`
+    : canUseGithubTracker()
+      ? "github:label-search (repo from each issue)"
       : "fake";
   const notifier = process.env.SLACK_WEBHOOK_URL?.trim()
     ? "slack"
@@ -35,7 +36,7 @@ function describePlugs() {
     process.env.CI_MODE === "permissive" ? "permissive" : "github-checks";
   const ticketsIn =
     process.env.GITHUB_WEBHOOK_SECRET?.trim()
-      ? "github-webhooks (+ cron backup off)"
+      ? "github-webhooks (+ 15m poll backup)"
       : "polling every 15m";
 
   return {
@@ -90,9 +91,14 @@ app.post("/api/github/webhook", async (req, res) => {
     });
     res.status(200).json({ ok: true, ...result });
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const hint =
+      /fetch failed|ECONNREFUSED/i.test(message)
+        ? " — is Inngest Dev running? (npx inngest-cli@latest dev -u http://localhost:3000/api/inngest)"
+        : "";
     log.error("github-webhook", "Handler failed", {
       eventName,
-      error: error instanceof Error ? error.message : String(error),
+      error: `${message}${hint}`,
     });
     res.status(500).json({ ok: false, error: "handler failed" });
   }

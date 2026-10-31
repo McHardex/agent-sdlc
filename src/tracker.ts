@@ -1,4 +1,4 @@
-/** Fake TrackerPort — default when TRACKER_REPO is unset (see plugs.ts). */
+/** Fake TrackerPort — default when GitHub auth / Jira are unavailable (see plugs.ts). */
 import type { TrackerPort } from "./ports.ts";
 
 /** Throwaway Figma file created for agent-sdlc sandbox demos. */

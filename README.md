@@ -74,14 +74,13 @@ npm install
 cp .env.example .env
 ```
 
-4. Open `.env` and fill in at least these two lines:
+4. Open `.env` and set at least:
 
 ```bash
-TRACKER_REPO=your-user/your-repo
 CURSOR_API_KEY=your-cursor-api-key
 ```
 
-`TRACKER_REPO` is `owner/name` on GitHub. Tickets come from that repo. The code pull request goes to the same repo unless you set `TRACKER_REPO_URL`.
+Use `gh auth login` (or `GITHUB_TOKEN`). Install the GitHub webhook on any repo you want watched. The coding repo is taken from each issue/PR — not from env.
 
 5. Check that the app sees your settings (it does not print secrets):
 
@@ -89,7 +88,7 @@ CURSOR_API_KEY=your-cursor-api-key
 npx tsx src/show-plugs.ts
 ```
 
-You want `tracker` to show your GitHub repo and `coder` to show `cursor-cloud-agents`.
+You want `tracker` to show GitHub label-search and `coder` to show `cursor-cloud-agents`.
 
 ## Run it
 
@@ -159,9 +158,9 @@ The last message is saved to `.data/last-notify.json`.
 
 Prefer Slack with `SLACK_WEBHOOK_URL` (incoming webhook). `NOTIFY_WEBHOOK_URL` is a generic fallback.
 
-### Faster intake: GitHub webhooks
+### Intake: GitHub webhooks (local tunnel)
 
-Polling every 15 minutes works, but webhooks are better. Set `GITHUB_WEBHOOK_SECRET`, point the repo webhook at `/api/github/webhook`, and restart. See `docs/HOW_TO_RUN.md`.
+Set `GITHUB_WEBHOOK_SECRET`, run `npx cloudflared tunnel --url http://localhost:3000`, point the repo webhook at `https://…/api/github/webhook`. Cron still polls every 15m as backup. See `docs/HOW_TO_RUN.md`.
 
 ## Other commands
 
@@ -189,15 +188,13 @@ Copy from `.env.example`. Only fill what you use.
 | Setting | Required? | What it is |
 |---|---|---|
 | `INNGEST_DEV=1` | Yes, for local runs | Lets the local scheduler talk to the app |
-| `TRACKER_REPO` | Yes, for GitHub tickets | `owner/name` |
-| `TRACKER_REPO_URL` | No | Git URL of the repo to code in. Defaults from `TRACKER_REPO`. |
-| `TRACKER_LABEL` | No | Issue label to watch. Default `agent`. |
+| `TRACKER_LABEL` | No | Issue label to watch. Default `agent`. Coding repo comes from each issue. |
 | `CURSOR_API_KEY` | Yes | Cloud Agents. The app will not code without this. |
 | `CODER_STARTING_REF` | No | Git branch the coder starts from. Default is the repo default branch. |
 | `GITHUB_TOKEN` | No | Only if `gh auth login` is not set up |
 | `SLACK_WEBHOOK_URL` | No | Slack incoming webhook (preferred alerts) |
 | `NOTIFY_WEBHOOK_URL` | No | Generic webhook / local notify sink |
-| `GITHUB_WEBHOOK_SECRET` | No | GitHub webhook HMAC; turns off ticket/review polling |
+| `GITHUB_WEBHOOK_SECRET` | No | Webhook HMAC (needs tunnel/host); 15m poll stays as backup |
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
 | `JIRA_JQL` | No | Which Jira issues to list |
 | `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |

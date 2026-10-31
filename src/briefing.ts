@@ -5,12 +5,7 @@ import { log } from "./log.ts";
 
 function isOurPullRequest(detail: string): boolean {
   if (/github\.com\/example\//i.test(detail)) return false;
-  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
-  if (!allowed) return /^https:\/\/github\.com\/.+\/pull\/\d+/.test(detail);
-  const match = detail.match(
-    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i,
-  );
-  return Boolean(match && match[1].toLowerCase() === allowed);
+  return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(detail);
 }
 
 function ticketLabel(job: JobRecord): string {

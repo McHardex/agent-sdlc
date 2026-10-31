@@ -44,7 +44,6 @@ if (ticket.url !== "https://github.com/housinganywhere/agent-sdlc-sandbox/issues
 const calls: string[] = [];
 const tracker = createGitHubIssuesTracker({
   ownerRepo: "housinganywhere/agent-sdlc-sandbox",
-  repoUrl: "https://github.com/housinganywhere/agent-sdlc-sandbox.git",
   label: "agent",
   token: "test-token",
   fetchImpl: async (input) => {
@@ -88,6 +87,8 @@ console.log("api call", calls[0]);
 const ok =
   assigned.length === 2 &&
   assigned[0].id === "GH-3" &&
+  assigned[0].repoUrl ===
+    "https://github.com/housinganywhere/agent-sdlc-sandbox.git" &&
   assigned[1].designFileKey === "cfP0AyuQwFo2CTEaWJFq7E" &&
   assigned[1].designNodeId === "0:1" &&
   calls[0].includes("labels=agent");

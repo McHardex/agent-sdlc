@@ -9,7 +9,8 @@ export type GithubPrComment = {
   body: string;
   user: string;
   createdAt: string;
-  kind: "issue" | "review";
+  /** issue = conversation; review = line comment; pr-review = submitted review body */
+  kind: "issue" | "review" | "pr-review";
 };
 
 async function githubGet<T>({
@@ -72,7 +73,7 @@ export async function listPullRequestComments({
   const { owner, repo, number } = parsed;
   const base = `https://api.github.com/repos/${owner}/${repo}`;
 
-  const [issueComments, reviewComments] = await Promise.all([
+  const [issueComments, reviewComments, reviews] = await Promise.all([
     githubGet<
       Array<{
         id: number;
@@ -97,6 +98,19 @@ export async function listPullRequestComments({
       token: auth,
       fetchImpl,
     }),
+    githubGet<
+      Array<{
+        id: number;
+        body?: string | null;
+        user?: { login?: string };
+        submitted_at?: string | null;
+        state?: string;
+      }>
+    >({
+      url: `${base}/pulls/${number}/reviews?per_page=50`,
+      token: auth,
+      fetchImpl,
+    }),
   ]);
 
   const mapped: GithubPrComment[] = [
@@ -114,6 +128,15 @@ export async function listPullRequestComments({
       createdAt: c.created_at,
       kind: "review" as const,
     })),
+    ...reviews
+      .filter((r) => Boolean((r.body ?? "").trim()) && r.submitted_at)
+      .map((r) => ({
+        id: r.id,
+        body: (r.body ?? "").trim(),
+        user: r.user?.login ?? "unknown",
+        createdAt: r.submitted_at as string,
+        kind: "pr-review" as const,
+      })),
   ];
 
   return mapped

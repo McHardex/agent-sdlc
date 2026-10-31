@@ -1,6 +1,7 @@
 /**
  * TrackerPort backed by Jira Cloud (REST).
- * Maps issues → Ticket; coding still targets TRACKER_REPO_URL / JIRA_DEFAULT_REPO_URL.
+ * Maps issues → Ticket. Coding repo comes from the issue description
+ * (`repoUrl:` / `repo:`) or optional JIRA_DEFAULT_REPO_URL — never TRACKER_REPO*.
  */
 import type { Ticket, TrackerPort } from "./ports.ts";
 import { parseDesignRefs } from "./githubTracker.ts";
@@ -60,14 +61,15 @@ export function createJiraTracker({
   email,
   apiToken,
   jql,
-  repoUrl,
+  resolveRepoUrl,
   fetchImpl = fetch,
 }: {
   baseUrl: string;
   email: string;
   apiToken: string;
   jql: string;
-  repoUrl: string;
+  /** Return coding git URL for this issue body, or undefined to skip. */
+  resolveRepoUrl: (body: string) => string | undefined;
   fetchImpl?: typeof fetch;
 }): TrackerPort {
   const root = baseUrl.replace(/\/$/, "");
@@ -94,13 +96,20 @@ export function createJiraTracker({
 
       const data = (await res.json()) as { issues?: JiraIssue[] };
       const browse = `${root}/browse`;
-      return (data.issues ?? []).map((issue) => {
+      const tickets: Ticket[] = [];
+      for (const issue of data.issues ?? []) {
+        const summary = issue.fields?.summary?.trim() || issue.key;
+        const bodyText = jiraDescriptionToText(issue.fields?.description);
+        const body = bodyText || summary;
+        const repoUrl = resolveRepoUrl(body);
+        if (!repoUrl) continue;
         const ticket = jiraIssueToTicket({ issue, repoUrl });
-        return {
+        tickets.push({
           ...ticket,
           url: `${browse}/${issue.key}`,
-        };
-      });
+        });
+      }
+      return tickets;
     },
   };
 }
