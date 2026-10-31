@@ -118,3 +118,4 @@ Morning check: did #9/#10 get PRs from the 15m intake cron? Then optional USD ma
 - 2026-10-31: `cloudAgentsCoder` + `resolveCoder` — `CURSOR_API_KEY` selects Cloud Agents over E2B.
 - 2026-10-31: Manager E2E GH-5 → PR #6; pending CI treated as PR-ready; Jev ignores `?` inside URLs; TrackerPort docs for Jira-later.
 - 2026-10-31: Removed E2B DIY coder; review follow-ups resolve Cloud Agent id from memory.
+- 2026-10-31: Cloud Agents starting ref falls back to `main` (new-repo default); `CODER_STARTING_REF` still overrides.
