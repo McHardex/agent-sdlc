@@ -1,5 +1,7 @@
 # agent-sdlc
 
+Homepage title: Hello from manager E2E
+
 This app watches your tickets and asks Cursor Cloud Agents to do the work.
 
 You add a label to a GitHub issue. The app picks it up. A Cloud Agent writes the code and opens a pull request. You get a message when it is ready, or when it needs you.
