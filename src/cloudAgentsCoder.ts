@@ -62,7 +62,12 @@ function normalizeRepoUrl(repoUrl: string): string {
   return repoUrl.replace(/\.git$/, "").replace(/\/$/, "");
 }
 
-async function resolveStartingRef(repoUrl: string): Promise<string> {
+/**
+ * Branch Cloud Agents start from.
+ * Explicit `CODER_STARTING_REF` wins, then the repo's GitHub default branch.
+ * New repositories use `main`; that is the fallback when the default cannot be read.
+ */
+export async function resolveStartingRef(repoUrl: string): Promise<string> {
   const fromEnv = process.env.CODER_STARTING_REF?.trim();
   if (fromEnv) return fromEnv;
 
@@ -83,7 +88,7 @@ async function resolveStartingRef(repoUrl: string): Promise<string> {
   } catch {
     // fall through
   }
-  return "master";
+  return "main";
 }
 
 function buildPrompt({ task }: { task: string }): string {
