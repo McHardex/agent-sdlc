@@ -1,4 +1,8 @@
-/** NotifierPort that POSTs JSON to a webhook URL (Slack incoming, Zapier, …). */
+/**
+ * NotifierPort that POSTs JSON to a webhook URL (Slack incoming, Zapier, …).
+ * Soft-fails: always prints to the console so a down sink cannot hide PR links
+ * or abort the job after a PR already opened.
+ */
 import type { NotifierPort } from "./ports.ts";
 
 export function createWebhookNotifier({
@@ -14,14 +18,22 @@ export function createWebhookNotifier({
 
   return {
     async notify({ title, body }) {
-      const res = await fetchImpl(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, body, text: `${title}\n${body}` }),
-      });
-      if (!res.ok) {
-        throw new Error(
-          `Notify webhook ${res.status}: ${await res.text()}`,
+      console.log(`NOTIFY → ${title}\n${body}\n`);
+      try {
+        const res = await fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, body, text: `${title}\n${body}` }),
+        });
+        if (!res.ok) {
+          console.log(
+            `notify webhook failed ${res.status}: ${(await res.text()).slice(0, 200)}`,
+          );
+        }
+      } catch (error) {
+        console.log(
+          "notify webhook unreachable (is notifySink running?):",
+          error instanceof Error ? error.message : String(error),
         );
       }
     },

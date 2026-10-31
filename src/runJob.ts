@@ -190,13 +190,8 @@ export async function runJob(input: RunJobInput): Promise<{
 
     if (status === "pr_opened") {
       await recordPrSpend();
-      await maybeNotify({
-        outcome: "pr_opened",
-        title: "PR ready for your review",
-        body: detail,
-      });
 
-      // On GitHub issues, leave a trail so the ticket timeline shows the PR.
+      // Issue comment first — survives even if the notify webhook is down.
       if (ticketId && githubIssueNumber(ticketId) !== null) {
         try {
           const noted = await commentOnGithubIssue({
@@ -212,6 +207,12 @@ export async function runJob(input: RunJobInput): Promise<{
           );
         }
       }
+
+      await maybeNotify({
+        outcome: "pr_opened",
+        title: "PR ready for your review",
+        body: detail,
+      });
     }
 
     if (status === "needs_you") {
