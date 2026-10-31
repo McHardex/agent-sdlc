@@ -7,7 +7,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Budget: $100/month, $5/day guard, one coding job at a time until cost is known
 - Sandbox: **personal** GitHub + personal Cursor subscription
 - Roles: **manager** = this app (tickets, budget, notify); **coder** = Cloud Agents only
-- Tickets: `TrackerPort` — GitHub Issues now; **Jira / Linear later** as adapters (same `Ticket` shape)
+- Tickets: `TrackerPort` — GitHub Issues now; **Jira later** as an adapter (same `Ticket` shape)
 - Design: Figma MCP on Cloud Agents (no REST)
 - Quality: DoD, review follow-ups, acceptance criteria, retry caps
 - Morning briefing: one short unprompted update (manual first, scheduled later)
@@ -41,10 +41,12 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - [x] Confirm auto-intake for #9 / #10 (15m cron) — both closed with PRs overnight
 - [x] Log Cloud Agent token usage per run
 - [x] Budget USD from Cloud Agents usage cost (billed/list cents; token estimate only if cost missing; no fake flat fee)
-- Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, Jira live smoke, UC2 meetings
+- [x] GitHub webhooks for tickets + reviews (`/api/github/webhook`; polling off when secret set)
+- [x] Slack NotifierPort (`SLACK_WEBHOOK_URL`)
+- Deferred on purpose: real Jev, Jira live smoke, UC2 meetings
 
 ## Next exact step
-UC1 loop proven today (issue → PR → review follow-up → briefing). Optional: merge/close PR #19, or pick deferred plugs (Slack / Jira live).
+Expose the app (tunnel or host), set `GITHUB_WEBHOOK_SECRET` + repo webhook, set `SLACK_WEBHOOK_URL`, restart. Optional: real Jev key.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -126,3 +128,4 @@ UC1 loop proven today (issue → PR → review follow-up → briefing). Optional
 - 2026-10-31: Dropped fake $0.10/PR — budget uses usage API `chargedCents`/`rawCostCents`, else labeled token estimate.
 - 2026-10-31: Fresh E2E GH-18 → PR #19 — intake, Cloud Agents, issue comment, notify, plain logs. Usage API returned zeros (budget correctly skipped).
 - 2026-10-31: Review E2E on PR #19 — comment → follow-up commit → notify. Morning briefing polished (spend + real tickets only).
+- 2026-10-31: Dropped Linear from plan. GitHub webhooks + Slack notifier shipped; polling only when webhook secret unset.

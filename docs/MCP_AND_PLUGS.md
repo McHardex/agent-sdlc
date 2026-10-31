@@ -7,7 +7,7 @@ The **manager** (this app) speaks **ports**. Vendors plug in behind those ports.
 **Cloud Agents** write the code and pull live context (Figma MCP, later more).
 
 ```
-Ticket (GitHub today; Jira / Linear later)
+Ticket (GitHub today; Jira later)
     → Manager (budget, queue, Jev, notify)
     → Cloud Agents  ← Figma MCP get_design_context
     → PR + notify you
@@ -20,8 +20,8 @@ Tickets can come from different tools. The worker only sees a `Ticket` (`id`, `t
 | Source | Status |
 |---|---|
 | GitHub Issues (`TRACKER_REPO` + `agent` label) | **Default** |
-| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — wins over GitHub when set |
-| Linear / others | Later — same `TrackerPort` shape |
+| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | **Preferred intake** — Issues + review comments |
+| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — wins over GitHub when set; live smoke later |
 
 Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Worker still only sees `Ticket`.
 
@@ -36,9 +36,11 @@ Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Wor
 | Env | Port | Adapter |
 |---|---|---|
 | `TRACKER_REPO` | Tracker | GitHub Issues |
+| `GITHUB_WEBHOOK_SECRET` | Intake | GitHub webhooks (polling off) |
 | `CURSOR_API_KEY` | Coder | Cloud Agents (required) |
-| `NOTIFY_WEBHOOK_URL` | Notifier | webhook |
+| `SLACK_WEBHOOK_URL` | Notifier | Slack |
+| `NOTIFY_WEBHOOK_URL` | Notifier | generic webhook |
 | | Design | brief URL → MCP on coder |
-| | Jev | rules stand-in (AI later) |
+| | Jev | rules stand-in (`AI_GATEWAY_API_KEY` → real Jev) |
 
 Issue bodies: `designFileKey:` / `designNodeId:` or a Figma URL.

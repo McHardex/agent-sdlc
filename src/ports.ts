@@ -120,14 +120,14 @@ export type MemoryPort = {
 
 /**
  * Human-facing messages (PR ready, needs decision, morning briefing).
- * Console by default; NOTIFY_WEBHOOK_URL selects HTTP webhook.
+ * Console by default; SLACK_WEBHOOK_URL or NOTIFY_WEBHOOK_URL selects HTTP.
  */
 export type NotifierPort = {
   notify: (input: { title: string; body: string }) => Promise<void>;
 };
 
 /**
- * Work item from any tracker (GitHub Issues today; Jira / Linear later).
+ * Work item from any tracker (GitHub Issues today; Jira later).
  * The manager only sees Ticket — adapters map vendor fields here.
  */
 export type Ticket = {
@@ -145,7 +145,7 @@ export type Ticket = {
 
 /**
  * Where tickets come from. Swap adapters without changing the worker:
- * GitHub Issues (now), Jira / Linear / MCP later.
+ * GitHub Issues (now), Jira later.
  */
 export type TrackerPort = {
   listAssigned: () => Promise<Ticket[]>;

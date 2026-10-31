@@ -14,6 +14,7 @@ import {
 } from "./jiraTracker.ts";
 import { notifier as consoleNotifier } from "./notifier.ts";
 import { createWebhookNotifier } from "./webhookNotifier.ts";
+import { createSlackNotifier } from "./slackNotifier.ts";
 import { createRulesJev, type JevPort } from "./jev.ts";
 import { canUseJevAi, createJevAi } from "./jevAi.ts";
 
@@ -31,7 +32,9 @@ export type Plugs = {
  * - else TRACKER_REPO=owner/name → GitHub Issues
  * - Design: stub only — Figma context via coder MCP (no REST)
  * - Coder: resolveCoder() / CURSOR_API_KEY → Cloud Agents (not chosen here)
- * - NOTIFY_WEBHOOK_URL → HTTP webhook NotifierPort
+ * - SLACK_WEBHOOK_URL → Slack incoming webhook NotifierPort
+ * - else NOTIFY_WEBHOOK_URL → generic HTTP webhook NotifierPort
+ * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (cron poll off)
  * - AI_GATEWAY_API_KEY → real TypeSafe Jev; else rules stand-in
  * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip
  * - JEV_MODE=rules forces the stand-in even if a gateway key is set
@@ -79,10 +82,13 @@ export function loadPlugs(): Plugs {
     });
   }
 
+  const slackUrl = process.env.SLACK_WEBHOOK_URL?.trim();
   const webhookUrl = process.env.NOTIFY_WEBHOOK_URL?.trim();
-  const notifier: NotifierPort = webhookUrl
-    ? createWebhookNotifier({ url: webhookUrl })
-    : consoleNotifier;
+  const notifier: NotifierPort = slackUrl
+    ? createSlackNotifier({ webhookUrl: slackUrl })
+    : webhookUrl
+      ? createWebhookNotifier({ url: webhookUrl })
+      : consoleNotifier;
 
   const forceRules = process.env.JEV_MODE === "rules";
   const jev: JevPort =

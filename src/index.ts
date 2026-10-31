@@ -8,6 +8,10 @@ import { intakeWorker } from "./intakeWorker.ts";
 import { canUseJevAi } from "./jevAi.ts";
 import { canUseJiraTracker } from "./jiraTracker.ts";
 import { coderKind } from "./resolveCoder.ts";
+import {
+  handleGithubWebhookEvent,
+  verifyGithubSignature,
+} from "./githubWebhook.ts";
 import { log } from "./log.ts";
 
 function describePlugs() {
@@ -16,9 +20,11 @@ function describePlugs() {
     : process.env.TRACKER_REPO?.trim()
       ? `github:${process.env.TRACKER_REPO}`
       : "fake";
-  const notifier = process.env.NOTIFY_WEBHOOK_URL?.trim()
-    ? "webhook"
-    : "console";
+  const notifier = process.env.SLACK_WEBHOOK_URL?.trim()
+    ? "slack"
+    : process.env.NOTIFY_WEBHOOK_URL?.trim()
+      ? "webhook"
+      : "console";
   const jev =
     process.env.JEV_MODE === "rules"
       ? "rules"
@@ -27,9 +33,14 @@ function describePlugs() {
         : "rules";
   const ci =
     process.env.CI_MODE === "permissive" ? "permissive" : "github-checks";
+  const ticketsIn =
+    process.env.GITHUB_WEBHOOK_SECRET?.trim()
+      ? "github-webhooks (+ cron backup off)"
+      : "polling every 15m";
 
   return {
     tickets: tracker,
+    ticketIntake: ticketsIn,
     coder: coderKind(),
     alerts: notifier,
     judgment: jev,
@@ -38,7 +49,54 @@ function describePlugs() {
 }
 
 const app = express();
-app.use(express.json());
+
+// Keep raw bytes for GitHub webhook HMAC before JSON parsing.
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
+
+app.post("/api/github/webhook", async (req, res) => {
+  const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+  if (!secret) {
+    log.warn("github-webhook", "Webhook hit but GITHUB_WEBHOOK_SECRET is unset");
+    res.status(503).json({ ok: false, error: "webhooks not configured" });
+    return;
+  }
+
+  const rawBody =
+    (req as express.Request & { rawBody?: Buffer }).rawBody ??
+    Buffer.from(JSON.stringify(req.body ?? {}));
+  const signature = req.header("x-hub-signature-256") ?? undefined;
+  if (!verifyGithubSignature({ rawBody, signatureHeader: signature, secret })) {
+    log.warn("github-webhook", "Bad signature — ignoring");
+    res.status(401).json({ ok: false, error: "bad signature" });
+    return;
+  }
+
+  const eventName = req.header("x-github-event") ?? "";
+  try {
+    const result = await handleGithubWebhookEvent({
+      eventName,
+      payload: (req.body ?? {}) as Record<string, unknown>,
+    });
+    log.info("github-webhook", result.handled ? "Handled event" : "Ignored event", {
+      eventName,
+      detail: result.detail,
+      eventIds: result.eventIds ?? [],
+    });
+    res.status(200).json({ ok: true, ...result });
+  } catch (error) {
+    log.error("github-webhook", "Handler failed", {
+      eventName,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    res.status(500).json({ ok: false, error: "handler failed" });
+  }
+});
 
 app.use(
   "/api/inngest",
@@ -53,6 +111,7 @@ app.listen(PORT, () => {
   log.info("boot", "Control plane is up", {
     port: Number(PORT),
     inngest: `http://localhost:${PORT}/api/inngest`,
+    githubWebhook: `http://localhost:${PORT}/api/github/webhook`,
   });
   log.info("boot", "Connected pieces", describePlugs());
 });

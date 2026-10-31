@@ -157,7 +157,11 @@ npx tsx src/notifySink.ts
 
 The last message is saved to `.data/last-notify.json`.
 
-You can also set `NOTIFY_WEBHOOK_URL` to a Slack incoming webhook.
+Prefer Slack with `SLACK_WEBHOOK_URL` (incoming webhook). `NOTIFY_WEBHOOK_URL` is a generic fallback.
+
+### Faster intake: GitHub webhooks
+
+Polling every 15 minutes works, but webhooks are better. Set `GITHUB_WEBHOOK_SECRET`, point the repo webhook at `/api/github/webhook`, and restart. See `docs/HOW_TO_RUN.md`.
 
 ## Other commands
 
@@ -176,7 +180,7 @@ You can also set `NOTIFY_WEBHOOK_URL` to a Slack incoming webhook.
 
 If a limit is hit, the job pauses. The app log shows the pause. The morning note lists paused jobs. You do not get a separate ping for the pause. The app does not start another coder run.
 
-These numbers are guards. The dollar amount stored per pull request is still an estimate (`$0.10`) until real Cloud Agent prices are known.
+These numbers are guards. Spend comes from Cloud Agents billed cost when the usage API reports it.
 
 ## Settings
 
@@ -191,7 +195,9 @@ Copy from `.env.example`. Only fill what you use.
 | `CURSOR_API_KEY` | Yes | Cloud Agents. The app will not code without this. |
 | `CODER_STARTING_REF` | No | Git branch the coder starts from. Default is the repo default branch. |
 | `GITHUB_TOKEN` | No | Only if `gh auth login` is not set up |
-| `NOTIFY_WEBHOOK_URL` | No | Where to send messages. Empty means print them. |
+| `SLACK_WEBHOOK_URL` | No | Slack incoming webhook (preferred alerts) |
+| `NOTIFY_WEBHOOK_URL` | No | Generic webhook / local notify sink |
+| `GITHUB_WEBHOOK_SECRET` | No | GitHub webhook HMAC; turns off ticket/review polling |
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
 | `JIRA_JQL` | No | Which Jira issues to list |
 | `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |

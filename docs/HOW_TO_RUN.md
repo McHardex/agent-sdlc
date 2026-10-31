@@ -30,7 +30,9 @@ npx tsx src/notifySink.ts
 | `JIRA_JQL` | Optional Jira query (default: your open assigned issues) |
 | `CURSOR_API_KEY` | Cloud Agents coder — **required** (keep a little prepaid credit for API) |
 | `CODER_STARTING_REF` | Optional base branch (unset: repo default, else `main`) |
-| `NOTIFY_WEBHOOK_URL` | Real ping (or `http://127.0.0.1:8788/notify` + notifySink) |
+| `SLACK_WEBHOOK_URL` | Slack incoming webhook (preferred alerts) |
+| `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
+| `GITHUB_WEBHOOK_SECRET` | GitHub webhook HMAC — turns off 15m ticket/review polling |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
 | `JEV_MODE=rules` | Rules stand-in (default if no gateway key) |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
@@ -54,10 +56,22 @@ Issues need the **`agent`** label. Intake prints ticket id, title, and link.
 npx tsx src/send-briefing.ts
 ```
 
+## GitHub webhooks (preferred over polling)
+
+1. Expose the control plane (deploy or a tunnel to port 3000).
+2. Set `GITHUB_WEBHOOK_SECRET` in `.env`.
+3. In the GitHub repo → Settings → Webhooks → Add webhook:
+   - Payload URL: `https://<your-host>/api/github/webhook`
+   - Content type: `application/json`
+   - Secret: same as `GITHUB_WEBHOOK_SECRET`
+   - Events: **Issues**, **Issue comments**, **Pull request reviews**, **Pull request review comments**
+4. Restart `npx tsx src/index.ts`. Cron still clears stuck jobs but stops polling tickets/reviews.
+
+Manual intake (`npx tsx src/intake.ts`) still works anytime.
+
 ## Deferred
 
-- Jira / Linear TrackerPort adapters (same `Ticket` shape)
-- Real Jev
-- Slack app (webhook is enough)
-- GitHub webhooks (polling is enough)
+- Jira live smoke (adapter ready)
+- Real Jev (`AI_GATEWAY_API_KEY`)
 - Meetings (UC2)
+

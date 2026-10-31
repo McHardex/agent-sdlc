@@ -1,0 +1,325 @@
+/**
+ * GitHub webhook → Inngest events (tickets + review comments).
+ * Replaces polling when GITHUB_WEBHOOK_SECRET is configured.
+ */
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { inngest } from "./client.ts";
+import {
+  issueToTicket,
+  parseOwnerRepo,
+  type GithubIssue,
+} from "./githubTracker.ts";
+import { findJobByPrUrl } from "./jobState.ts";
+import { memory } from "./memory.ts";
+import { isIgnorableReviewComment } from "./githubReviews.ts";
+import {
+  listSeenReviewCommentIds,
+  markReviewCommentsSeen,
+} from "./reviewSeen.ts";
+import { log } from "./log.ts";
+
+export function verifyGithubSignature({
+  rawBody,
+  signatureHeader,
+  secret,
+}: {
+  rawBody: Buffer;
+  signatureHeader: string | undefined;
+  secret: string;
+}): boolean {
+  if (!signatureHeader?.startsWith("sha256=")) return false;
+  const expected = `sha256=${createHmac("sha256", secret)
+    .update(rawBody)
+    .digest("hex")}`;
+  try {
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signatureHeader);
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+function agentLabel(): string {
+  return process.env.TRACKER_LABEL?.trim() || "agent";
+}
+
+function trackerRepoUrl(): string {
+  const trackerRepo = process.env.TRACKER_REPO?.trim();
+  return (
+    process.env.TRACKER_REPO_URL?.trim() ||
+    (trackerRepo
+      ? `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`
+      : "")
+  );
+}
+
+function issueHasAgentLabel(issue: {
+  labels?: Array<{ name?: string } | string>;
+}): boolean {
+  const want = agentLabel().toLowerCase();
+  return (issue.labels ?? []).some((label) => {
+    const name = typeof label === "string" ? label : label.name;
+    return name?.toLowerCase() === want;
+  });
+}
+
+function isOurRepo(fullName: string | undefined): boolean {
+  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
+  if (!allowed) return true;
+  return Boolean(fullName && fullName.toLowerCase() === allowed.toLowerCase());
+}
+
+type SendFn = (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
+
+export async function handleGithubWebhookEvent({
+  eventName,
+  payload,
+  send = (events) => inngest.send(events),
+}: {
+  eventName: string;
+  payload: Record<string, unknown>;
+  send?: SendFn;
+}): Promise<{ handled: boolean; detail: string; eventIds?: string[] }> {
+  if (eventName === "ping") {
+    return { handled: true, detail: "pong" };
+  }
+
+  if (eventName === "issues") {
+    return handleIssueEvent({ payload, send });
+  }
+
+  if (
+    eventName === "issue_comment" ||
+    eventName === "pull_request_review_comment" ||
+    eventName === "pull_request_review"
+  ) {
+    return handleReviewEvent({ eventName, payload, send });
+  }
+
+  return { handled: false, detail: `ignored event ${eventName}` };
+}
+
+async function handleIssueEvent({
+  payload,
+  send,
+}: {
+  payload: Record<string, unknown>;
+  send: SendFn;
+}): Promise<{ handled: boolean; detail: string; eventIds?: string[] }> {
+  const action = String(payload.action ?? "");
+  const issue = payload.issue as GithubIssue | undefined;
+  const repo = payload.repository as { full_name?: string } | undefined;
+  if (!issue || issue.pull_request) {
+    return { handled: false, detail: "not an issue" };
+  }
+  if (!isOurRepo(repo?.full_name)) {
+    return { handled: false, detail: "foreign repo" };
+  }
+
+  const labelOk =
+    action === "labeled"
+      ? String(
+          (payload.label as { name?: string } | undefined)?.name ?? "",
+        ).toLowerCase() === agentLabel().toLowerCase()
+      : issueHasAgentLabel(issue);
+
+  const interesting =
+    (action === "opened" ||
+      action === "reopened" ||
+      action === "labeled" ||
+      action === "assigned") &&
+    issue.state === "open" &&
+    labelOk;
+
+  if (!interesting) {
+    return { handled: false, detail: `skip issues.${action}` };
+  }
+
+  const repoUrl = trackerRepoUrl();
+  if (!repoUrl) {
+    return { handled: false, detail: "TRACKER_REPO unset" };
+  }
+
+  const { owner, repo: name } = parseOwnerRepo(
+    repo?.full_name ?? process.env.TRACKER_REPO!,
+  );
+  const ticket = issueToTicket({ issue, repoUrl, owner, repo: name });
+
+  log.info("github-webhook", "New ticket from GitHub", {
+    ticket: ticket.id,
+    title: ticket.title,
+    action,
+  });
+
+  const sendResult = (await send({
+    name: "worker/ticket.received",
+    data: {
+      text: `${ticket.id}: ${ticket.body}`,
+      repoUrl: ticket.repoUrl,
+      ticketId: ticket.id,
+      ...(ticket.designFileKey
+        ? { designFileKey: ticket.designFileKey }
+        : {}),
+      ...(ticket.designNodeId ? { designNodeId: ticket.designNodeId } : {}),
+    },
+  })) as { ids?: string[] };
+
+  return {
+    handled: true,
+    detail: `ticket ${ticket.id}`,
+    eventIds: sendResult.ids ?? [],
+  };
+}
+
+async function handleReviewEvent({
+  eventName,
+  payload,
+  send,
+}: {
+  eventName: string;
+  payload: Record<string, unknown>;
+  send: SendFn;
+}): Promise<{ handled: boolean; detail: string; eventIds?: string[] }> {
+  const action = String(payload.action ?? "");
+  if (action && action !== "created" && action !== "submitted") {
+    return { handled: false, detail: `skip ${eventName}.${action}` };
+  }
+
+  const repo = payload.repository as { full_name?: string } | undefined;
+  if (!isOurRepo(repo?.full_name)) {
+    return { handled: false, detail: "foreign repo" };
+  }
+
+  let commentBody = "";
+  let commentId = "";
+  let commentUser = "";
+  let prUrl = "";
+  let prNumber = 0;
+
+  if (eventName === "pull_request_review_comment") {
+    const comment = payload.comment as {
+      id?: number;
+      body?: string;
+      user?: { login?: string };
+    };
+    const pr = payload.pull_request as {
+      number?: number;
+      html_url?: string;
+      head?: { ref?: string };
+    };
+    commentBody = comment?.body ?? "";
+    commentId = `review:${comment?.id ?? ""}`;
+    commentUser = comment?.user?.login ?? "";
+    prUrl = pr?.html_url ?? "";
+    prNumber = pr?.number ?? 0;
+  } else if (eventName === "issue_comment") {
+    const issue = payload.issue as {
+      number?: number;
+      html_url?: string;
+      pull_request?: unknown;
+    };
+    if (!issue?.pull_request) {
+      return { handled: false, detail: "issue comment (not on a PR)" };
+    }
+    const comment = payload.comment as {
+      id?: number;
+      body?: string;
+      user?: { login?: string };
+    };
+    commentBody = comment?.body ?? "";
+    commentId = `issue:${comment?.id ?? ""}`;
+    commentUser = comment?.user?.login ?? "";
+    prNumber = issue.number ?? 0;
+    prUrl =
+      issue.html_url?.replace("/issues/", "/pull/") ??
+      (repo?.full_name
+        ? `https://github.com/${repo.full_name}/pull/${prNumber}`
+        : "");
+  } else if (eventName === "pull_request_review") {
+    const review = payload.review as {
+      id?: number;
+      body?: string | null;
+      user?: { login?: string };
+      state?: string;
+    };
+    const pr = payload.pull_request as {
+      number?: number;
+      html_url?: string;
+      head?: { ref?: string };
+    };
+    commentBody = (review?.body ?? "").trim();
+    if (!commentBody) {
+      return { handled: false, detail: "empty review body" };
+    }
+    commentId = `pr-review:${review?.id ?? ""}`;
+    commentUser = review?.user?.login ?? "";
+    prUrl = pr?.html_url ?? "";
+    prNumber = pr?.number ?? 0;
+  }
+
+  if (!commentBody || !prUrl) {
+    return { handled: false, detail: "missing comment or pr url" };
+  }
+
+  if (
+    isIgnorableReviewComment({
+      body: commentBody,
+      user: commentUser,
+    })
+  ) {
+    return { handled: false, detail: "ignored bot/self comment" };
+  }
+
+  const seen = await listSeenReviewCommentIds();
+  if (seen.has(commentId)) {
+    return { handled: false, detail: "already seen" };
+  }
+
+  const jobs = await memory.listJobs();
+  const remembered = findJobByPrUrl({ jobs, prUrl });
+  const repoUrl =
+    remembered?.repoUrl ||
+    trackerRepoUrl() ||
+    (repo?.full_name ? `https://github.com/${repo.full_name}.git` : "");
+  const branch =
+    remembered?.branch ||
+    (
+      payload.pull_request as { head?: { ref?: string } } | undefined
+    )?.head?.ref ||
+    "";
+
+  if (!repoUrl || !branch) {
+    log.warn("github-webhook", "Review comment but no branch in memory yet", {
+      prUrl,
+      prNumber,
+    });
+    return { handled: false, detail: "no branch for follow-up" };
+  }
+
+  log.info("github-webhook", "New review comment from GitHub", {
+    prUrl,
+    commentId,
+    preview: commentBody.slice(0, 80),
+  });
+
+  const sendResult = (await send({
+    name: "worker/review.received",
+    data: {
+      repoUrl,
+      branch,
+      comment: commentBody,
+      prUrl,
+      commentId,
+      ...(remembered?.agentId ? { agentId: remembered.agentId } : {}),
+    },
+  })) as { ids?: string[] };
+
+  await markReviewCommentsSeen([commentId]);
+
+  return {
+    handled: true,
+    detail: `review on PR #${prNumber}`,
+    eventIds: sendResult.ids ?? [],
+  };
+}
