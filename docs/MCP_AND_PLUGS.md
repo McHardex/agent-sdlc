@@ -36,7 +36,7 @@ Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Wor
 | Env | Port | Adapter |
 |---|---|---|
 | `TRACKER_REPO` | Tracker | GitHub Issues |
-| `CURSOR_API_KEY` | Coder | Cloud Agents (E2B only if unset — deprecated) |
+| `CURSOR_API_KEY` | Coder | Cloud Agents (required) |
 | `NOTIFY_WEBHOOK_URL` | Notifier | webhook |
 | | Design | brief URL → MCP on coder |
 | | Jev | rules stand-in (AI later) |

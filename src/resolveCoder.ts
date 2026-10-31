@@ -1,22 +1,23 @@
 /**
- * Pick CoderPort: Cloud Agents when CURSOR_API_KEY is set, else deprecated E2B.
+ * CoderPort: Cloud Agents only (CURSOR_API_KEY required).
  */
 import type { CoderPort } from "./ports.ts";
-import { coder as e2bCoder } from "./coder.ts";
 import {
   canUseCloudAgentsCoder,
   cloudAgentsCoder,
 } from "./cloudAgentsCoder.ts";
 
 export function resolveCoder(): CoderPort {
-  if (canUseCloudAgentsCoder()) return cloudAgentsCoder;
-  console.warn(
-    "CURSOR_API_KEY unset — using deprecated E2B coder; set the key for Cloud Agents",
-  );
-  return e2bCoder;
+  if (!canUseCloudAgentsCoder()) {
+    throw new Error(
+      "CURSOR_API_KEY is required — Cloud Agents is the only coder",
+    );
+  }
+  return cloudAgentsCoder;
 }
 
 export function coderKind(): string {
-  if (canUseCloudAgentsCoder()) return "cursor-cloud-agents";
-  return "e2b-thin (deprecated)";
+  return canUseCloudAgentsCoder()
+    ? "cursor-cloud-agents"
+    : "missing-CURSOR_API_KEY";
 }

@@ -1,6 +1,6 @@
 /**
  * Shared contracts for the out-of-loop control plane.
- * Use cases call these ports; adapters (E2B, fake Jira, console Slack, …) plug in behind them.
+ * Use cases call these ports; adapters (Cloud Agents, GitHub/Jira, webhook, …) plug in behind them.
  */
 
 /**
@@ -44,7 +44,7 @@ export type CiPort = {
 
 /**
  * Hosted coding plug.
- * Prefer Cursor Cloud Agents (`CURSOR_API_KEY`); E2B thin adapter is fallback.
+ * Cursor Cloud Agents only (`CURSOR_API_KEY` required).
  */
 export type CoderPort = {
   /**

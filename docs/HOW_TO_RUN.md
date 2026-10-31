@@ -28,7 +28,7 @@ npx tsx src/notifySink.ts
 | `TRACKER_REPO=McHardex/agent-sdlc` | GitHub Issues tracker |
 | `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` | Optional Jira tracker (overrides GitHub when set) |
 | `JIRA_JQL` | Optional Jira query (default: your open assigned issues) |
-| `CURSOR_API_KEY` | Cloud Agents coder (keep a little prepaid credit for API) |
+| `CURSOR_API_KEY` | Cloud Agents coder — **required** (keep a little prepaid credit for API) |
 | `NOTIFY_WEBHOOK_URL` | Real ping (or `http://127.0.0.1:8788/notify` + notifySink) |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
 | `JEV_MODE=rules` | Rules stand-in (default if no gateway key) |

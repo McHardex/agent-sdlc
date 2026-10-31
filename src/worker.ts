@@ -13,6 +13,7 @@ import {
 } from "./budget.ts";
 import { loadPlugs } from "./plugs.ts";
 import { resolveCoder } from "./resolveCoder.ts";
+import { findJobByPrUrl } from "./jobState.ts";
 
 const plugs = loadPlugs();
 const { notifier, jev } = plugs;
@@ -88,12 +89,19 @@ export const reviewWorker = inngest.createFunction(
     }
 
     return step.run("follow-up", async () => {
+      const prUrl = event.data.prUrl as string | undefined;
+      const fromEvent = event.data.agentId as string | undefined;
+      const fromMemory = prUrl
+        ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.agentId
+        : undefined;
+      const agentId = fromEvent || fromMemory;
+
       const result = await coder.followUp({
         repoUrl: event.data.repoUrl,
         branch: event.data.branch,
         comment: event.data.comment,
-        ...(event.data.agentId ? { agentId: event.data.agentId } : {}),
-        ...(event.data.prUrl ? { prUrl: event.data.prUrl } : {}),
+        ...(agentId ? { agentId } : {}),
+        ...(prUrl ? { prUrl } : {}),
       });
       const action = await jev.shouldNotify({
         outcome: "review_addressed",

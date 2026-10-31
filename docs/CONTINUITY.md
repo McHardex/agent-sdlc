@@ -13,7 +13,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-UC1 **working** on personal repo (manager → Cloud Agents). Next product plug when you want it: Jira TrackerPort. UC2 frozen.
+UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 frozen.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -33,19 +33,22 @@ UC1 **working** on personal repo (manager → Cloud Agents). Next product plug w
 - Worker logs outcomes; budget/queue/dedupe remain
 - Plugs: GitHub tracker + CI, rules Jev, **Cloud Agents** coder, Figma MCP via brief URL
 
+## UC1 remaining (architecture)
+- [x] Cloud Agents only coder (E2B removed)
+- [x] agentId on jobs + review follow-up lookup
+- [x] Figma MCP on coder; no REST
+- [x] GitHub TrackerPort + Jira adapter (live Jira token optional)
+- [ ] Confirm auto-intake for #9 / #10 (15m cron)
+- [ ] Cost visibility per Cloud Agent run (budget still $ caps only)
+- Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, UC2 meetings
+
 ## Next exact step
-Point `JIRA_*` env at a real Jira site and run `npx tsx src/intake.ts` to prove tickets flow. Linear still deferred.
+Watch auto-pickup of #9/#10; then optional Cloud Agent cost logging into budget.
 
 ## Blockers
-- Jira adapter coded; needs your Jira URL + API token to live-test
-- Linear not built yet
-- (cleared) Manager E2E — [issue #5](https://github.com/McHardex/agent-sdlc/issues/5) → Cloud Agents → [PR #6](https://github.com/McHardex/agent-sdlc/pull/6) (`Fixes #5`); pending CI no longer blocks PR-ready
-- (cleared) Cloud Agents API — [PR #4](https://github.com/McHardex/agent-sdlc/pull/4)
-- (cleared) UI proof — [issue #2](https://github.com/McHardex/agent-sdlc/issues/2) → [PR #3](https://github.com/McHardex/agent-sdlc/pull/3)
-- Cursor Cloud Agent cost per run unknown
-- Slack-branded NotifierPort: deferred (use `NOTIFY_WEBHOOK_URL`)
-- GitHub webhooks: deferred (polling is enough)
-- Real Jev: deferred — rules stand-in is enough while building
+- Live Jira needs your API token (adapter ready)
+- Cursor Cloud Agent unit cost still unknown
+- (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
 - 2026-10-30: Started build. User pastes code; agent guides.
@@ -114,3 +117,4 @@ Point `JIRA_*` env at a real Jira site and run `npx tsx src/intake.ts` to prove 
 - 2026-10-31: Personal repo `McHardex/agent-sdlc`; Cloud Agents PR #1; Figma MCP proven on Tife file.
 - 2026-10-31: `cloudAgentsCoder` + `resolveCoder` — `CURSOR_API_KEY` selects Cloud Agents over E2B.
 - 2026-10-31: Manager E2E GH-5 → PR #6; pending CI treated as PR-ready; Jev ignores `?` inside URLs; TrackerPort docs for Jira-later.
+- 2026-10-31: Removed E2B DIY coder; review follow-ups resolve Cloud Agent id from memory.
