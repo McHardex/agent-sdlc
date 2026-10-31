@@ -6,7 +6,7 @@ import type {
   MemoryPort,
   NotifierPort,
 } from "./ports.ts";
-import { estimateUsdFromTokens, recordPrSpend } from "./budget.ts";
+import { recordPrSpend } from "./budget.ts";
 import { checkDefinitionOfDone } from "./dod.ts";
 import {
   findActiveRunning,
@@ -349,6 +349,12 @@ export async function runJob(input: RunJobInput): Promise<{
       totalTokens?: number;
       inputTokens?: number;
       outputTokens?: number;
+      cacheReadTokens?: number;
+      cacheWriteTokens?: number;
+    };
+    cost?: {
+      rawCostCents?: number;
+      chargedCents?: number;
     };
   } | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
@@ -424,17 +430,35 @@ export async function runJob(input: RunJobInput): Promise<{
         continue;
       }
 
-      const spend = await recordPrSpend(opened.usage);
-      const fromTokens = opened.usage
-        ? estimateUsdFromTokens(opened.usage)
-        : null;
-      log.info("job", "Recorded spend for this pull request", {
-        ticket: who,
-        addedUsd: spend.addedUsd,
-        daySpendUsd: spend.daySpendUsd,
-        monthSpendUsd: spend.monthSpendUsd,
-        basedOn: fromTokens !== null && fromTokens > 0 ? "tokens" : "flat rate",
+      const spend = await recordPrSpend({
+        cost: opened.cost,
+        usage: opened.usage,
       });
+      if (spend.skipped) {
+        log.warn(
+          "job",
+          "No real cost yet from Cloud Agents — budget not updated",
+          {
+            ticket: who,
+            daySpendUsd: spend.daySpendUsd,
+            monthSpendUsd: spend.monthSpendUsd,
+          },
+        );
+      } else {
+        const sourcePlain =
+          spend.source === "billed"
+            ? "what Cursor charged"
+            : spend.source === "list_price"
+              ? "list price before discounts"
+              : "token estimate (cost not settled yet)";
+        log.info("job", "Recorded spend for this pull request", {
+          ticket: who,
+          addedUsd: spend.addedUsd,
+          daySpendUsd: spend.daySpendUsd,
+          monthSpendUsd: spend.monthSpendUsd,
+          basedOn: sourcePlain,
+        });
+      }
 
       const result = await finish("pr_opened", opened.prUrl, {
         branch: opened.branch,

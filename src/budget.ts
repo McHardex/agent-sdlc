@@ -4,18 +4,19 @@ import path from "node:path";
 const filePath = path.join(process.cwd(), ".data", "budget.json");
 
 /**
- * Fallback when the coder does not report token usage.
- * Prefer token rates below once Cloud Agents usage is available.
- */
-export const COST_PER_PR_USD = Number(process.env.COST_PER_PR_USD ?? 0.1);
-
-/**
- * Rough Cloud Agents estimate — Composer 2.5 standard list rates
- * ($0.50 / $2.50 per 1M). Override when you know the model you run.
+ * Last-resort estimate rates when the API returns tokens but no cost yet.
+ * Defaults match Composer 2.5 standard list price ($/1M tokens).
+ * Prefer billed cents from the usage API whenever present.
  * https://cursor.com/docs/models-and-pricing
  */
 export const COST_PER_MILLION_INPUT_USD = Number(
   process.env.COST_PER_MILLION_INPUT_USD ?? 0.5,
+);
+export const COST_PER_MILLION_CACHE_READ_USD = Number(
+  process.env.COST_PER_MILLION_CACHE_READ_USD ?? 0.2,
+);
+export const COST_PER_MILLION_CACHE_WRITE_USD = Number(
+  process.env.COST_PER_MILLION_CACHE_WRITE_USD ?? 0,
 );
 export const COST_PER_MILLION_OUTPUT_USD = Number(
   process.env.COST_PER_MILLION_OUTPUT_USD ?? 2.5,
@@ -29,7 +30,19 @@ export type TokenUsage = {
   totalTokens?: number;
   inputTokens?: number;
   outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 };
+
+/** Billed amounts from Cloud Agents usage API (cents). */
+export type UsageCost = {
+  /** List-price model cost before discounts / included pool. */
+  rawCostCents?: number;
+  /** What was actually charged (0 for included / grant / BYOK). */
+  chargedCents?: number;
+};
+
+export type SpendSource = "billed" | "list_price" | "token_estimate";
 
 type BudgetFile = {
   day: string;
@@ -95,26 +108,66 @@ export async function getMonthSpendUsd() {
   return (await load()).monthSpendUsd;
 }
 
+/** Convert cents → USD (4 decimal places). */
+export function centsToUsd(cents: number): number {
+  return Number((cents / 100).toFixed(4));
+}
+
 /**
- * Estimate USD from token counts.
- * If only totalTokens is known, treat them as a 50/50 input/output blend.
+ * Estimate USD from token counts using list rates.
+ * Only used when the usage API has not returned cost yet.
  */
 export function estimateUsdFromTokens(usage: TokenUsage): number | null {
   const input = usage.inputTokens ?? 0;
   const output = usage.outputTokens ?? 0;
-  if (input > 0 || output > 0) {
+  const cacheRead = usage.cacheReadTokens ?? 0;
+  const cacheWrite = usage.cacheWriteTokens ?? 0;
+  if (input + output + cacheRead + cacheWrite <= 0) {
+    const total = usage.totalTokens ?? 0;
+    if (total <= 0) return null;
+    // Unknown split — refuse to invent a fake flat PR price.
+    // Blend 50/50 input/output as a labeled estimate only.
+    const half = total / 2;
     const usd =
-      (input / 1_000_000) * COST_PER_MILLION_INPUT_USD +
-      (output / 1_000_000) * COST_PER_MILLION_OUTPUT_USD;
+      (half / 1_000_000) * COST_PER_MILLION_INPUT_USD +
+      (half / 1_000_000) * COST_PER_MILLION_OUTPUT_USD;
     return Number(usd.toFixed(4));
   }
-  const total = usage.totalTokens ?? 0;
-  if (total <= 0) return null;
-  const half = total / 2;
   const usd =
-    (half / 1_000_000) * COST_PER_MILLION_INPUT_USD +
-    (half / 1_000_000) * COST_PER_MILLION_OUTPUT_USD;
+    (input / 1_000_000) * COST_PER_MILLION_INPUT_USD +
+    (output / 1_000_000) * COST_PER_MILLION_OUTPUT_USD +
+    (cacheRead / 1_000_000) * COST_PER_MILLION_CACHE_READ_USD +
+    (cacheWrite / 1_000_000) * COST_PER_MILLION_CACHE_WRITE_USD;
   return Number(usd.toFixed(4));
+}
+
+/**
+ * Resolve a real-ish USD amount for budget accounting.
+ * Order: billed charged → list rawCost → token×rate estimate.
+ * Never invents a flat “$0.10 per PR”.
+ */
+export function resolveSpendUsd({
+  cost,
+  usage,
+}: {
+  cost?: UsageCost;
+  usage?: TokenUsage;
+}): { amountUsd: number; source: SpendSource } | null {
+  const charged = cost?.chargedCents ?? 0;
+  if (charged > 0) {
+    return { amountUsd: centsToUsd(charged), source: "billed" };
+  }
+  const raw = cost?.rawCostCents ?? 0;
+  if (raw > 0) {
+    return { amountUsd: centsToUsd(raw), source: "list_price" };
+  }
+  if (usage) {
+    const estimated = estimateUsdFromTokens(usage);
+    if (estimated !== null && estimated > 0) {
+      return { amountUsd: estimated, source: "token_estimate" };
+    }
+  }
+  return null;
 }
 
 /** Add an explicit USD amount to day + month spend. */
@@ -132,12 +185,31 @@ export async function recordSpendUsd(amountUsd: number) {
 }
 
 /**
- * Prefer token-based estimate; fall back to flat COST_PER_PR_USD.
- * Call after a DoD-passing pr_opened.
+ * Record spend from Cloud Agents usage (preferred) or token estimate.
+ * Skips when nothing measurable is available — no fake flat fee.
  */
-export async function recordPrSpend(usage?: TokenUsage) {
-  const fromTokens = usage ? estimateUsdFromTokens(usage) : null;
-  const amount =
-    fromTokens !== null && fromTokens > 0 ? fromTokens : COST_PER_PR_USD;
-  return recordSpendUsd(amount);
+export async function recordPrSpend({
+  cost,
+  usage,
+}: {
+  cost?: UsageCost;
+  usage?: TokenUsage;
+} = {}) {
+  const resolved = resolveSpendUsd({ cost, usage });
+  if (!resolved) {
+    const data = await load();
+    return {
+      addedUsd: 0,
+      daySpendUsd: data.daySpendUsd,
+      monthSpendUsd: data.monthSpendUsd,
+      source: null as SpendSource | null,
+      skipped: true as const,
+    };
+  }
+  const recorded = await recordSpendUsd(resolved.amountUsd);
+  return {
+    ...recorded,
+    source: resolved.source,
+    skipped: false as const,
+  };
 }

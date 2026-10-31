@@ -66,6 +66,13 @@ export type CoderPort = {
       totalTokens?: number;
       inputTokens?: number;
       outputTokens?: number;
+      cacheReadTokens?: number;
+      cacheWriteTokens?: number;
+    };
+    /** Billed cost from Cloud Agents usage API (cents). */
+    cost?: {
+      rawCostCents?: number;
+      chargedCents?: number;
     };
   }>;
   /**

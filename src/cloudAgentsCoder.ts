@@ -235,45 +235,91 @@ export function canUseCloudAgentsCoder(): boolean {
   return Boolean(process.env.CURSOR_API_KEY?.trim());
 }
 
-/** Fetch token usage for budget (API returns tokens; we estimate USD later). */
+type AgentUsageReport = {
+  usage: {
+    totalTokens: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  };
+  cost: {
+    rawCostCents: number;
+    chargedCents: number;
+  };
+};
+
+/**
+ * Fetch real usage + billed cost from Cloud Agents.
+ * Prefer `cost.chargedCents` / `rawCostCents` over guessing USD.
+ * Cost can lag briefly after a run finishes — retry once if still empty.
+ */
 async function fetchAgentUsage({
   agentId,
   runId,
 }: {
   agentId: string;
   runId: string;
-}): Promise<{
-  totalTokens: number;
-  inputTokens: number;
-  outputTokens: number;
-} | undefined> {
-  try {
+}): Promise<AgentUsageReport | undefined> {
+  const once = async (): Promise<AgentUsageReport | undefined> => {
     const res = await cursorFetch(
       `/agents/${agentId}/usage?runId=${encodeURIComponent(runId)}`,
     );
     if (!res.ok) {
-      log.warn("coder", "Could not read token usage", {
+      log.warn("coder", "Could not read usage or cost", {
         agentId,
         status: res.status,
       });
       return undefined;
     }
     const data = (await res.json()) as {
-      totalUsage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number };
+      totalUsage?: {
+        totalTokens?: number;
+        inputTokens?: number;
+        outputTokens?: number;
+        cacheReadTokens?: number;
+        cacheWriteTokens?: number;
+      };
+      cost?: { rawCostCents?: number; chargedCents?: number };
     };
     const u = data.totalUsage;
-    const usage = {
-      totalTokens: u?.totalTokens ?? 0,
-      inputTokens: u?.inputTokens ?? 0,
-      outputTokens: u?.outputTokens ?? 0,
+    return {
+      usage: {
+        totalTokens: u?.totalTokens ?? 0,
+        inputTokens: u?.inputTokens ?? 0,
+        outputTokens: u?.outputTokens ?? 0,
+        cacheReadTokens: u?.cacheReadTokens ?? 0,
+        cacheWriteTokens: u?.cacheWriteTokens ?? 0,
+      },
+      cost: {
+        rawCostCents: data.cost?.rawCostCents ?? 0,
+        chargedCents: data.cost?.chargedCents ?? 0,
+      },
     };
-    log.info("coder", "Token usage for this run", {
+  };
+
+  try {
+    let report = await once();
+    const empty =
+      !report ||
+      (report.cost.chargedCents <= 0 &&
+        report.cost.rawCostCents <= 0 &&
+        report.usage.totalTokens <= 0);
+    if (empty) {
+      await new Promise((r) => setTimeout(r, 3_000));
+      report = (await once()) ?? report;
+    }
+    if (!report) return undefined;
+
+    log.info("coder", "Usage and cost for this run", {
       agentId,
-      ...usage,
+      ...report.usage,
+      chargedCents: report.cost.chargedCents,
+      rawCostCents: report.cost.rawCostCents,
     });
-    return usage;
+    return report;
   } catch (error) {
-    log.warn("coder", "Could not read token usage", {
+    log.warn("coder", "Could not read usage or cost", {
       agentId,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -324,7 +370,7 @@ export const cloudAgentsCoder: CoderPort = {
 
     if (!prUrl) throw new Error("Cloud Agent returned no PR URL");
 
-    const usage = await fetchAgentUsage({
+    const report = await fetchAgentUsage({
       agentId: created.agent.id,
       runId: created.run.id,
     });
@@ -335,7 +381,8 @@ export const cloudAgentsCoder: CoderPort = {
       prBody,
       branch: branch ?? "unknown",
       agentId: created.agent.id,
-      ...(usage ? { usage } : {}),
+      ...(report?.usage ? { usage: report.usage } : {}),
+      ...(report?.cost ? { cost: report.cost } : {}),
     };
   },
 
