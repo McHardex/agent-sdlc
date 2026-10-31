@@ -1,4 +1,6 @@
 import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { serve } from "inngest/express";
 import { inngest } from "./client.ts";
@@ -111,6 +113,16 @@ app.use(
     functions: [ticketWorker, reviewWorker, morningBriefing, intakeWorker],
   }),
 );
+
+const publicDir = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "public",
+);
+
+app.get("/checkout", (_req, res) => {
+  res.sendFile(path.join(publicDir, "checkout.html"));
+});
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
