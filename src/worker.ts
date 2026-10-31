@@ -5,7 +5,6 @@
 import { inngest } from "./client.ts";
 import { runJob } from "./runJob.ts";
 import { memory } from "./memory.ts";
-import { coder } from "./coder.ts";
 import {
   DAILY_CAP_USD,
   MONTHLY_CAP_USD,
@@ -13,9 +12,11 @@ import {
   getTodaySpendUsd,
 } from "./budget.ts";
 import { loadPlugs } from "./plugs.ts";
+import { resolveCoder } from "./resolveCoder.ts";
 
 const plugs = loadPlugs();
 const { notifier, jev } = plugs;
+const coder = resolveCoder();
 
 /** One coding job at a time — matches the $100/mo / unknown unit-cost guard. */
 export const ticketWorker = inngest.createFunction(
@@ -91,6 +92,8 @@ export const reviewWorker = inngest.createFunction(
         repoUrl: event.data.repoUrl,
         branch: event.data.branch,
         comment: event.data.comment,
+        ...(event.data.agentId ? { agentId: event.data.agentId } : {}),
+        ...(event.data.prUrl ? { prUrl: event.data.prUrl } : {}),
       });
       const action = await jev.shouldNotify({
         outcome: "review_addressed",

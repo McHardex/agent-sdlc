@@ -43,8 +43,8 @@ export type CiPort = {
 };
 
 /**
- * Hosted-or-temporary coding plug.
- * Prefer Cursor Cloud Agents when available; current adapter is a thin E2B/git script.
+ * Hosted coding plug.
+ * Prefer Cursor Cloud Agents (`CURSOR_API_KEY`); E2B thin adapter is fallback.
  */
 export type CoderPort = {
   /**
@@ -55,7 +55,13 @@ export type CoderPort = {
   startTask: (input: {
     repoUrl: string;
     task: string;
-  }) => Promise<{ prUrl: string; prBody: string; branch: string }>;
+  }) => Promise<{
+    prUrl: string;
+    prBody: string;
+    branch: string;
+    /** Cloud Agents id — reuse on followUp when present. */
+    agentId?: string;
+  }>;
   /**
    * Push a follow-up commit on an existing PR branch
    * (review feedback or CI fix — do not open a second PR).
@@ -64,6 +70,8 @@ export type CoderPort = {
     repoUrl: string;
     branch: string;
     comment: string;
+    agentId?: string;
+    prUrl?: string;
   }) => Promise<{ pushed: true }>;
 };
 
@@ -84,6 +92,8 @@ export type JobRecord = {
   repoUrl?: string;
   /** PR branch — needed for review follow-ups on the same branch. */
   branch?: string;
+  /** Cloud Agents id when the coder was Cloud Agents. */
+  agentId?: string;
   designFileKey?: string;
   designNodeId?: string;
 };
@@ -102,20 +112,27 @@ export type NotifierPort = {
   notify: (input: { title: string; body: string }) => Promise<void>;
 };
 
-/** Work item from a tracker (GitHub Issues / Jira / Linear / fake). */
+/**
+ * Work item from any tracker (GitHub Issues today; Jira / Linear later).
+ * The manager only sees Ticket — adapters map vendor fields here.
+ */
 export type Ticket = {
   id: string;
   title: string;
   body: string;
+  /** Coding repo the Cloud Agent should open a PR against. */
   repoUrl: string;
-  /** Human-openable link to the ticket in the tracker. */
+  /** Human-openable link in the source tracker. */
   url?: string;
   /** Optional design file (Figma file key, etc.) for UI tickets. */
   designFileKey?: string;
   designNodeId?: string;
 };
 
-/** Lists tickets assigned to the worker (fake stub or GitHub Issues via TRACKER_REPO). */
+/**
+ * Where tickets come from. Swap adapters without changing the worker:
+ * GitHub Issues (now), Jira / Linear / MCP later.
+ */
 export type TrackerPort = {
   listAssigned: () => Promise<Ticket[]>;
 };

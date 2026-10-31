@@ -31,7 +31,9 @@ export type JevPort = ClassifierPort & {
 export function createRulesJev(): JevPort {
   return {
     async classify({ text }): Promise<Classification> {
-      const lower = text.toLowerCase();
+      // Strip URLs so Figma/query strings do not look like human questions.
+      const withoutUrls = text.replace(/https?:\/\/\S+/gi, "");
+      const lower = withoutUrls.toLowerCase();
       if (lower.includes("?")) {
         return { label: "needs_you", priority: "P0", confidence: 0.85 };
       }

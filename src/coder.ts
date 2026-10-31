@@ -1,6 +1,6 @@
 /**
- * Temporary CoderPort: E2B sandbox + scripted README edit + GitHub PR.
- * Not a DIY explore/edit agent — swap for Cursor Cloud Agents when org access allows.
+ * DEPRECATED fallback CoderPort (E2B + scripted README edit).
+ * Prefer Cloud Agents via CURSOR_API_KEY (resolveCoder). Do not extend this.
  */
 import "dotenv/config";
 import { Sandbox } from "@e2b/code-interpreter";

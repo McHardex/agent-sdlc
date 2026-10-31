@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { loadPlugs } from "./plugs.ts";
 import { canUseJevAi } from "./jevAi.ts";
+import { coderKind } from "./resolveCoder.ts";
 
 const plugs = loadPlugs();
 
@@ -23,8 +24,9 @@ const ciKind =
 console.log("UC1 plugs");
 console.log({
   tracker: trackerKind,
+  trackerNote: "GitHub now; Jira/Linear later via TrackerPort",
   design: "mcp-via-coder (brief URL only; no REST)",
-  coder: "e2b-thin (swap to Cloud Agents when GitHub App sees sandbox)",
+  coder: coderKind(),
   notifier: notifierKind,
   jev: jevKind,
   ci: ciKind,

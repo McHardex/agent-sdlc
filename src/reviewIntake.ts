@@ -70,6 +70,7 @@ export async function pollAndSendReviews({
       comment: string;
       prUrl: string;
       commentId: string;
+      agentId?: string;
     };
   }> = [];
   const newIds: string[] = [];
@@ -99,6 +100,7 @@ export async function pollAndSendReviews({
           comment: comment.body,
           prUrl: job.detail,
           commentId: id,
+          ...(job.agentId ? { agentId: job.agentId } : {}),
         },
       });
     }
