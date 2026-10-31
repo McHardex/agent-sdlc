@@ -44,7 +44,7 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, Jira live smoke, UC2 meetings
 
 ## Next exact step
-Pick next product hardening: morning briefing polish, review-loop E2E, or a fresh labeled issue E2E with the new logs+budget.
+UC1 loop proven today (issue → PR → review follow-up → briefing). Optional: merge/close PR #19, or pick deferred plugs (Slack / Jira live).
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -124,3 +124,5 @@ Pick next product hardening: morning briefing polish, review-loop E2E, or a fres
 - 2026-10-31: Stale memory fix — `running` >40m / `queued` >24h → append `abandoned` on intake+runJob; LOG_LEVEL filter; no more forever-blocked coder slot.
 - 2026-10-31: Plain structured logs pushed to main; budget records token-based USD (Composer rates) with flat fallback.
 - 2026-10-31: Dropped fake $0.10/PR — budget uses usage API `chargedCents`/`rawCostCents`, else labeled token estimate.
+- 2026-10-31: Fresh E2E GH-18 → PR #19 — intake, Cloud Agents, issue comment, notify, plain logs. Usage API returned zeros (budget correctly skipped).
+- 2026-10-31: Review E2E on PR #19 — comment → follow-up commit → notify. Morning briefing polished (spend + real tickets only).

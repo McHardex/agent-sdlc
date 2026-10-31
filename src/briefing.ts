@@ -1,7 +1,29 @@
-import type { MemoryPort, NotifierPort } from "./ports.ts";
-import { latestByTicketId } from "./jobState.ts";
+import type { JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
+import { getMonthSpendUsd, getTodaySpendUsd } from "./budget.ts";
+import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import { log } from "./log.ts";
 
-/** One digest from memory: PRs ready, needs-you, budget pauses (latest status only). */
+function isOurPullRequest(detail: string): boolean {
+  if (/github\.com\/example\//i.test(detail)) return false;
+  const allowed = process.env.TRACKER_REPO?.trim().toLowerCase();
+  if (!allowed) return /^https:\/\/github\.com\/.+\/pull\/\d+/.test(detail);
+  const match = detail.match(
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/\d+/i,
+  );
+  return Boolean(match && match[1].toLowerCase() === allowed);
+}
+
+function ticketLabel(job: JobRecord): string {
+  return job.ticketId ?? job.eventId;
+}
+
+/** Real tracker tickets (GH-18, PROJ-12) — skip local demo ids like BUSY-1793…. */
+function isRealTicket(job: JobRecord): boolean {
+  const id = job.ticketId ?? "";
+  return /^(GH-\d{1,5}|[A-Z][A-Z0-9]{1,9}-\d{1,5})$/.test(id);
+}
+
+/** One short morning digest: what needs you, what’s ready, spend so far. */
 export async function sendMorningBriefing({
   memory,
   notifier,
@@ -10,50 +32,77 @@ export async function sendMorningBriefing({
   notifier: NotifierPort;
 }): Promise<void> {
   const jobs = await memory.listJobs();
-  const latest = [...latestByTicketId(jobs).values()];
+  const latest = [...latestByTicketId(jobs).values()].filter(isRealTicket);
 
-  // Rows without ticketId still count once each (demos / edge cases).
-  const orphans = jobs.filter((job) => !job.ticketId);
-  const snapshot = [...latest, ...orphans];
+  const ready = latest.filter(
+    (job) => job.status === "pr_opened" && isOurPullRequest(job.detail),
+  );
+  const needsYou = latest.filter((job) => job.status === "needs_you");
+  const paused = latest.filter((job) => job.status === "paused_budget");
+  const queued = latest.filter(
+    (job) => job.status === "queued" && !isStaleJob(job),
+  );
+  const running = latest.filter(
+    (job) => job.status === "running" && !isStaleJob(job),
+  );
 
-  const ready = snapshot.filter((job) => job.status === "pr_opened");
-  const needsYou = snapshot.filter((job) => job.status === "needs_you");
-  const paused = snapshot.filter((job) => job.status === "paused_budget");
-  const queued = snapshot.filter((job) => job.status === "queued");
-  const running = snapshot.filter((job) => job.status === "running");
+  const daySpendUsd = await getTodaySpendUsd();
+  const monthSpendUsd = await getMonthSpendUsd();
 
   const lines = [
-    "Morning briefing",
+    "Here’s where things stand:",
     "",
-    `Tracked tickets: ${latest.length}`,
-    `Running now: ${running.length}`,
-    `Queued: ${queued.length}`,
+    `Working now: ${running.length}`,
+    `Waiting in line: ${queued.length}`,
     `Ready for your review: ${ready.length}`,
     `Needs your decision: ${needsYou.length}`,
     `Paused for budget: ${paused.length}`,
+    `Spend today: $${daySpendUsd.toFixed(2)} · this month: $${monthSpendUsd.toFixed(2)}`,
   ];
 
   if (ready.length > 0) {
-    lines.push("", "PRs:");
+    lines.push("", "Pull requests ready:");
     for (const job of ready) {
-      const who = job.ticketId ? `${job.ticketId}: ` : "";
-      lines.push(`- ${who}${job.detail}`);
+      lines.push(`- ${ticketLabel(job)} — ${job.detail}`);
     }
   }
 
   if (queued.length > 0) {
-    lines.push("", "Queued:");
+    lines.push("", "Waiting in line:");
     for (const job of queued) {
-      lines.push(`- ${job.ticketId ?? job.eventId}`);
+      lines.push(`- ${ticketLabel(job)}`);
+    }
+  }
+
+  if (running.length > 0) {
+    lines.push("", "Working now:");
+    for (const job of running) {
+      lines.push(`- ${ticketLabel(job)}`);
     }
   }
 
   if (needsYou.length > 0) {
-    lines.push("", "Waiting on you:");
+    lines.push("", "Needs your decision:");
     for (const job of needsYou) {
-      lines.push(`- ${job.ticketId ?? job.eventId} (${job.detail})`);
+      lines.push(`- ${ticketLabel(job)} — ${job.detail.slice(0, 120)}`);
     }
   }
+
+  if (paused.length > 0) {
+    lines.push("", "Paused for budget:");
+    for (const job of paused) {
+      lines.push(`- ${ticketLabel(job)} — ${job.detail}`);
+    }
+  }
+
+  log.info("briefing", "Sending morning briefing", {
+    ready: ready.length,
+    needsYou: needsYou.length,
+    running: running.length,
+    queued: queued.length,
+    daySpendUsd,
+    monthSpendUsd,
+  });
 
   await notifier.notify({
     title: "Morning briefing",
