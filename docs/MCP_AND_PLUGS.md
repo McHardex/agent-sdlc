@@ -19,11 +19,11 @@ Tickets can come from different tools. The worker only sees a `Ticket` (`id`, `t
 
 | Source | Status |
 |---|---|
-| GitHub Issues (`TRACKER_REPO` + `agent` label) | **Now** |
-| Jira | Later — same `TrackerPort` adapter |
-| Linear / others | Later — adapter or MCP into the manager |
+| GitHub Issues (`TRACKER_REPO` + `agent` label) | **Default** |
+| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — wins over GitHub when set |
+| Linear / others | Later — same `TrackerPort` shape |
 
-We are not missing the idea of Jira — we deliberately start with one adapter. Adding Jira means a new file that maps Jira issues → `Ticket`, then bind it in `plugs.ts`. Do not teach the worker about Jira fields.
+Coding repo for Jira tickets: `TRACKER_REPO_URL` or `JIRA_DEFAULT_REPO_URL`. Worker still only sees `Ticket`.
 
 ## Design context (no REST)
 

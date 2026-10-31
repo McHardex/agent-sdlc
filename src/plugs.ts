@@ -8,6 +8,10 @@ import { permissiveCi } from "./ci.ts";
 import { stubDesign } from "./design.ts";
 import { tracker as fakeTracker } from "./tracker.ts";
 import { createGitHubIssuesTracker } from "./githubTracker.ts";
+import {
+  canUseJiraTracker,
+  createJiraTracker,
+} from "./jiraTracker.ts";
 import { notifier as consoleNotifier } from "./notifier.ts";
 import { createWebhookNotifier } from "./webhookNotifier.ts";
 import { createRulesJev, type JevPort } from "./jev.ts";
@@ -23,7 +27,8 @@ export type Plugs = {
 
 /**
  * Resolve plugs from env.
- * - TRACKER_REPO=owner/name → GitHub Issues (Jira/Linear = later TrackerPort adapters)
+ * - JIRA_BASE_URL + JIRA_EMAIL + JIRA_API_TOKEN → Jira TrackerPort
+ * - else TRACKER_REPO=owner/name → GitHub Issues
  * - Design: stub only — Figma context via coder MCP (no REST)
  * - Coder: resolveCoder() / CURSOR_API_KEY → Cloud Agents (not chosen here)
  * - NOTIFY_WEBHOOK_URL → HTTP webhook NotifierPort
@@ -38,15 +43,41 @@ export function loadPlugs(): Plugs {
     process.env.CI_MODE === "permissive" ? permissiveCi : githubCi;
 
   const trackerRepo = process.env.TRACKER_REPO?.trim();
-  const tracker: TrackerPort = trackerRepo
-    ? createGitHubIssuesTracker({
-        ownerRepo: trackerRepo,
-        repoUrl:
-          process.env.TRACKER_REPO_URL?.trim() ||
-          `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`,
-        label: process.env.TRACKER_LABEL?.trim() ?? "agent",
-      })
-    : fakeTracker;
+  const defaultRepoUrl =
+    process.env.TRACKER_REPO_URL?.trim() ||
+    process.env.JIRA_DEFAULT_REPO_URL?.trim() ||
+    (trackerRepo
+      ? `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`
+      : "");
+
+  let tracker: TrackerPort = fakeTracker;
+  if (canUseJiraTracker()) {
+    const baseUrl = process.env.JIRA_BASE_URL!.trim();
+    const email = process.env.JIRA_EMAIL!.trim();
+    const apiToken = process.env.JIRA_API_TOKEN!.trim();
+    if (!defaultRepoUrl) {
+      throw new Error(
+        "Jira tracker needs TRACKER_REPO_URL or JIRA_DEFAULT_REPO_URL (coding repo)",
+      );
+    }
+    tracker = createJiraTracker({
+      baseUrl,
+      email,
+      apiToken,
+      jql:
+        process.env.JIRA_JQL?.trim() ||
+        "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC",
+      repoUrl: defaultRepoUrl,
+    });
+  } else if (trackerRepo) {
+    tracker = createGitHubIssuesTracker({
+      ownerRepo: trackerRepo,
+      repoUrl:
+        process.env.TRACKER_REPO_URL?.trim() ||
+        `https://github.com/${trackerRepo.replace(/\.git$/, "")}.git`,
+      label: process.env.TRACKER_LABEL?.trim() ?? "agent",
+    });
+  }
 
   const webhookUrl = process.env.NOTIFY_WEBHOOK_URL?.trim();
   const notifier: NotifierPort = webhookUrl
