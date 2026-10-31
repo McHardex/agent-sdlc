@@ -1,3 +1,216 @@
-Homepage title: Hello from manager E2E
+# agent-sdlc
 
-Personal sandbox for agent-sdlc.
+This app watches your tickets and asks Cursor Cloud Agents to do the work.
+
+You add a label to a GitHub issue. The app picks it up. A Cloud Agent writes the code and opens a pull request. You get a message when it is ready, or when it needs you.
+
+You manage. The app runs the loop. The coder is Cursor Cloud Agents, not this repo.
+
+## What happens to one ticket
+
+1. A ticket shows up in GitHub Issues (or Jira, if you turn that on).
+2. Every 15 minutes, the app looks for new tickets with the `agent` label.
+3. It skips a ticket it already started, already finished, or is waiting on you to answer.
+4. It checks the money limits. One coding job runs at a time.
+5. It reads the ticket. A question mark means "ask you". Otherwise it codes.
+6. If it should code, Cloud Agents open a pull request.
+7. The pull request says `Fixes #N`, so GitHub can close the issue when you merge.
+8. The app comments on the issue with the pull request link.
+9. It reads GitHub checks. If a check fails, the coder tries again (up to 3 times).
+10. You get a message: pull request ready, or "I need a decision from you".
+
+On weekdays at 08:00 UTC the app also sends a short morning note: what is ready, what needs you, and what is paused.
+
+## The parts
+
+| Part | What it does | What it uses today |
+|---|---|---|
+| Tracker | Finds tickets | GitHub Issues. Jira if you set `JIRA_*`. |
+| Intake | Sends new tickets to the worker | Runs every 15 minutes |
+| Worker | Runs one ticket at a time | Budget, queue, and duplicate checks |
+| Jev | Decides: code, ask you, or ignore | Simple rules. Real AI only if you add a gateway key. |
+| Coder | Writes code and opens the pull request | Cursor Cloud Agents (`CURSOR_API_KEY`) |
+| CI | Reads check results | GitHub Checks |
+| Notifier | Tells you what happened | Your terminal, or a webhook |
+| Memory | Remembers each job | A local file, `.data/jobs.json` |
+
+Design files stay on the ticket. If the issue has a Figma link, the coding brief includes that link. The Cloud Agent reads the design. This app does not call Figma itself.
+
+Meetings are turned off for now.
+
+```
+GitHub issue (label: agent)
+        |
+        v
+   This app
+   budget, queue, "code / ask you / ignore"
+        |
+        v
+   Cursor Cloud Agents
+        |
+        v
+   Pull request + a message to you
+```
+
+## What you need
+
+- [Node.js](https://nodejs.org/) and npm
+- The [GitHub CLI](https://cli.github.com/), logged in (`gh auth login`)
+- A [Cursor API key](https://cursor.com/dashboard) with a little prepaid credit
+- A GitHub repo for the tickets and the code (this repo is fine)
+
+## Set up
+
+1. Clone this repo and open a terminal in the folder.
+2. Install the packages:
+
+```bash
+npm install
+```
+
+3. Copy the example env file:
+
+```bash
+cp .env.example .env
+```
+
+4. Open `.env` and fill in at least these two lines:
+
+```bash
+TRACKER_REPO=your-user/your-repo
+CURSOR_API_KEY=your-cursor-api-key
+```
+
+`TRACKER_REPO` is `owner/name` on GitHub. Tickets come from that repo. The code pull request goes to the same repo unless you set `TRACKER_REPO_URL`.
+
+5. Check that the app sees your settings (it does not print secrets):
+
+```bash
+npx tsx src/show-plugs.ts
+```
+
+You want `tracker` to show your GitHub repo and `coder` to show `cursor-cloud-agents`.
+
+## Run it
+
+Use two terminals. Leave both running.
+
+The app will not start until `CURSOR_API_KEY` is in `.env`. If you see `CURSOR_API_KEY is required`, add the key and start again.
+
+Terminal 1 — the app:
+
+```bash
+npx tsx src/index.ts
+```
+
+You should see:
+
+```text
+SDLC Control Plane running on port 3000
+Inngest endpoint active at http://localhost:3000/api/inngest
+```
+
+Terminal 2 — the scheduler (this is what runs the 15-minute check and the morning note):
+
+```bash
+npx inngest-cli@latest dev -u http://localhost:3000/api/inngest
+```
+
+`INNGEST_DEV=1` is already in `.env.example`. Keep it for local runs.
+
+## Use it
+
+1. Open a GitHub issue in the tracker repo.
+2. Write what you want in plain language. The title and body are the task.
+3. Add the label `agent`.
+4. Wait up to 15 minutes. Or pick it up now:
+
+```bash
+npx tsx src/intake.ts
+```
+
+5. The command prints the ticket id, title, and link. It skips tickets already in progress or done. The two terminals from the last section must be running.
+6. When the pull request is open, you get a message. The issue also gets a comment with the link.
+7. A new review comment on that pull request can be picked up on the same 15-minute check. The coder updates the same branch. You get a message when that is done. Comments that are only "LGTM" or "nit:" are ignored.
+
+To change the label name, set `TRACKER_LABEL` in `.env`. The default is `agent`.
+
+A question mark in the ticket text means "ask a human". The app will not code that ticket. It will tell you it needs a decision. A `?` inside a URL does not count.
+
+## Messages
+
+By default, messages print in the terminal that runs the app.
+
+To catch them on your machine instead:
+
+1. In `.env`, set:
+
+```bash
+NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify
+```
+
+2. In a third terminal:
+
+```bash
+npx tsx src/notifySink.ts
+```
+
+The last message is saved to `.data/last-notify.json`.
+
+You can also set `NOTIFY_WEBHOOK_URL` to a Slack incoming webhook.
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `npx tsx src/index.ts` | Start the app |
+| `npx tsx src/intake.ts` | Look for new tickets right now |
+| `npx tsx src/send-briefing.ts` | Send the morning note right now |
+| `npx tsx src/show-plugs.ts` | Show which parts are turned on |
+
+## Money limits
+
+- **$5 per day**
+- **$100 per month**
+- **One coding job at a time.** Extra ready tickets wait in a queue.
+
+If a limit is hit, the job pauses. The app log shows the pause. The morning note lists paused jobs. You do not get a separate ping for the pause. The app does not start another coder run.
+
+These numbers are guards. The dollar amount stored per pull request is still an estimate (`$0.10`) until real Cloud Agent prices are known.
+
+## Settings
+
+Copy from `.env.example`. Only fill what you use.
+
+| Setting | Required? | What it is |
+|---|---|---|
+| `INNGEST_DEV=1` | Yes, for local runs | Lets the local scheduler talk to the app |
+| `TRACKER_REPO` | Yes, for GitHub tickets | `owner/name` |
+| `TRACKER_REPO_URL` | No | Git URL of the repo to code in. Defaults from `TRACKER_REPO`. |
+| `TRACKER_LABEL` | No | Issue label to watch. Default `agent`. |
+| `CURSOR_API_KEY` | Yes | Cloud Agents. The app will not code without this. |
+| `CODER_STARTING_REF` | No | Git branch the coder starts from. Default is the repo default branch. |
+| `GITHUB_TOKEN` | No | Only if `gh auth login` is not set up |
+| `NOTIFY_WEBHOOK_URL` | No | Where to send messages. Empty means print them. |
+| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
+| `JIRA_JQL` | No | Which Jira issues to list |
+| `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |
+| `AI_GATEWAY_API_KEY` | No | Turn on the AI decider. Skip this for now. |
+| `CI_MODE=permissive` | No | Skip real GitHub checks |
+| `PORT` | No | App port. Default `3000`. |
+
+Do not commit `.env`. It is already in `.gitignore`.
+
+## When something looks stuck
+
+- Run `npx tsx src/show-plugs.ts`. If `coder` says `missing-CURSOR_API_KEY`, the app will exit on start with `CURSOR_API_KEY is required`. Add the key to `.env` and start again.
+- The issue needs the `agent` label (or your `TRACKER_LABEL`).
+- Both terminals must stay open: the app and the Inngest dev server.
+- A ticket already marked running, queued, pull request opened, or needs you will not be picked up again.
+- GitHub calls need `gh auth login` (or `GITHUB_TOKEN`).
+
+## More detail
+
+- [How to run](docs/HOW_TO_RUN.md) — the same loop, in shorter notes
+- [MCP and plugs](docs/MCP_AND_PLUGS.md) — how trackers and design links plug in
+- [Continuity](docs/CONTINUITY.md) — what is done and what is next
