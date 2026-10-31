@@ -1,12 +1,13 @@
 /**
- * Real Jev (TypeSafe) behind JevPort via AI SDK experimental_decide.
- * Needs JEV_API_KEY (Vercel AI Gateway credential for Jev).
+ * Real Jev (TypeSafe) behind JevPort.
+ * Auth: JEV_API_KEY from the TypeSafe console → POST https://api.typesafe.ai/v1/systemone
+ * (Not Vercel AI Gateway — that is a different key.)
  */
-import { experimental_decide as decide } from "ai";
-import type { Classification } from "./ports.ts";
-import type { JevPort, NotifyAction } from "./jev.ts";
+import type { Classification, Priority } from "./ports.ts";
+import type { JevPort, NotifyAction, OutcomeKind } from "./jev.ts";
 
-type DecideFn = typeof decide;
+const TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone";
+const DEFAULT_MODEL = "jev-latest";
 
 const LABEL_CRITERIA = {
   ready_to_code:
@@ -29,23 +30,74 @@ const NOTIFY_CRITERIA = {
   silent: "Do not notify",
 } as const;
 
-/** The AI SDK gateway client still reads AI_GATEWAY_API_KEY. */
-function applyJevApiKey(): void {
+type ChoiceQuestion = {
+  type: "choice";
+  instructions: string;
+  criteria: Record<string, string>;
+};
+
+type ChoiceAnswer = {
+  type: "choice";
+  choice: string;
+  confidence?: number;
+  probabilities?: Record<string, number>;
+};
+
+type SystemOneResponse = {
+  model?: string;
+  answers: Record<string, ChoiceAnswer>;
+};
+
+export type SystemOneFn = (input: {
+  state: unknown;
+  questions: Record<string, ChoiceQuestion>;
+  model?: string;
+}) => Promise<SystemOneResponse>;
+
+function requireJevApiKey(): string {
   const key = process.env.JEV_API_KEY?.trim();
-  if (key) process.env.AI_GATEWAY_API_KEY = key;
+  if (!key) {
+    throw new Error("JEV_API_KEY is required for real Jev (TypeSafe console key)");
+  }
+  return key;
+}
+
+async function callTypeSafeSystemOne({
+  state,
+  questions,
+  model = DEFAULT_MODEL,
+  fetchImpl = fetch,
+}: {
+  state: unknown;
+  questions: Record<string, ChoiceQuestion>;
+  model?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SystemOneResponse> {
+  const res = await fetchImpl(TYPESAFE_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${requireJevApiKey()}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ model, state, questions }),
+  });
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 400);
+    throw new Error(`TypeSafe Jev ${res.status}: ${body}`);
+  }
+  return (await res.json()) as SystemOneResponse;
 }
 
 export function createJevAi({
-  decideImpl = decide,
-  model = "typesafe-ai/jev",
+  systemOne = callTypeSafeSystemOne,
+  model = DEFAULT_MODEL,
 }: {
-  decideImpl?: DecideFn;
+  systemOne?: SystemOneFn;
   model?: string;
 } = {}): JevPort {
   return {
     async classify({ text }): Promise<Classification> {
-      applyJevApiKey();
-      const result = await decideImpl({
+      const result = await systemOne({
         model,
         state: text,
         questions: {
@@ -53,27 +105,34 @@ export function createJevAi({
             type: "choice",
             instructions:
               "How should an out-of-loop coding worker treat this ticket or review comment?",
-            criteria: LABEL_CRITERIA,
+            criteria: { ...LABEL_CRITERIA },
           },
           priority: {
             type: "choice",
             instructions: "If we notify the human, how urgent is it?",
-            criteria: PRIORITY_CRITERIA,
+            criteria: { ...PRIORITY_CRITERIA },
           },
         },
       });
 
-      const label = result.answers.label.choice;
-      const priority = result.answers.priority.choice;
+      const label = result.answers.label.choice as Classification["label"];
+      const priority = result.answers.priority.choice as Priority;
       const confidence =
-        result.answers.label.probabilities?.[label] ?? 0.7;
+        result.answers.label.confidence ??
+        result.answers.label.probabilities?.[label] ??
+        0.7;
 
       return { label, priority, confidence };
     },
 
-    async shouldNotify({ outcome, priority }) {
-      applyJevApiKey();
-      const result = await decideImpl({
+    async shouldNotify({
+      outcome,
+      priority,
+    }: {
+      outcome: OutcomeKind;
+      priority?: Priority;
+    }) {
+      const result = await systemOne({
         model,
         state: {
           outcome,
@@ -86,7 +145,7 @@ export function createJevAi({
             type: "choice",
             instructions:
               "Should the worker interrupt the human with a notification for this outcome?",
-            criteria: NOTIFY_CRITERIA,
+            criteria: { ...NOTIFY_CRITERIA },
           },
         },
       });
@@ -96,7 +155,7 @@ export function createJevAi({
   };
 }
 
-/** True when JEV_API_KEY is set so we can call real Jev. */
+/** True when JEV_API_KEY is set so we can call real TypeSafe Jev. */
 export function canUseJevAi(): boolean {
   return Boolean(process.env.JEV_API_KEY?.trim());
 }

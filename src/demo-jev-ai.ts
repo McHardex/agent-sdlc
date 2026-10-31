@@ -1,14 +1,11 @@
 /**
- * Hermetic proof: createJevAi maps decide() answers onto JevPort.
- * Live call only when JEV_API_KEY is set and JEV_LIVE=1 (optional).
+ * Hermetic proof: createJevAi maps TypeSafe systemOne answers onto JevPort.
+ * Live call: npx tsx src/smoke-jev-live.ts (needs JEV_API_KEY).
  */
-import { createJevAi, canUseJevAi } from "./jevAi.ts";
+import { createJevAi, canUseJevAi, type SystemOneFn } from "./jevAi.ts";
 import { loadPlugs } from "./plugs.ts";
 
-const fakeDecide = (async ({ state, questions }: {
-  state: unknown;
-  questions: Record<string, { type: string }>;
-}) => {
+const fakeSystemOne: SystemOneFn = async ({ state, questions }) => {
   const text = typeof state === "string" ? state : JSON.stringify(state);
   if ("label" in questions) {
     const needsYou = text.includes("?");
@@ -18,21 +15,23 @@ const fakeDecide = (async ({ state, questions }: {
     return {
       answers: {
         label: {
-          type: "choice" as const,
+          type: "choice",
           choice: label,
-          probabilities: { ready_to_code: 0.1, needs_you: 0.1, noise: 0.1, [label]: 0.9 },
+          confidence: 0.9,
+          probabilities: {
+            ready_to_code: 0.1,
+            needs_you: 0.1,
+            noise: 0.1,
+            [label]: 0.9,
+          },
         },
         priority: {
-          type: "choice" as const,
+          type: "choice",
           choice: priority,
+          confidence: 0.9,
           probabilities: { P0: 0.1, P1: 0.1, P2: 0.1, [priority]: 0.9 },
         },
       },
-      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-      warnings: [],
-      rounding: undefined,
-      providerMetadata: undefined,
-      response: { timestamp: new Date(), modelId: "fake-jev" },
     };
   }
 
@@ -47,20 +46,16 @@ const fakeDecide = (async ({ state, questions }: {
   return {
     answers: {
       action: {
-        type: "choice" as const,
+        type: "choice",
         choice: action,
+        confidence: 0.9,
         probabilities: { now: 0.1, digest: 0.1, silent: 0.1, [action]: 0.9 },
       },
     },
-    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-    warnings: [],
-    rounding: undefined,
-    providerMetadata: undefined,
-    response: { timestamp: new Date(), modelId: "fake-jev" },
   };
-}) as unknown as typeof import("ai").experimental_decide;
+};
 
-const jev = createJevAi({ decideImpl: fakeDecide });
+const jev = createJevAi({ systemOne: fakeSystemOne });
 
 const ask = await jev.classify({ text: "Which color should we use?" });
 const ready = await jev.classify({ text: "Change the homepage title" });
@@ -73,7 +68,9 @@ console.log({ ask, ready, nit, ping, quiet, canUseJevAi: canUseJevAi() });
 const plugs = loadPlugs();
 console.log(
   "plugs.jev is",
-  canUseJevAi() && process.env.JEV_MODE !== "rules" ? "real-or-keyed" : "rules-stand-in",
+  canUseJevAi() && process.env.JEV_MODE !== "rules"
+    ? "real-or-keyed"
+    : "rules-stand-in",
 );
 
 const ok =
@@ -92,27 +89,21 @@ if (!ok) {
 }
 
 const savedJevKey = process.env.JEV_API_KEY;
-const savedGatewayKey = process.env.AI_GATEWAY_API_KEY;
 delete process.env.JEV_API_KEY;
-delete process.env.AI_GATEWAY_API_KEY;
 const offWithoutKey = canUseJevAi() === false;
 process.env.AI_GATEWAY_API_KEY = "old-gateway-key";
 const ignoresOldName = canUseJevAi() === false;
+delete process.env.AI_GATEWAY_API_KEY;
 process.env.JEV_API_KEY = "jev-key";
 const onWithJevKey = canUseJevAi() === true;
-await jev.classify({ text: "Change the homepage title" });
-const copiedForGateway = process.env.AI_GATEWAY_API_KEY === "jev-key";
 if (savedJevKey === undefined) delete process.env.JEV_API_KEY;
 else process.env.JEV_API_KEY = savedJevKey;
-if (savedGatewayKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
-else process.env.AI_GATEWAY_API_KEY = savedGatewayKey;
 
-if (!offWithoutKey || !ignoresOldName || !onWithJevKey || !copiedForGateway) {
+if (!offWithoutKey || !ignoresOldName || !onWithJevKey) {
   console.error("FAIL jev key name", {
     offWithoutKey,
     ignoresOldName,
     onWithJevKey,
-    copiedForGateway,
   });
   process.exit(1);
 }
@@ -121,14 +112,5 @@ console.log("jev key name", {
   offWithoutKey,
   ignoresOldName,
   onWithJevKey,
-  copiedForGateway,
 });
 console.log("PASS");
-
-if (canUseJevAi() && process.env.JEV_LIVE === "1") {
-  const live = createJevAi();
-  const liveAsk = await live.classify({
-    text: "Should we use red or blue for the button?",
-  });
-  console.log("LIVE classify", liveAsk);
-}

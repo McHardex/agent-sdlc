@@ -39,7 +39,7 @@ export type Plugs = {
  * - SLACK_WEBHOOK_URL → Slack incoming webhook NotifierPort
  * - else NOTIFY_WEBHOOK_URL → generic HTTP webhook NotifierPort
  * - GITHUB_WEBHOOK_SECRET → GitHub webhooks for tickets/reviews (15m poll backup)
- * - JEV_API_KEY → real TypeSafe Jev; else rules stand-in
+ * - JEV_API_KEY (TypeSafe console) → real Jev via api.typesafe.ai; else rules stand-in
  * - CI defaults to GitHub Checks; set CI_MODE=permissive to skip
  * - JEV_MODE=rules forces the stand-in even if JEV_API_KEY is set
  */

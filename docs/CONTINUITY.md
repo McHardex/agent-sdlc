@@ -13,7 +13,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 frozen.
+UC1 close-out on personal repo. UC2 frozen until you ask.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -44,10 +44,11 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - [x] GitHub webhooks for tickets + reviews (`/api/github/webhook`; 15m poll backup when secret set)
 - [x] Slack NotifierPort (`SLACK_WEBHOOK_URL`)
 - [x] Proactive merge-conflict follow-up (job loop + 15m review poll) + submitted PR reviews in comment poll
-- Deferred on purpose: real Jev, Jira live smoke, UC2 meetings
+- [x] Real Jev live smoke via TypeSafe `/v1/systemone` + `JEV_API_KEY`
+- Deferred (out of UC1): Jira live smoke, Slack, stable host, UC2 meetings
 
 ## Next exact step
-Commit local UC1 harden (context repos, conflict follow-ups, webhook poll backup). Then Slack alerts. Stable host later.
+Commit TypeSafe Jev adapter (`JEV_API_KEY` → api.typesafe.ai). Then mark UC1 done — no UC2 until you ask.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -136,3 +137,4 @@ Commit local UC1 harden (context repos, conflict follow-ups, webhook poll backup
 - 2026-10-31: Conflict follow-ups — detect dirty open PRs in runJob + review poll; poll submitted reviews too; skip closed PRs.
 - 2026-10-31: Hardened after stale closed-PR conflict queue — worker refuses closed PRs; poll writes `pr_closed`; cleaned bad seen ids.
 - 2026-10-31: Dropped TRACKER_REPO / TRACKER_REPO_URL — coding repo always from issue/PR (or Jira `repoUrl:`); GitHub poll is label search.
+- 2026-10-31: Jev calls TypeSafe `api.typesafe.ai/v1/systemone` with console `JEV_API_KEY` (not Vercel Gateway); live smoke PASS.

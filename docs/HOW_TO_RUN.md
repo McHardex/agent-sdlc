@@ -36,7 +36,7 @@ npx tsx src/notifySink.ts
 | `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
 | *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
 | `JEV_MODE=rules` | Rules stand-in (default if `JEV_API_KEY` is unset) |
-| `JEV_API_KEY` | Jev AI decider (Vercel AI Gateway credential for Jev) |
+| `JEV_API_KEY` | TypeSafe console API key (`apikey_…`) for real Jev |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
 | `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
@@ -101,9 +101,9 @@ When the free tunnel URL changes (new `cloudflared` run), update the GitHub payl
 
 Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/webhook`).
 
-## Deferred
+## Deferred (not UC1)
 
 - Jira live smoke (adapter ready)
-- Real Jev (`JEV_API_KEY`)
-- Meetings (UC2)
+- Slack / stable host
+- Meetings (UC2) — frozen until asked
 

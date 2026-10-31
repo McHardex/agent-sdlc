@@ -198,7 +198,7 @@ Copy from `.env.example`. Only fill what you use.
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
 | `JIRA_JQL` | No | Which Jira issues to list |
 | `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |
-| `JEV_API_KEY` | No | Turn on the Jev AI decider. Skip this for now. |
+| `JEV_API_KEY` | No | TypeSafe console API key — turns on real Jev |
 | `CI_MODE=permissive` | No | Skip real GitHub checks |
 | `PORT` | No | App port. Default `3000`. |
 
