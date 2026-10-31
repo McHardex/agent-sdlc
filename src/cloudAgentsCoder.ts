@@ -235,14 +235,18 @@ export function canUseCloudAgentsCoder(): boolean {
   return Boolean(process.env.CURSOR_API_KEY?.trim());
 }
 
-/** Log token usage for cost visibility (API returns tokens, not USD yet). */
-async function logAgentUsage({
+/** Fetch token usage for budget (API returns tokens; we estimate USD later). */
+async function fetchAgentUsage({
   agentId,
   runId,
 }: {
   agentId: string;
   runId: string;
-}) {
+}): Promise<{
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+} | undefined> {
   try {
     const res = await cursorFetch(
       `/agents/${agentId}/usage?runId=${encodeURIComponent(runId)}`,
@@ -252,23 +256,28 @@ async function logAgentUsage({
         agentId,
         status: res.status,
       });
-      return;
+      return undefined;
     }
     const data = (await res.json()) as {
       totalUsage?: { totalTokens?: number; inputTokens?: number; outputTokens?: number };
     };
     const u = data.totalUsage;
-    log.info("coder", "Token usage for this run", {
-      agentId,
+    const usage = {
       totalTokens: u?.totalTokens ?? 0,
       inputTokens: u?.inputTokens ?? 0,
       outputTokens: u?.outputTokens ?? 0,
+    };
+    log.info("coder", "Token usage for this run", {
+      agentId,
+      ...usage,
     });
+    return usage;
   } catch (error) {
     log.warn("coder", "Could not read token usage", {
       agentId,
       error: error instanceof Error ? error.message : String(error),
     });
+    return undefined;
   }
 }
 
@@ -315,7 +324,7 @@ export const cloudAgentsCoder: CoderPort = {
 
     if (!prUrl) throw new Error("Cloud Agent returned no PR URL");
 
-    await logAgentUsage({
+    const usage = await fetchAgentUsage({
       agentId: created.agent.id,
       runId: created.run.id,
     });
@@ -326,6 +335,7 @@ export const cloudAgentsCoder: CoderPort = {
       prBody,
       branch: branch ?? "unknown",
       agentId: created.agent.id,
+      ...(usage ? { usage } : {}),
     };
   },
 

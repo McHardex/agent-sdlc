@@ -4,13 +4,32 @@ import path from "node:path";
 const filePath = path.join(process.cwd(), ".data", "budget.json");
 
 /**
- * Placeholder unit cost per successful PR until real Cloud Agent pricing is known.
+ * Fallback when the coder does not report token usage.
+ * Prefer token rates below once Cloud Agents usage is available.
  */
-export const COST_PER_PR_USD = 0.1;
+export const COST_PER_PR_USD = Number(process.env.COST_PER_PR_USD ?? 0.1);
+
+/**
+ * Rough Cloud Agents estimate — Composer 2.5 standard list rates
+ * ($0.50 / $2.50 per 1M). Override when you know the model you run.
+ * https://cursor.com/docs/models-and-pricing
+ */
+export const COST_PER_MILLION_INPUT_USD = Number(
+  process.env.COST_PER_MILLION_INPUT_USD ?? 0.5,
+);
+export const COST_PER_MILLION_OUTPUT_USD = Number(
+  process.env.COST_PER_MILLION_OUTPUT_USD ?? 2.5,
+);
 
 /** Locked product caps. */
 export const DAILY_CAP_USD = 5;
 export const MONTHLY_CAP_USD = 100;
+
+export type TokenUsage = {
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
 
 type BudgetFile = {
   day: string;
@@ -76,16 +95,49 @@ export async function getMonthSpendUsd() {
   return (await load()).monthSpendUsd;
 }
 
-/** Call only after a DoD-passing pr_opened. Updates day + month totals. */
-export async function recordPrSpend() {
+/**
+ * Estimate USD from token counts.
+ * If only totalTokens is known, treat them as a 50/50 input/output blend.
+ */
+export function estimateUsdFromTokens(usage: TokenUsage): number | null {
+  const input = usage.inputTokens ?? 0;
+  const output = usage.outputTokens ?? 0;
+  if (input > 0 || output > 0) {
+    const usd =
+      (input / 1_000_000) * COST_PER_MILLION_INPUT_USD +
+      (output / 1_000_000) * COST_PER_MILLION_OUTPUT_USD;
+    return Number(usd.toFixed(4));
+  }
+  const total = usage.totalTokens ?? 0;
+  if (total <= 0) return null;
+  const half = total / 2;
+  const usd =
+    (half / 1_000_000) * COST_PER_MILLION_INPUT_USD +
+    (half / 1_000_000) * COST_PER_MILLION_OUTPUT_USD;
+  return Number(usd.toFixed(4));
+}
+
+/** Add an explicit USD amount to day + month spend. */
+export async function recordSpendUsd(amountUsd: number) {
+  const add = Math.max(0, Number(amountUsd.toFixed(4)));
   const data = await load();
-  data.daySpendUsd = Number((data.daySpendUsd + COST_PER_PR_USD).toFixed(2));
-  data.monthSpendUsd = Number(
-    (data.monthSpendUsd + COST_PER_PR_USD).toFixed(2),
-  );
+  data.daySpendUsd = Number((data.daySpendUsd + add).toFixed(4));
+  data.monthSpendUsd = Number((data.monthSpendUsd + add).toFixed(4));
   await save(data);
   return {
+    addedUsd: add,
     daySpendUsd: data.daySpendUsd,
     monthSpendUsd: data.monthSpendUsd,
   };
+}
+
+/**
+ * Prefer token-based estimate; fall back to flat COST_PER_PR_USD.
+ * Call after a DoD-passing pr_opened.
+ */
+export async function recordPrSpend(usage?: TokenUsage) {
+  const fromTokens = usage ? estimateUsdFromTokens(usage) : null;
+  const amount =
+    fromTokens !== null && fromTokens > 0 ? fromTokens : COST_PER_PR_USD;
+  return recordSpendUsd(amount);
 }

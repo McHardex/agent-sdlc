@@ -38,12 +38,13 @@ UC1 harden on personal repo. Auto-intake every 15m (issues #9/#10 tagged). UC2 f
 - [x] agentId on jobs + review follow-up lookup
 - [x] Figma MCP on coder; no REST
 - [x] GitHub TrackerPort + Jira adapter (live Jira token optional)
-- [ ] Confirm auto-intake for #9 / #10 (15m cron)
-- [x] Log Cloud Agent token usage per run (USD still estimated via COST_PER_PR_USD)
+- [x] Confirm auto-intake for #9 / #10 (15m cron) — both closed with PRs overnight
+- [x] Log Cloud Agent token usage per run
+- [x] Map token usage → budget USD (Composer 2.5 rates; flat fallback)
 - Deferred on purpose: Slack app, GitHub webhooks, real Jev, Linear, UC2 meetings
 
 ## Next exact step
-Restart control plane (`tsx src/index.ts`) — structured logs + stale `running` auto-abandon (40m TTL). Confirm WARN lines if anything is cleared. Then optional USD mapping from token usage.
+Optional: live Jira token smoke test, or Slack notifier, or USD rate tune after a real Cloud Agents bill.
 
 ## Blockers
 - Live Jira needs your API token (adapter ready)
@@ -121,3 +122,4 @@ Restart control plane (`tsx src/index.ts`) — structured logs + stale `running`
 - 2026-10-31: Cloud Agents starting ref falls back to `main` (new-repo default); `CODER_STARTING_REF` still overrides.
 - 2026-10-31: Structured console observability (`src/log.ts`) — intake/cron/reviews/job/coder poll heartbeats/boot plugs; notify soft-fail stays visible.
 - 2026-10-31: Stale memory fix — `running` >40m / `queued` >24h → append `abandoned` on intake+runJob; LOG_LEVEL filter; no more forever-blocked coder slot.
+- 2026-10-31: Plain structured logs pushed to main; budget records token-based USD (Composer rates) with flat fallback.

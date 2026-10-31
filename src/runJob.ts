@@ -6,7 +6,7 @@ import type {
   MemoryPort,
   NotifierPort,
 } from "./ports.ts";
-import { recordPrSpend } from "./budget.ts";
+import { estimateUsdFromTokens, recordPrSpend } from "./budget.ts";
 import { checkDefinitionOfDone } from "./dod.ts";
 import {
   findActiveRunning,
@@ -213,8 +213,6 @@ export async function runJob(input: RunJobInput): Promise<{
     });
 
     if (status === "pr_opened") {
-      await recordPrSpend();
-
       // Issue comment first — survives even if the notify webhook is down.
       if (ticketId && githubIssueNumber(ticketId) !== null) {
         try {
@@ -347,6 +345,11 @@ export async function runJob(input: RunJobInput): Promise<{
     prBody: string;
     branch: string;
     agentId?: string;
+    usage?: {
+      totalTokens?: number;
+      inputTokens?: number;
+      outputTokens?: number;
+    };
   } | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
   let needsCiFix = false;
@@ -420,6 +423,18 @@ export async function runJob(input: RunJobInput): Promise<{
         needsCiFix = true;
         continue;
       }
+
+      const spend = await recordPrSpend(opened.usage);
+      const fromTokens = opened.usage
+        ? estimateUsdFromTokens(opened.usage)
+        : null;
+      log.info("job", "Recorded spend for this pull request", {
+        ticket: who,
+        addedUsd: spend.addedUsd,
+        daySpendUsd: spend.daySpendUsd,
+        monthSpendUsd: spend.monthSpendUsd,
+        basedOn: fromTokens !== null && fromTokens > 0 ? "tokens" : "flat rate",
+      });
 
       const result = await finish("pr_opened", opened.prUrl, {
         branch: opened.branch,

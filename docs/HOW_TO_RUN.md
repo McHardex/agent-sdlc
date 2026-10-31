@@ -36,6 +36,9 @@ npx tsx src/notifySink.ts
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
 | `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
+| `COST_PER_MILLION_INPUT_USD` | Budget estimate from tokens (default 0.5) |
+| `COST_PER_MILLION_OUTPUT_USD` | Budget estimate from tokens (default 2.5) |
+| `COST_PER_PR_USD` | Flat fallback when usage missing (default 0.1) |
 
 Check active plugs: `npx tsx src/show-plugs.ts`
 

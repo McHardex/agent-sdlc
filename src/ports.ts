@@ -61,6 +61,12 @@ export type CoderPort = {
     branch: string;
     /** Cloud Agents id — reuse on followUp when present. */
     agentId?: string;
+    /** Token usage when the coder reports it (for budget USD). */
+    usage?: {
+      totalTokens?: number;
+      inputTokens?: number;
+      outputTokens?: number;
+    };
   }>;
   /**
    * Push a follow-up commit on an existing PR branch
