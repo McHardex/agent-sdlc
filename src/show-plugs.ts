@@ -2,13 +2,16 @@
 import "dotenv/config";
 import { loadPlugs } from "./plugs.ts";
 import { canUseJevAi } from "./jevAi.ts";
+import { canUseJiraTracker } from "./jiraTracker.ts";
 import { coderKind } from "./resolveCoder.ts";
 
 const plugs = loadPlugs();
 
-const trackerKind = process.env.TRACKER_REPO?.trim()
-  ? `github:${process.env.TRACKER_REPO}`
-  : "fake";
+const trackerKind = canUseJiraTracker()
+  ? `jira:${process.env.JIRA_BASE_URL?.replace(/^https?:\/\//, "")}`
+  : process.env.TRACKER_REPO?.trim()
+    ? `github:${process.env.TRACKER_REPO}`
+    : "fake";
 const notifierKind = process.env.NOTIFY_WEBHOOK_URL?.trim()
   ? "webhook"
   : "console";
@@ -24,7 +27,9 @@ const ciKind =
 console.log("UC1 plugs");
 console.log({
   tracker: trackerKind,
-  trackerNote: "GitHub now; Jira/Linear later via TrackerPort",
+  trackerNote: canUseJiraTracker()
+    ? "Jira preferred when JIRA_* env set"
+    : "GitHub Issues; set JIRA_* to switch",
   design: "mcp-via-coder (brief URL only; no REST)",
   coder: coderKind(),
   notifier: notifierKind,

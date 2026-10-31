@@ -34,11 +34,11 @@ UC1 **working** on personal repo (manager → Cloud Agents). Next product plug w
 - Plugs: GitHub tracker + CI, rules Jev, **Cloud Agents** coder, Figma MCP via brief URL
 
 ## Next exact step
-1. Commit/push local manager+coder changes to `McHardex/agent-sdlc` when you ask.
-2. When you want multi-tracker: add Jira → `Ticket` adapter in `plugs.ts` (do not teach the worker Jira).
+Point `JIRA_*` env at a real Jira site and run `npx tsx src/intake.ts` to prove tickets flow. Linear still deferred.
 
 ## Blockers
-- Jira/Linear adapters not built yet (port is ready; GitHub works)
+- Jira adapter coded; needs your Jira URL + API token to live-test
+- Linear not built yet
 - (cleared) Manager E2E — [issue #5](https://github.com/McHardex/agent-sdlc/issues/5) → Cloud Agents → [PR #6](https://github.com/McHardex/agent-sdlc/pull/6) (`Fixes #5`); pending CI no longer blocks PR-ready
 - (cleared) Cloud Agents API — [PR #4](https://github.com/McHardex/agent-sdlc/pull/4)
 - (cleared) UI proof — [issue #2](https://github.com/McHardex/agent-sdlc/issues/2) → [PR #3](https://github.com/McHardex/agent-sdlc/pull/3)
