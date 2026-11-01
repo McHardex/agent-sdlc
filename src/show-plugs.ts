@@ -12,5 +12,7 @@ console.log({
   ...summary,
   design: "not a port — coder MCPs only (put links in the ticket if needed)",
   jevRole: "decision PA (classify / notify / PR / CI) → routes coder",
+  brakes:
+    "ticket grill (pre-coder) + attention routing (now | digest | silent)",
   hasJevClassify: typeof plugs.jev.classify === "function",
 });
