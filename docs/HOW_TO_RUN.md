@@ -2,44 +2,51 @@
 
 ## What “done” means for UC1
 
-1. You open a GitHub issue with the **`agent`** label on the personal sandbox.
-2. Intake picks it up and the worker opens a PR via **Cloud Agents** (with `Fixes #N`).
+1. You open a GitHub issue with the **`agent`** label.
+2. Operator is **running** (GUI Start). Intake picks it up; the worker opens a PR via **Cloud Agents** (with `Fixes #N`).
 3. The issue gets a comment with the PR link.
-4. You get a notify (local sink or webhook) with the PR URL.
-5. Budget / queue / dedupe still protect you; worker logs every outcome.
+4. You get a notify (Telegram / Slack / webhook / console) — often after attention routing (`now` / `digest` / `silent` + why).
+5. Budget / serial queue / dedupe still protect you; worker logs every outcome.
 
-Meetings (UC2) are **frozen**.
-
-## Operator UI (workspaces)
-
-Open **http://localhost:3000/** after the app is up. Create/switch workspaces, set the coding repo + plug overrides, then **Start**. See [USAGE.md](./USAGE.md). State lives under `.data/workspaces/` and `.data/active.json` (gitignored). Env remains the deploy default; workspace settings override.
+Meetings (UC2) are **frozen**. Design tools (Figma, etc.) are **Cloud Agent MCPs** only — not control-plane fields (no `designFileKey`).
 
 ## Always need these two
 
 1. App: `npx tsx src/index.ts` → operator at `http://localhost:3000/`
 2. Inngest Dev: `npx inngest-cli@latest dev -u http://localhost:3000/api/inngest`
 
-If `NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify`, also run the local catcher (otherwise the webhook is down — the worker still prints the PR link to the console and comments on the issue):
+Then open the GUI, set the profile coding repo (+ notifier if you want), and hit **Start**. Details: [USAGE.md](./USAGE.md).
+
+If `NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify`, also run the local catcher (otherwise the webhook is down — the worker still prints to the console and comments on the issue):
 
 ```bash
 npx tsx src/notifySink.ts
 ```
 
+## Operator UI (profiles)
+
+Open **http://localhost:3000/** after the app is up. Create/switch **profiles**, set the coding repo + plug overrides, then **Start**.
+
+- Start refuses without a profile **coding repo** and `JEV_API_KEY` (env or profile).
+- For GitHub, the coding repo scopes which repo’s `agent`-labeled issues are listed. Each ticket’s `repoUrl` still comes from that issue/PR (Jira: body `repoUrl:` / `repo:`, or `JIRA_DEFAULT_REPO_URL`).
+- State lives under `.data/workspaces/<id>/` and `.data/active.json` (gitignored). Env remains the deploy default; profile settings override.
+
 ## Env (see `.env.example`)
 
 | Var | Role |
 |---|---|
-| `TRACKER_LABEL` | Issue label to watch (default `agent`). Repo = issue context |
+| `CURSOR_API_KEY` | Cloud Agents coder — **required** |
+| `JEV_API_KEY` | **Required** — TypeSafe console API key (`apikey_…`); no rules fallback |
+| `TRACKER_LABEL` | Issue label to watch (default `agent`) |
+| `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram alerts + inbound replies (message bot, then `npx tsx src/telegramChatId.ts`) |
+| `SLACK_WEBHOOK_URL` | Slack outbound alerts |
+| `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
+| `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
+| `CODER_STARTING_REF` | Optional base branch (unset: repo default, else `main`) |
 | `JIRA_BASE_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` | Optional Jira tracker (overrides GitHub when set) |
 | `JIRA_JQL` | Optional Jira query (default: your open assigned issues) |
 | `JIRA_DEFAULT_REPO_URL` | Jira only — fallback if issue has no `repoUrl:` / `repo:` |
-| `CURSOR_API_KEY` | Cloud Agents coder — **required** (keep a little prepaid credit for API) |
-| `CODER_STARTING_REF` | Optional base branch (unset: repo default, else `main`) |
-| `SLACK_WEBHOOK_URL` | Slack incoming webhook (preferred alerts) |
-| `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
-| `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
 | *(MCPs)* | Enable on Cloud Agents in Cursor (Figma, etc.) — not configured here |
-| `JEV_API_KEY` | **Required** — TypeSafe console API key (`apikey_…`); no rules fallback |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
 | `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
@@ -51,6 +58,8 @@ Layer tests (Jev integration, no live TypeSafe): `npm test`
 Live Jev smoke (needs `JEV_API_KEY`): `npx tsx src/smoke-jev-live.ts`
 
 ## Pick up tickets
+
+Operator must be **running**. Then:
 
 ```bash
 npx tsx src/intake.ts
@@ -118,6 +127,5 @@ Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/w
 ## Deferred (not UC1)
 
 - Jira live smoke (adapter ready)
-- Slack / stable host
+- Slack **inbound** replies / stable host (outbound Slack already works)
 - Meetings (UC2) — frozen until asked
-
