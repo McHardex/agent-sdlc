@@ -66,3 +66,5 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ### Wave Docs
 (issues + results below)
+
+**S4 (GH-27):** README and [HOW_TO_RUN](HOW_TO_RUN.md) state the human-ask rule: a `?` in ticket text means **needs you**, but `?` inside URLs is ignored (query strings, Figma `node-id`). Example that must **not** ask the human: `https://example.com/path?foo=1&bar=2`. README **More detail** links here.
