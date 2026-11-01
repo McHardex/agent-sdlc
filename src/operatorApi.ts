@@ -631,7 +631,7 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     <h3 style="font-size:1rem;font-weight:650;margin:1.35rem 0 0.35rem;letter-spacing:-0.01em">Remembered jobs</h3>
     <p class="why">Latest status per ticket on this profile — not just a count.</p>
     <ul id="jobsList" class="jobs"></ul>
-    <p id="jobsEmpty" class="jobs-empty" hidden>No jobs yet. After you Start and a ticket runs, it shows up here.</p>
+    <p id="jobsEmpty" class="jobs-empty" hidden>Jobs list is empty — Start the manager to fill it.</p>
   </section>
 
   <section>
