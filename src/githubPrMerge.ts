@@ -38,8 +38,18 @@ export async function getPullRequestMergeState({
 }): Promise<PrMergeState | null> {
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
+  // Hermetic / placeholder PRs — never hit GitHub (CI has no auth either).
+  if (/github\.com\/example\b/i.test(prUrl)) return null;
 
-  const auth = token ?? resolveGithubToken();
+  let auth = token?.trim();
+  if (!auth) {
+    try {
+      auth = resolveGithubToken();
+    } catch {
+      // No token in CI / fresh clones — skip merge probe; cron can catch later.
+      return null;
+    }
+  }
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
