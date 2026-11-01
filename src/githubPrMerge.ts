@@ -39,7 +39,15 @@ export async function getPullRequestMergeState({
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
 
-  const auth = token ?? resolveGithubToken();
+  let auth = token?.trim();
+  if (!auth) {
+    try {
+      auth = resolveGithubToken();
+    } catch {
+      // CI / local tests without `gh` login — skip conflict detection.
+      return null;
+    }
+  }
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
