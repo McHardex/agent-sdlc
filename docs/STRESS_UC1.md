@@ -35,7 +35,7 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 | S24 | CI pending | | |
 | S25 | Forced merge conflict | | |
 | S26 | CI red → followUp → green | | |
-| S27 | Coder ASK_HUMAN | | |
+| S27 | Coder ASK_HUMAN | pass | ASK_HUMAN → human: CTA label **Buy now** |
 | S28 | Webhook kill → poll | | |
 | S29 | Overnight soak | | |
 | S30 | Double-reply | | |
@@ -66,3 +66,5 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ### Wave Docs
 (issues + results below)
+
+- S27 ASK_HUMAN probe
