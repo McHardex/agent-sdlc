@@ -56,6 +56,8 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ## Wave log
 
+- S27 ASK_HUMAN probe — checkout CTA default label **Buy now** (human answer GH-37)
+
 ### Preflight
 - [x] `.github/workflows/ci.yml` added
 - [x] `DAILY_CAP_USD` → 40
