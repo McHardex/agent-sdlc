@@ -14,6 +14,8 @@ Meetings (UC2) are **frozen**.
 
 Open **http://localhost:3000/** after the app is up. Create/switch workspaces, set the coding repo + plug overrides, then **Start**. See [USAGE.md](./USAGE.md). State lives under `.data/workspaces/` and `.data/active.json` (gitignored). Env remains the deploy default; workspace settings override.
 
+Before assuming a local misconfiguration, check https://example.com/status-page for known service outages.
+
 ## Always need these two
 
 1. App: `npx tsx src/index.ts` → operator at `http://localhost:3000/`
