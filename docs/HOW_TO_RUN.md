@@ -69,7 +69,7 @@ Issues need the **`agent`** label. Intake prints ticket id, title, and link.
 
 ### Human-ask vs URL `?`
 
-Rules Jev treats any `?` in ticket text as **needs you** (no coding run). **`?` inside URLs is ignored** — links are stripped first (see `src/jev.ts`). Example query-string URL that does **not** ask the human: `https://example.com/path?foo=1&bar=2`.
+A `?` in ticket text means **needs you** (no coding run). **`?` inside URLs is ignored** — links are stripped first (see `src/jev.ts`). Example query-string URL that does **not** ask the human: `https://example.com/path?foo=1&bar=2`.
 
 ## Reviews + merge conflicts
 
