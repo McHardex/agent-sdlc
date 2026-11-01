@@ -47,6 +47,19 @@ export function optionLabelsFromDetail(detail: string): string[] {
  * `ticketId` is baked into callback routing by the Telegram adapter.
  */
 export function needsYouChoices(detail: string): NotifyChoice[] {
+  // Plan-vs-implement mode ask — dedicated buttons (generic "X or Y" misses this).
+  if (
+    /^##\s*Mode\b/im.test(detail) ||
+    /explore\/plan first|plan first.*implement|implement now/i.test(detail)
+  ) {
+    return [
+      { label: "Implement", value: "Implement", kind: "answer" },
+      { label: "Plan first", value: "Plan first", kind: "answer" },
+      TYPE_MORE,
+      SKIP,
+    ];
+  }
+
   const options = optionLabelsFromDetail(detail);
   const answers: NotifyChoice[] = options.map((label) => ({
     label: label.slice(0, 64),

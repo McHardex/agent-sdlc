@@ -31,6 +31,11 @@ import {
   type LastBriefItem,
 } from "./lastBrief.ts";
 import { withJevSpendTicket } from "./jevSpendContext.ts";
+import {
+  extractTicketFromAsk,
+  isModeAsk,
+  modeSettledMarker,
+} from "./coderMode.ts";
 import { log } from "./log.ts";
 
 export type ProcessHumanReplyInput = {
@@ -420,12 +425,19 @@ export async function processHumanReply(
     return { status: "missing_repo", detail: ticketId };
   }
 
-  const baseTask = taskTextForTicket(
-    jobs,
-    ticketId,
-    decisionOnly(prior?.detail ?? text),
-  );
+  // Prefer the full ticket preserved under Ticket: (Mode/Grill asks).
+  const fromAsk = prior?.detail
+    ? extractTicketFromAsk(prior.detail)
+    : null;
+  const baseTask =
+    fromAsk ||
+    taskTextForTicket(
+      jobs,
+      ticketId,
+      decisionOnly(prior?.detail ?? text),
+    );
   const priorWasGrill = Boolean(prior?.detail?.includes("## Grill"));
+  const priorWasMode = Boolean(prior?.detail && isModeAsk(prior.detail));
   const codingText = [
     baseTask,
     prior?.detail && prior.detail.includes("## Thread")
@@ -435,6 +447,7 @@ export async function processHumanReply(
     "## Human answer",
     judged.note?.trim() || text,
     priorWasGrill ? grillSettledMarker() : "",
+    priorWasMode ? modeSettledMarker() : "",
   ]
     .filter(Boolean)
     .join("\n");

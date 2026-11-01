@@ -35,6 +35,12 @@ import {
   formatGrillAsk,
   shouldSkipGrill,
 } from "./ticketGrill.ts";
+import {
+  coderModeFromHumanAnswer,
+  DEFAULT_MODE_QUESTION,
+  formatModeAsk,
+  humanAnsweredCoderMode,
+} from "./coderMode.ts";
 import { getEffectiveSettings, setRunState } from "./workspace.ts";
 
 /** In-process guard against the same Inngest event id being handled twice. */
@@ -395,10 +401,28 @@ async function runJobBody(input: RunJobInput): Promise<{
 
   const settings = await getEffectiveSettings();
 
-  const modePick = await jev.chooseCoderMode({
-    text,
-    priority: notifyPriority,
-  });
+  // Human already picked plan vs implement — do not re-ask or drop the ticket.
+  const humanMode = coderModeFromHumanAnswer(text);
+  let modePick =
+    humanMode != null
+      ? {
+          action: humanMode,
+          reason: `human:${humanMode}`,
+        }
+      : await jev.chooseCoderMode({
+          text,
+          priority: notifyPriority,
+        });
+
+  // After any human answer, never bounce mode needs_you again (classify already
+  // forced ready_to_code). Default to agent when the reply did not name a mode.
+  if (
+    modePick.action === "needs_you" &&
+    (/##\s*Human answer\b/i.test(text) || humanAnsweredCoderMode(text))
+  ) {
+    modePick = { action: "agent", reason: "human-answered:default-agent" };
+  }
+
   log.info("job", "Jev picked coder mode", {
     ticket: who,
     action: modePick.action,
@@ -407,8 +431,7 @@ async function runJobBody(input: RunJobInput): Promise<{
   if (modePick.action === "needs_you") {
     const result = await finish(
       "needs_you",
-      modePick.note ||
-        "How should we approach this — plan first, or implement now?",
+      formatModeAsk(modePick.note || DEFAULT_MODE_QUESTION, text),
     );
     if (!isDrain) await drainOldestQueued(input);
     return result;
