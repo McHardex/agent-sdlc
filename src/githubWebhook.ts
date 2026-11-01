@@ -10,7 +10,7 @@ import {
   parseOwnerRepo,
   type GithubIssue,
 } from "./githubTracker.ts";
-import { findJobByPrUrl } from "./jobState.ts";
+import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
 import { memory } from "./memory.ts";
 import { isIgnorableReviewComment } from "./githubReviews.ts";
 import {
@@ -166,10 +166,6 @@ async function handleIssueEvent({
       text: `${ticket.id}: ${ticket.body}`,
       repoUrl: ticket.repoUrl,
       ticketId: ticket.id,
-      ...(ticket.designFileKey
-        ? { designFileKey: ticket.designFileKey }
-        : {}),
-      ...(ticket.designNodeId ? { designNodeId: ticket.designNodeId } : {}),
     },
   })) as { ids?: string[] };
 
@@ -282,6 +278,17 @@ async function handleReviewEvent({
   }
 
   const jobs = await memory.listJobs();
+  const latest = latestJobByPrUrl({ jobs, prUrl });
+  // Mark seen so we do not re-fire; do not wake the coder on paused/closed.
+  if (latest?.status === "pr_paused") {
+    await markReviewCommentsSeen([commentId]);
+    return { handled: false, detail: "pr paused — no coder follow-up" };
+  }
+  if (latest?.status === "pr_closed") {
+    await markReviewCommentsSeen([commentId]);
+    return { handled: false, detail: "pr closed — no coder follow-up" };
+  }
+
   const remembered = findJobByPrUrl({ jobs, prUrl });
   const repoUrl =
     remembered?.repoUrl ||

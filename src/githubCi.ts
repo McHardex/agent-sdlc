@@ -1,6 +1,7 @@
 /**
  * CiPort backed by GitHub Checks + commit status APIs.
  * Empty check set ⇒ pass (sandbox repos often have no CI).
+ * Soft failures (cancelled / timed_out / …) are marked ambiguous for Jev.
  */
 import type { CiPort } from "./ports.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
@@ -15,8 +16,8 @@ export function parsePullRequestUrl(prUrl: string): {
   );
   if (!match) return null;
   return {
-    owner: match[1],
-    repo: match[2],
+    owner: match[1]!,
+    repo: match[2]!,
     number: Number(match[3]),
   };
 }
@@ -31,6 +32,15 @@ type CombinedStatus = {
   state: string;
   statuses: Array<{ context: string; state: string }>;
 };
+
+/** Conclusions that are red but not a clear "code is broken" signal. */
+const AMBIGUOUS_CONCLUSIONS = new Set([
+  "cancelled",
+  "timed_out",
+  "action_required",
+  "startup_failure",
+  "stale",
+]);
 
 async function githubGet<T>(url: string, token: string): Promise<T> {
   const res = await fetch(url, {
@@ -82,32 +92,45 @@ export const githubCi: CiPort = {
       };
     }
 
-    const pendingChecks = checkRuns.filter(
-      (run) => run.status !== "completed",
-    );
-    const failedChecks = checkRuns.filter(
+    const pendingChecks = checkRuns.filter((run) => run.status !== "completed");
+    const completedBad = checkRuns.filter(
       (run) =>
         run.status === "completed" &&
         run.conclusion !== "success" &&
         run.conclusion !== "neutral" &&
         run.conclusion !== "skipped",
     );
-
-    const pendingLegacy = legacy.filter(
-      (s) => s.state === "pending",
+    const hardFailed = completedBad.filter(
+      (run) => !AMBIGUOUS_CONCLUSIONS.has((run.conclusion ?? "").toLowerCase()),
     );
+    const softFailed = completedBad.filter((run) =>
+      AMBIGUOUS_CONCLUSIONS.has((run.conclusion ?? "").toLowerCase()),
+    );
+
+    const pendingLegacy = legacy.filter((s) => s.state === "pending");
     const failedLegacy = legacy.filter(
       (s) => s.state === "failure" || s.state === "error",
     );
 
-    if (failedChecks.length > 0 || failedLegacy.length > 0) {
+    if (hardFailed.length > 0 || failedLegacy.length > 0) {
       const names = [
-        ...failedChecks.map((r) => r.name),
+        ...hardFailed.map((r) => r.name),
         ...failedLegacy.map((s) => s.context),
       ];
       return {
         outcome: "fail",
         detail: `checks red on ${prUrl}: ${names.join(", ") || "unknown"}`,
+        failedCheckNames: names,
+      };
+    }
+
+    if (softFailed.length > 0) {
+      const names = softFailed.map((r) => `${r.name}(${r.conclusion})`);
+      return {
+        outcome: "fail",
+        detail: `checks unclear on ${prUrl}: ${names.join(", ")}`,
+        ambiguous: true,
+        failedCheckNames: softFailed.map((r) => r.name),
       };
     }
 

@@ -1,7 +1,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getActive, workspaceBudgetPath, dataRoot } from "./workspace.ts";
 
-const filePath = path.join(process.cwd(), ".data", "budget.json");
+async function budgetFile(): Promise<string> {
+  const { workspaceId } = await getActive();
+  return workspaceBudgetPath(workspaceId);
+}
 
 /**
  * Last-resort estimate rates when the API returns tokens but no cost yet.
@@ -22,8 +26,8 @@ export const COST_PER_MILLION_OUTPUT_USD = Number(
   process.env.COST_PER_MILLION_OUTPUT_USD ?? 2.5,
 );
 
-/** Locked product caps. */
-export const DAILY_CAP_USD = 5;
+/** Locked product caps. (DAILY temporarily $40 for UC1 life stress — restore to 5 after.) */
+export const DAILY_CAP_USD = 40;
 export const MONTHLY_CAP_USD = 100;
 
 export type TokenUsage = {
@@ -68,9 +72,27 @@ function emptyBudget(): BudgetFile {
   };
 }
 
-async function load(): Promise<BudgetFile> {
+async function migrateLegacyBudgetOnce(target: string) {
   try {
-    const raw = await readFile(filePath, "utf8");
+    await readFile(target);
+    return;
+  } catch {
+    // fall through
+  }
+  try {
+    const raw = await readFile(path.join(dataRoot(), "budget.json"), "utf8");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, raw);
+  } catch {
+    // no legacy
+  }
+}
+
+async function load(): Promise<BudgetFile> {
+  const file = await budgetFile();
+  await migrateLegacyBudgetOnce(file);
+  try {
+    const raw = await readFile(file, "utf8");
     const parsed = JSON.parse(raw) as Partial<BudgetFile> & {
       /** Legacy single-day field from earlier budget.json shape. */
       spendUsd?: number;
@@ -85,7 +107,6 @@ async function load(): Promise<BudgetFile> {
         ? (parsed.daySpendUsd ?? parsed.spendUsd ?? 0)
         : 0,
       month: thisMonth(),
-      // Keep month total across day rollovers within the same UTC month.
       monthSpendUsd: sameMonth ? (parsed.monthSpendUsd ?? 0) : 0,
     };
   } catch {
@@ -94,16 +115,17 @@ async function load(): Promise<BudgetFile> {
 }
 
 async function save(data: BudgetFile) {
-  await mkdir(path.dirname(filePath), { recursive: true });
-  await writeFile(filePath, JSON.stringify(data, null, 2));
+  const file = await budgetFile();
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(data, null, 2));
 }
 
-/** Today's recorded spend in USD. */
+/** Today's recorded spend in USD (active workspace). */
 export async function getTodaySpendUsd() {
   return (await load()).daySpendUsd;
 }
 
-/** This UTC month's recorded spend in USD. */
+/** This UTC month's recorded spend in USD (active workspace). */
 export async function getMonthSpendUsd() {
   return (await load()).monthSpendUsd;
 }
@@ -125,8 +147,6 @@ export function estimateUsdFromTokens(usage: TokenUsage): number | null {
   if (input + output + cacheRead + cacheWrite <= 0) {
     const total = usage.totalTokens ?? 0;
     if (total <= 0) return null;
-    // Unknown split — refuse to invent a fake flat PR price.
-    // Blend 50/50 input/output as a labeled estimate only.
     const half = total / 2;
     const usd =
       (half / 1_000_000) * COST_PER_MILLION_INPUT_USD +
@@ -144,7 +164,6 @@ export function estimateUsdFromTokens(usage: TokenUsage): number | null {
 /**
  * Resolve a real-ish USD amount for budget accounting.
  * Order: billed charged → list rawCost → token×rate estimate.
- * Never invents a flat “$0.10 per PR”.
  */
 export function resolveSpendUsd({
   cost,

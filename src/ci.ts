@@ -1,4 +1,5 @@
 import type { CiObservation, CiPort } from "./ports.ts";
+import type { JevPort } from "./jev.ts";
 
 /**
  * Default local adapter: treat “no CI configured” as pass.
@@ -13,22 +14,64 @@ export const permissiveCi: CiPort = {
   },
 };
 
-/** Demo/testing helper: scripted pass / fail / pending in order. */
+/** Demo/testing helper: scripted pass / fail / pending / ambiguous in order. */
 export function createScriptedCi(
-  results: Array<CiObservation["outcome"]>,
+  results: Array<CiObservation["outcome"] | "ambiguous_fail">,
 ): CiPort {
   let index = 0;
   return {
     async observePullRequest({ prUrl }) {
-      const outcome = results[Math.min(index, results.length - 1)] ?? "pass";
+      const raw = results[Math.min(index, results.length - 1)] ?? "pass";
       index += 1;
-      if (outcome === "pass") {
-        return { outcome, detail: `checks green on ${prUrl}` };
+      if (raw === "ambiguous_fail") {
+        return {
+          outcome: "fail",
+          detail: `checks unclear on ${prUrl}: lint(cancelled)`,
+          ambiguous: true,
+          failedCheckNames: ["lint"],
+        };
       }
-      if (outcome === "pending") {
-        return { outcome, detail: `checks pending on ${prUrl}` };
+      if (raw === "pass") {
+        return { outcome: "pass", detail: `checks green on ${prUrl}` };
       }
-      return { outcome, detail: `checks red on ${prUrl}: lint` };
+      if (raw === "pending") {
+        return { outcome: "pending", detail: `checks pending on ${prUrl}` };
+      }
+      if (raw === "needs_you") {
+        return { outcome: "needs_you", detail: `CI needs a decision on ${prUrl}` };
+      }
+      return { outcome: "fail", detail: `checks red on ${prUrl}: lint` };
+    },
+  };
+}
+
+/**
+ * Wrap a CiPort so ambiguous observations go through Jev.
+ * Clear pass / fail / pending are returned unchanged.
+ */
+export function createJudgingCi({
+  ci,
+  jev,
+}: {
+  ci: CiPort;
+  jev: JevPort;
+}): CiPort {
+  return {
+    async observePullRequest(input) {
+      const observation = await ci.observePullRequest(input);
+      if (!observation.ambiguous) return observation;
+
+      const judgment = await jev.judgeCi({
+        prUrl: input.prUrl,
+        observation,
+      });
+      return {
+        outcome: judgment.action,
+        detail: `${observation.detail} → jev:${judgment.action} (${judgment.reason})`,
+        ...(observation.failedCheckNames
+          ? { failedCheckNames: observation.failedCheckNames }
+          : {}),
+      };
     },
   };
 }

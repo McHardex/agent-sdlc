@@ -1,11 +1,10 @@
 /**
  * Adapter registry — bind each port to one concrete plug from active workspace + env.
- * Design context is MCP on the coder (Cloud Agents), not REST pre-fetch.
+ * External tools (Figma, etc.) are coder MCPs — not control-plane ports.
  */
-import type { CiPort, DesignPort, NotifierPort, TrackerPort } from "./ports.ts";
+import type { CiPort, NotifierPort, TrackerPort } from "./ports.ts";
 import { githubCi } from "./githubCi.ts";
-import { permissiveCi } from "./ci.ts";
-import { stubDesign } from "./design.ts";
+import { createJudgingCi, permissiveCi } from "./ci.ts";
 import { tracker as fakeTracker } from "./tracker.ts";
 import {
   canUseGithubTracker,
@@ -18,13 +17,13 @@ import { createJiraTracker } from "./jiraTracker.ts";
 import { notifier as consoleNotifier } from "./notifier.ts";
 import { createWebhookNotifier } from "./webhookNotifier.ts";
 import { createSlackNotifier } from "./slackNotifier.ts";
-import { createRulesJev, type JevPort } from "./jev.ts";
-import { createJevAi } from "./jevAi.ts";
+import { createTelegramNotifier } from "./telegramNotifier.ts";
+import type { JevPort } from "./jev.ts";
+import { canUseJevAi, createJevAi } from "./jevAi.ts";
 import { getEffectiveSettings } from "./workspace.ts";
 
 export type Plugs = {
   tracker: TrackerPort;
-  design: DesignPort;
   ci: CiPort;
   notifier: NotifierPort;
   jev: JevPort;
@@ -46,16 +45,13 @@ export type PlugsSummary = {
  * Resolve plugs from active workspace overrides on top of env defaults.
  * - Workspace tracker github → single codingRepoUrl issues list
  * - Workspace tracker jira → Jira TrackerPort (repo from issue text or workspace codingRepoUrl)
- * - Design: stub only — Figma context via coder MCP (no REST)
+ * - Design/docs tools: coder MCPs only (URLs may appear in ticket text)
  * - Coder: resolveCoder() / cursorApiKey → Cloud Agents (not chosen here)
- * - Notifier / Jev / webhook secret from workspace || env
+ * - Jev: decision PA (classify / notify / PR watch / ambiguous CI) → routes coder
+ * - Notifier / webhook secret from workspace || env
  */
 export async function loadPlugs(): Promise<Plugs> {
   const settings = await getEffectiveSettings();
-  const design: DesignPort = stubDesign;
-
-  const ci: CiPort =
-    process.env.CI_MODE === "permissive" ? permissiveCi : githubCi;
 
   const label = settings.trackerLabel || "agent";
   const codingRepo = settings.codingRepoUrl.trim();
@@ -86,26 +82,38 @@ export async function loadPlugs(): Promise<Plugs> {
   }
   // tracker === "none" → fake
 
-  const notifier: NotifierPort =
-    settings.notifier === "slack" && settings.slackWebhookUrl
-      ? createSlackNotifier({ webhookUrl: settings.slackWebhookUrl })
-      : settings.notifier === "webhook" && settings.notifyWebhookUrl
-        ? createWebhookNotifier({ url: settings.notifyWebhookUrl })
-        : settings.slackWebhookUrl
-          ? createSlackNotifier({ webhookUrl: settings.slackWebhookUrl })
-          : settings.notifyWebhookUrl
-            ? createWebhookNotifier({ url: settings.notifyWebhookUrl })
-            : consoleNotifier;
+  // Honor the profile's "Send alerts to" choice only — no silent channel switch.
+  let notifier: NotifierPort = consoleNotifier;
+  if (settings.notifier === "telegram") {
+    if (settings.telegramBotToken && settings.telegramChatId) {
+      notifier = createTelegramNotifier({
+        botToken: settings.telegramBotToken,
+        chatId: settings.telegramChatId,
+      });
+    }
+  } else if (settings.notifier === "slack") {
+    if (settings.slackWebhookUrl) {
+      notifier = createSlackNotifier({ webhookUrl: settings.slackWebhookUrl });
+    }
+  } else if (settings.notifier === "webhook") {
+    if (settings.notifyWebhookUrl) {
+      notifier = createWebhookNotifier({ url: settings.notifyWebhookUrl });
+    }
+  }
 
-  const forceRules = settings.jevMode === "rules";
-  const jev: JevPort =
-    !forceRules && settings.jevApiKey
-      ? createJevAi({ apiKey: settings.jevApiKey })
-      : createRulesJev();
+  if (!canUseJevAi(settings.jevApiKey)) {
+    throw new Error(
+      "JEV_API_KEY is required (TypeSafe console) — set env or workspace override; no rules fallback",
+    );
+  }
+  const jev: JevPort = createJevAi({ apiKey: settings.jevApiKey });
+
+  const rawCi: CiPort =
+    settings.ciMode === "permissive" ? permissiveCi : githubCi;
+  const ci: CiPort = createJudgingCi({ ci: rawCi, jev });
 
   return {
     tracker,
-    design,
     ci,
     notifier,
     jev,
@@ -134,23 +142,19 @@ export async function describePlugs(): Promise<PlugsSummary> {
     ? "cursor-cloud-agents"
     : "missing-CURSOR_API_KEY";
 
-  const alerts =
-    settings.notifier === "slack" && settings.slackWebhookUrl
-      ? "slack"
-      : settings.notifier === "webhook" && settings.notifyWebhookUrl
-        ? "webhook"
-        : settings.slackWebhookUrl
-          ? "slack"
-          : settings.notifyWebhookUrl
-            ? "webhook"
-            : "console";
+  let alerts = "console";
+  if (settings.notifier === "telegram") {
+    alerts =
+      settings.telegramBotToken && settings.telegramChatId
+        ? "telegram"
+        : "telegram (not configured)";
+  } else if (settings.notifier === "slack") {
+    alerts = settings.slackWebhookUrl ? "slack" : "slack (not configured)";
+  } else if (settings.notifier === "webhook") {
+    alerts = settings.notifyWebhookUrl ? "webhook" : "webhook (not configured)";
+  }
 
-  const judgment =
-    settings.jevMode === "rules"
-      ? "rules"
-      : settings.jevApiKey
-        ? "ai"
-        : "rules";
+  const judgment = settings.jevApiKey ? "typesafe-jev" : "missing-JEV_API_KEY";
 
   const ticketIntake = settings.githubWebhookSecret
     ? "github-webhooks (+ 15m poll backup)"
@@ -162,7 +166,8 @@ export async function describePlugs(): Promise<PlugsSummary> {
     coder,
     alerts,
     judgment,
-    checks: process.env.CI_MODE === "permissive" ? "permissive" : "github-checks",
+    checks:
+      settings.ciMode === "permissive" ? "permissive" : "github-checks+jev",
     codingRepoUrl: settings.codingRepoUrl,
     workspace: settings.workspace.name,
     runState: settings.runState,

@@ -1,0 +1,182 @@
+/**
+ * Review follow-up checklist (shared by Inngest worker + tests).
+ * Jev decides; coder only runs on ready_to_code and watchable open PRs.
+ */
+import { routeAttention } from "./attentionRouter.ts";
+import type { CoderPort, MemoryPort, NotifierPort } from "./ports.ts";
+import type { JevPort } from "./jev.ts";
+import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
+import { getPullRequestMergeState } from "./githubPrMerge.ts";
+import { needsYouChoices } from "./needsYouChoices.ts";
+import { log } from "./log.ts";
+
+export type ProcessReviewInput = {
+  comment: string;
+  commentId?: string;
+  prUrl?: string;
+  repoUrl: string;
+  branch: string;
+  agentId?: string;
+  jev: JevPort;
+  coder: CoderPort;
+  memory: MemoryPort;
+  notifier: NotifierPort;
+  /** Inject for tests — default hits GitHub. */
+  getMergeState?: typeof getPullRequestMergeState;
+};
+
+export async function processReview(
+  input: ProcessReviewInput,
+): Promise<{ status: string; detail?: string }> {
+  const {
+    comment,
+    commentId = "",
+    prUrl,
+    repoUrl,
+    branch,
+    agentId: agentIdFromEvent,
+    jev,
+    coder,
+    memory,
+    notifier,
+    getMergeState = getPullRequestMergeState,
+  } = input;
+
+  const isConflict = commentId.startsWith("conflict:");
+  log.info(
+    "review",
+    isConflict ? "Got a merge-conflict follow-up" : "Got a review comment",
+    {
+      prUrl: prUrl ?? null,
+      commentId: commentId || null,
+      preview: comment.slice(0, 100),
+    },
+  );
+
+  // Hard gate: paused/closed PRs never wake the coder (webhook may still fire).
+  if (prUrl) {
+    const latest = latestJobByPrUrl({
+      jobs: await memory.listJobs(),
+      prUrl,
+    });
+    if (latest?.status === "pr_paused") {
+      log.info("review", "Skipping — PR is paused (Jev)", { prUrl });
+      return { status: "skipped_pr_paused", detail: prUrl };
+    }
+    if (latest?.status === "pr_closed") {
+      log.info("review", "Skipping — PR is closed in memory", { prUrl });
+      return { status: "skipped_pr_closed", detail: prUrl };
+    }
+  }
+
+  const decision = await jev.classify({ text: comment });
+  log.info("review", "Read the review", {
+    kind: isConflict ? "conflict" : "comment",
+    decision:
+      decision.label === "ready_to_code"
+        ? "can fix it"
+        : decision.label === "needs_you"
+          ? "needs your decision"
+          : "noise",
+  });
+
+  if (decision.label === "needs_you") {
+    const ticketId = prUrl
+      ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.ticketId
+      : undefined;
+    const title = "I need a decision from you";
+    const body = [
+      ticketId ? `${ticketId}` : "",
+      `Review needs input: ${comment}`,
+      "",
+      "Tap a button, or type if you need to add context.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    await routeAttention({
+      jev,
+      notifier,
+      outcome: "needs_you",
+      priority: decision.priority,
+      title,
+      body,
+      choices: needsYouChoices(comment),
+      scope: "review",
+      ...(ticketId ? { ticketId, who: ticketId } : {}),
+    });
+    return { status: "needs_you" };
+  }
+
+  if (decision.label !== "ready_to_code") {
+    log.info("review", "Ignoring noise — coder not called");
+    await routeAttention({
+      jev,
+      notifier,
+      outcome: "ignored_noise",
+      priority: decision.priority,
+      title: "Ignored review noise",
+      body: comment,
+      scope: "review",
+    });
+    return { status: "ignored_noise" };
+  }
+
+  if (prUrl) {
+    const merge = await getMergeState({ prUrl });
+    if (!merge || merge.state !== "open") {
+      log.warn("review", "Skipping follow-up — pull request is not open", {
+        prUrl,
+        state: merge?.state ?? "missing",
+      });
+      return { status: "skipped_closed_pr", detail: prUrl };
+    }
+  }
+
+  const fromMemory = prUrl
+    ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.agentId
+    : undefined;
+  const agentId = agentIdFromEvent || fromMemory;
+
+  log.info(
+    "review",
+    isConflict
+      ? "Asking the coder to resolve merge conflicts"
+      : "Asking the coder to address the review",
+    {
+      prUrl: prUrl ?? null,
+      hasAgent: Boolean(agentId),
+      kind: isConflict ? "conflict" : "comment",
+    },
+  );
+
+  await coder.followUp({
+    repoUrl,
+    branch,
+    comment,
+    ...(agentId ? { agentId } : {}),
+    ...(prUrl ? { prUrl } : {}),
+  });
+
+  const title = isConflict
+    ? "Coder resolved merge conflicts"
+    : "Addressed a review comment";
+  const body = [prUrl ?? repoUrl, "", comment].filter(Boolean).join("\n");
+  const judgment = await routeAttention({
+    jev,
+    notifier,
+    outcome: "review_addressed",
+    priority: decision.priority,
+    title,
+    body,
+    scope: "review",
+  });
+  log.info("review", "Review follow-up finished", {
+    willPing: judgment.action,
+    why: judgment.reason,
+    kind: isConflict ? "conflict" : "comment",
+  });
+
+  return {
+    status: isConflict ? "conflicts_followed_up" : "followed_up",
+  };
+}

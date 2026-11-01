@@ -1,5 +1,9 @@
 import type { JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
 import { getMonthSpendUsd, getTodaySpendUsd } from "./budget.ts";
+import {
+  listPendingDigests,
+  markDigestsDelivered,
+} from "./digest.ts";
 import { isStaleJob, latestByTicketId } from "./jobState.ts";
 import { log } from "./log.ts";
 
@@ -43,6 +47,7 @@ export async function sendMorningBriefing({
 
   const daySpendUsd = await getTodaySpendUsd();
   const monthSpendUsd = await getMonthSpendUsd();
+  const digests = await listPendingDigests();
 
   const lines = [
     "Here’s where things stand:",
@@ -52,6 +57,7 @@ export async function sendMorningBriefing({
     `Ready for your review: ${ready.length}`,
     `Needs your decision: ${needsYou.length}`,
     `Paused for budget: ${paused.length}`,
+    `Held for digest: ${digests.length}`,
     `Spend today: $${daySpendUsd.toFixed(2)} · this month: $${monthSpendUsd.toFixed(2)}`,
   ];
 
@@ -90,11 +96,22 @@ export async function sendMorningBriefing({
     }
   }
 
+  if (digests.length > 0) {
+    lines.push("", "Held since last briefing:");
+    for (const item of digests) {
+      const why = item.reason ? ` — ${item.reason}` : "";
+      lines.push(`- [${item.outcome}] ${item.title}${why}`);
+      const preview = item.body.replace(/\s+/g, " ").slice(0, 160);
+      if (preview) lines.push(`  ${preview}`);
+    }
+  }
+
   log.info("briefing", "Sending morning briefing", {
     ready: ready.length,
     needsYou: needsYou.length,
     running: running.length,
     queued: queued.length,
+    digests: digests.length,
     daySpendUsd,
     monthSpendUsd,
   });
@@ -103,4 +120,6 @@ export async function sendMorningBriefing({
     title: "Morning briefing",
     body: lines.join("\n"),
   });
+
+  await markDigestsDelivered(digests.map((d) => d.id));
 }

@@ -2,7 +2,9 @@ import { inngest } from "./client.ts";
 import { pollAndSendTickets } from "./intake.ts";
 import { pollAndSendReviews } from "./reviewIntake.ts";
 import { clearStaleJobs } from "./staleJobs.ts";
-import { memory } from "./memory.ts";
+import { compactMemory, memory } from "./memory.ts";
+import { loadPlugs } from "./plugs.ts";
+import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { getEffectiveSettings, isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 // UC2 meeting intake frozen until UC1 is confirmed solid.
@@ -19,17 +21,31 @@ export const intakeWorker = inngest.createFunction(
     triggers: [{ cron: "*/15 * * * *" }],
   },
   async ({ step }) => {
-    // Always free stuck claims first.
+    // Always free stuck claims + invalidate merged/closed PRs first.
     const staleCleared = await step.run("clear-stale", async () =>
       clearStaleJobs({ memory }),
     );
+    const prSync = await step.run("reconcile-prs", async () => {
+      const plugs = await loadPlugs();
+      return reconcilePullRequests({
+        memory,
+        jev: plugs.jev,
+        notifier: plugs.notifier,
+      });
+    });
+    await step.run("compact-memory", async () => compactMemory(memory));
 
     const accepting = await step.run("check-run-state", async () =>
       isAcceptingWork(),
     );
     if (!accepting) {
       log.info("intake-cron", "Skipping poll — workspace not running");
-      return { mode: "stopped", skippedNotRunning: true, staleCleared };
+      return {
+        mode: "stopped",
+        skippedNotRunning: true,
+        staleCleared,
+        prSync,
+      };
     }
 
     // Webhooks are primary when configured; cron still polls as a safety net

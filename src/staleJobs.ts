@@ -42,8 +42,6 @@ export async function clearStaleJobs({
       createdAt: new Date(now).toISOString(),
       ticketId: job.ticketId,
       ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
-      ...(job.designFileKey ? { designFileKey: job.designFileKey } : {}),
-      ...(job.designNodeId ? { designNodeId: job.designNodeId } : {}),
     };
     await memory.saveJob(row);
     cleared.push(row);

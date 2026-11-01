@@ -4,7 +4,6 @@
  * (`repoUrl:` / `repo:`) or optional JIRA_DEFAULT_REPO_URL — never TRACKER_REPO*.
  */
 import type { Ticket, TrackerPort } from "./ports.ts";
-import { parseDesignRefs } from "./githubTracker.ts";
 
 type JiraIssue = {
   key: string;
@@ -49,7 +48,6 @@ export function jiraIssueToTicket({
     body,
     repoUrl,
     url: undefined,
-    ...parseDesignRefs(body),
   };
 }
 

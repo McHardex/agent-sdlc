@@ -46,26 +46,6 @@ export function githubCodingRepoUrl(ownerRepo: string): string {
   return `https://github.com/${owner}/${repo}.git`;
 }
 
-/** Pull optional design keys from issue body or a Figma URL. */
-export function parseDesignRefs(body: string): {
-  designFileKey?: string;
-  designNodeId?: string;
-} {
-  const fileKey =
-    body.match(/^\s*designFileKey:\s*(\S+)/im)?.[1] ??
-    body.match(
-      /figma\.com\/(?:design|file)\/([a-zA-Z0-9]+)/,
-    )?.[1];
-  const nodeId =
-    body.match(/^\s*designNodeId:\s*(\S+)/im)?.[1] ??
-    body.match(/[?&]node-id=([^&\s]+)/)?.[1]?.replace(/-/g, ":");
-
-  return {
-    ...(fileKey ? { designFileKey: fileKey } : {}),
-    ...(nodeId ? { designNodeId: nodeId } : {}),
-  };
-}
-
 /**
  * Optional coding-repo hint in ticket text (mainly Jira — GitHub has the repo on the issue).
  * Examples: `repoUrl: https://github.com/acme/app.git` or `repo: acme/app`
@@ -132,7 +112,6 @@ export function issueToTicket({
     body: body || issue.title,
     repoUrl: resolvedRepoUrl,
     ...(url ? { url } : {}),
-    ...parseDesignRefs(body),
   };
 }
 

@@ -1,6 +1,6 @@
-import type { JobRecord } from "./ports.ts";
+import type { JobRecord, JobStatus } from "./ports.ts";
 
-const IGNORED = new Set(["ignored_duplicate"]);
+const IGNORED = new Set<JobStatus>(["ignored_duplicate"]);
 
 /** Cloud Agents wait ≤25m; allow a little headroom before calling it dead. */
 export const STALE_RUNNING_MS = Number(
@@ -28,8 +28,7 @@ export function isStaleJob(job: JobRecord, now = Date.now()): boolean {
 /**
  * Latest non-ignored row per ticketId (by createdAt).
  * Append-only memory keeps old "running" rows; only the latest status counts.
- * `abandoned` is intentionally *not* ignored — it is the clear signal that
- * unlocks a ticket after a stale claim.
+ * `abandoned` is intentionally *not* ignored — it unlocks a ticket after a stale claim.
  */
 export function latestByTicketId(jobs: JobRecord[]): Map<string, JobRecord> {
   const map = new Map<string, JobRecord>();
@@ -45,8 +44,7 @@ export function latestByTicketId(jobs: JobRecord[]): Map<string, JobRecord> {
 
 /**
  * A ticket whose latest status is still a fresh `running`.
- * Stale claims are ignored here so one crashed job cannot block the queue;
- * intake also appends `abandoned` via clearStaleJobs.
+ * Stale claims are ignored so one crashed job cannot block the queue.
  */
 export function findActiveRunning(jobs: JobRecord[]): JobRecord | undefined {
   for (const job of latestByTicketId(jobs).values()) {
@@ -65,7 +63,24 @@ export function findOldestQueued(jobs: JobRecord[]): JobRecord | undefined {
   return queued[0];
 }
 
-/** Latest pr_opened job for a PR URL (for review follow-ups / agentId). */
+/** Latest memory row for a PR URL (any status), by createdAt. */
+export function latestJobByPrUrl({
+  jobs,
+  prUrl,
+}: {
+  jobs: JobRecord[];
+  prUrl: string;
+}): JobRecord | undefined {
+  const forPr = jobs
+    .filter((job) => job.detail === prUrl)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return forPr[forPr.length - 1];
+}
+
+/**
+ * Watchable open-PR memory for a URL (`pr_opened` only).
+ * Returns undefined if latest is `pr_closed` / `pr_paused` (do not wake the coder).
+ */
 export function findJobByPrUrl({
   jobs,
   prUrl,
@@ -73,13 +88,30 @@ export function findJobByPrUrl({
   jobs: JobRecord[];
   prUrl: string;
 }): JobRecord | undefined {
-  const matches = jobs
-    .filter(
-      (job) =>
-        job.status === "pr_opened" &&
-        job.detail === prUrl &&
-        !IGNORED.has(job.status),
-    )
+  const latest = latestJobByPrUrl({ jobs, prUrl });
+  if (!latest) return undefined;
+  if (latest.status === "pr_closed" || latest.status === "pr_paused") {
+    return undefined;
+  }
+  if (latest.status === "pr_opened") return latest;
+
+  const forPr = jobs
+    .filter((job) => job.detail === prUrl)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return matches[matches.length - 1];
+  for (let i = forPr.length - 1; i >= 0; i--) {
+    const job = forPr[i]!;
+    if (job.status === "pr_opened") return job;
+    if (job.status === "pr_closed" || job.status === "pr_paused") break;
+  }
+  return undefined;
 }
+
+/** Statuses that block re-intake for a ticket. */
+export const BLOCKING_JOB_STATUSES = new Set<JobStatus>([
+  "running",
+  "queued",
+  "pr_opened",
+  "pr_paused",
+  "pr_closed",
+  "needs_you",
+]);

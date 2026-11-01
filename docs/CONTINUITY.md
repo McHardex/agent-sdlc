@@ -8,12 +8,13 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Sandbox: **personal** GitHub + personal Cursor subscription
 - Roles: **manager** = this app (tickets, budget, notify); **coder** = Cloud Agents only
 - Tickets: `TrackerPort` — GitHub Issues now; **Jira later** as an adapter (same `Ticket` shape)
-- Design: Figma MCP on Cloud Agents (no REST)
+- Design/tools: coder MCPs only (no DesignPort, no Figma fields in the control plane)
+- Jev = decision PA that protects coder time (no stepped Cloud Agent runs for efficiency)
 - Quality: DoD, review follow-ups, acceptance criteria, retry caps
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-**UC1 done** on personal repo (architecture + live Jev). **Workspaces + operator UI** in progress (as important as UC1; hosting later). UC2 frozen until you ask.
+**UC1 brakes layers done** (grill + attention router + live GH-23→PR#24). Next: Slack inbound, hosting, or UC3 improvements — pick when ready. UC2 frozen. Parallelism stays serial.
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -31,12 +32,12 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - PR body includes `Fixes #N`; issue gets PR comment
 - Notify reaches webhook sink (or console)
 - Worker logs outcomes; budget/queue/dedupe remain
-- Plugs: GitHub tracker + CI, rules Jev, **Cloud Agents** coder, Figma MCP via brief URL
+- Plugs: GitHub tracker + CI, Jev, **Cloud Agents** coder (MCPs on the agent, not here)
 
 ## UC1 remaining (architecture)
 - [x] Cloud Agents only coder (E2B removed)
 - [x] agentId on jobs + review follow-up lookup
-- [x] Figma MCP on coder; no REST
+- [x] No design port — tools are coder MCPs only
 - [x] GitHub TrackerPort + Jira adapter (live Jira token optional)
 - [x] Confirm auto-intake for #9 / #10 (15m cron) — both closed with PRs overnight
 - [x] Log Cloud Agent token usage per run
@@ -48,14 +49,27 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Deferred (out of UC1): Jira live smoke, Slack, stable host, UC2 meetings
 
 ## Next exact step
-Prove workspaces locally: create personal/work profiles in the operator UI (`http://localhost:3000/`), start → pause → switch without losing `.data/workspaces/*/jobs.json`. Hosting still deferred.
+UC1 harden from Software-Factory “brakes” ideas (attention as scarce resource):
+1. [x] **Ticket grill** — Jev `grillTicket` before coder; `## Grill` → `needs_you`; human answer / `## Grill settled` skips re-grill
+2. [x] **Attention router** — `routeAttention` now|digest|silent **+ why**; digest stores reason; used by runJob / reviews / PR reconcile
+3. [x] **Live stress-test** — GH-23 → needs_you (Telegram now+why) → human answer resume → skip grill → Cloud Agent (`composer-2.5`) → [PR #24](https://github.com/McHardex/agent-sdlc/pull/24); pr_opened → digest+why. Hermetic: `tests/brakes.stress.integration.test.ts`. Next: Slack inbound / hosting / UC3 / parallelism later.
 
 ## Blockers
-- Live Jira needs your API token (adapter ready)
 - Cursor Cloud Agent unit cost still unknown
+- Telegram inbound needs a receive path (long poll or webhook; webhook implies tunnel until hosted)
 - (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
+- 2026-11-01: Stripped Figma/design special-casing (`designFileKey`, Design context brief, parseDesignRefs) — MCPs stay on Cloud Agents only.
+- 2026-10-31: Removed legacy `src/demo-*.ts` + `demoHelpers` (Vitest helpers own hermetic doubles). Stress plan = real-data E2E only (tomorrow).
+- 2026-10-31: Live stress GH-23 → PR #24 — classify ask → resume → grill skip → agent → attention digest+why.
+- 2026-10-31: Attention router — `routeAttention` + `NotifyJudgment.reason`; digest/briefing show why.
+- 2026-10-31: Ticket grill — `grillTicket` clear|ask before Cloud Agent; helpers + resume skip; integration tests.
+- 2026-10-31: Jev `chooseCoderMode` (plan | agent | needs_you) — Cloud Agents `mode: plan` then auto implement followUp; human only when Jev is unsure.
+- 2026-10-31: Steer tier + Jev coder-model pick — `CoderPort.steer`, `ASK_HUMAN` contract, context-rich needs_you; models auto-discovered from Cloud Agents `GET /v1/models` (no paste UI); Telegram routes running→steer and needs_you+agentId→steer/followUp.
+- 2026-10-31: Memory tighten — typed statuses, compaction, per-workspace budget; Jev judges PR watch (draft→pause, merged→close).
+- 2026-10-31: Jev required (no rules fallback); digest → briefing; `npm test` Jev integration suite (demos removed).
+- 2026-10-31: Jev required (no rules fallback); digest queue → morning briefing; noise ≠ needs_you.
 - 2026-10-31: Workspace store + operator UI (start/pause/stop, per-workspace memory, plug overrides). Docs: USAGE.md.
 - 2026-10-30: Started build. User pastes code; agent guides.
 - 2026-10-30: First demo passed (classify, PR, duplicate).
@@ -139,3 +153,9 @@ Prove workspaces locally: create personal/work profiles in the operator UI (`htt
 - 2026-10-31: Hardened after stale closed-PR conflict queue — worker refuses closed PRs; poll writes `pr_closed`; cleaned bad seen ids.
 - 2026-10-31: Dropped TRACKER_REPO / TRACKER_REPO_URL — coding repo always from issue/PR (or Jira `repoUrl:`); GitHub poll is label search.
 - 2026-10-31: Jev calls TypeSafe `api.typesafe.ai/v1/systemone` with console `JEV_API_KEY` (not Vercel Gateway); live smoke PASS.
+- 2026-10-31: CiPort tightened — workspace `ciMode`, soft failures → `jev.judgeCi`, `needs_you` on ambiguous; `tests/ci.integration.test.ts` replaces `demo-ci`.
+- 2026-10-31: Removed DesignPort — design is coder+MCP; Jev = decision PA protecting coder time (`docs/MCP_AND_PLUGS.md`).
+- 2026-10-31: Reviews tightened — `processReview`; skip `pr_paused`/closed/noise (webhook + worker); `tests/reviews.integration.test.ts` replaces `demo-review`.
+- 2026-10-31: Telegram NotifierPort alongside Slack/webhook/console — operator picks; Test notify + `telegramChatId.ts`.
+- 2026-10-31: Operator UI locked — grouped settings, job list, explicit notifier; UC1 layer walk complete.
+- 2026-10-31: Human NL replies — `processHumanReply` + Telegram long-poll inbox; Slack same processor later.

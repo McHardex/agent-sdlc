@@ -1,0 +1,158 @@
+/**
+ * Mid-run steer + ASK_HUMAN parse + Jev model pick.
+ */
+import { describe, expect, it } from "vitest";
+import { parseAskHuman } from "../src/cloudAgentsCoder.ts";
+import { processHumanReply } from "../src/processHumanReply.ts";
+import { buildNeedsYouNotify } from "../src/needsYouNotify.ts";
+import {
+  fakeCoder,
+  memoryStub,
+  notifierStub,
+  scriptedJev,
+  withIsolatedData,
+} from "./helpers.ts";
+
+describe("parseAskHuman", () => {
+  it("extracts the question after the marker", () => {
+    expect(
+      parseAskHuman("Working…\nASK_HUMAN: blue or green?\nThanks"),
+    ).toBe("blue or green?");
+    expect(parseAskHuman("no ask here")).toBeNull();
+  });
+});
+
+describe("buildNeedsYouNotify", () => {
+  it("includes ticket context and choices", () => {
+    const ping = buildNeedsYouNotify({
+      ticketId: "GH-9",
+      ask: "Which color — blue or green?",
+      taskPreview: "Restyle checkout CTA",
+      agentUrl: "https://cursor.com/agents/bc-1",
+    });
+    expect(ping.body).toContain("GH-9");
+    expect(ping.body).toContain("Restyle checkout CTA");
+    expect(ping.body).toContain("cursor.com/agents");
+    expect(ping.choices.map((c) => c.label)).toEqual([
+      "blue",
+      "green",
+      "Skip",
+    ]);
+  });
+});
+
+describe("processHumanReply steer", () => {
+  it("steers a running job without needs_you", async () => {
+    await withIsolatedData(async () => {
+      const memory = memoryStub();
+      const steers: string[] = [];
+      const coder = {
+        ...fakeCoder(),
+        async steer({ text }: { text: string }) {
+          steers.push(text);
+          return { delivery: "steered" as const };
+        },
+      };
+      await memory.saveJob({
+        eventId: "1",
+        status: "running",
+        detail: "Build the checkout CTA",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-70",
+        repoUrl: "https://github.com/a/b.git",
+        agentId: "bc-70",
+      });
+
+      const result = await processHumanReply({
+        text: "Use the shared Button component",
+        source: "telegram",
+        memory,
+        jev: scriptedJev(),
+        notifier: notifierStub(),
+        coder,
+      });
+
+      expect(result.status).toBe("steered");
+      expect(steers[0]).toContain("shared Button");
+    });
+  });
+
+  it("steers when answering needs_you that already has an agentId", async () => {
+    await withIsolatedData(async () => {
+      const memory = memoryStub();
+      const steers: string[] = [];
+      const coder = {
+        ...fakeCoder(),
+        async steer({ text }: { text: string }) {
+          steers.push(text);
+          return { delivery: "steered" as const };
+        },
+      };
+      await memory.saveJob({
+        eventId: "1",
+        status: "needs_you",
+        detail: "Which color — blue or green?",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-71",
+        repoUrl: "https://github.com/a/b.git",
+        agentId: "bc-71",
+        branch: "agent/71",
+      });
+
+      const result = await processHumanReply({
+        text: "green",
+        source: "telegram",
+        memory,
+        jev: scriptedJev(),
+        notifier: notifierStub(),
+        coder,
+        judgmentOverride: {
+          action: "resume_coding",
+          ticketId: "GH-71",
+          note: "green",
+          reason: "test",
+        },
+      });
+
+      expect(result.status).toBe("steered");
+      expect(steers[0]).toMatch(/green/i);
+      expect(memory.rows.at(-1)?.status).toBe("running");
+    });
+  });
+});
+
+describe("chooseCoderModel", () => {
+  it("maps Jev band onto allowlisted model ids", async () => {
+    const jev = scriptedJev();
+    const pick = await jev.chooseCoderModel({
+      text: "Fix a typo in the README",
+      allowlist: {
+        cheap: "composer-2",
+        standard: "sonnet",
+        strong: "opus",
+      },
+      defaultBand: "standard",
+    });
+    expect(pick.band).toBe("cheap");
+    expect(pick.modelId).toBe("composer-2");
+  });
+});
+
+describe("chooseCoderMode", () => {
+  it("picks agent for clear small work and plan for heavy work", async () => {
+    const jev = scriptedJev();
+    await expect(
+      jev.chooseCoderMode({ text: "Fix typo in README" }),
+    ).resolves.toMatchObject({ action: "agent" });
+    await expect(
+      jev.chooseCoderMode({
+        text: "Architect a multi-step redesign with Figma",
+      }),
+    ).resolves.toMatchObject({ action: "plan" });
+    await expect(
+      jev.chooseCoderMode({
+        text: "Unsure which approach — how should we tackle this?",
+      }),
+    ).resolves.toMatchObject({ action: "needs_you" });
+  });
+});

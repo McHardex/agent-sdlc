@@ -13,7 +13,7 @@ repository: "agent-sdlc"
 
 ## User intent (user-stated)
 - Recreate sandbox under **personal GitHub**, use **personal Cursor Premium**, drop company org as dependency.
-- Design context via **Figma MCP only** (no REST).
+- Design/tools via **coder MCPs only** (no control-plane Figma fields).
 - Keep going UC1; UC2 frozen.
 
 ## What survives an account switch
@@ -23,7 +23,7 @@ repository: "agent-sdlc"
 
 ## Done / ground truth
 - UC1 spine proven on company sandbox (issue → PR → Fixes #N → comment → notify). Treat as proof of design, not ongoing dependency.
-- Figma REST removed. Brief carries `## Design context (MCP)` + URL; coder calls `get_design_context`.
+- No DesignPort / designFileKey — put links in the ticket; Cloud Agent MCPs do the rest.
 - Coder still E2B-thin until Cloud Agents can see a personal repo.
 - Workspace path today: `/Users/mchardex/Desktop/ideas/agent-sdlc` (may not be a git remote yet).
 

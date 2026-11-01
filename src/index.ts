@@ -12,6 +12,7 @@ import {
 import { describePlugs } from "./plugs.ts";
 import { mountOperatorRoutes } from "./operatorApi.ts";
 import { ensureDefaultWorkspace, getEffectiveSettings } from "./workspace.ts";
+import { startTelegramInbox } from "./telegramInbox.ts";
 import { log } from "./log.ts";
 
 const app = express();
@@ -94,6 +95,11 @@ async function boot() {
         githubWebhook: `http://localhost:${PORT}/api/github/webhook`,
       });
       log.info("boot", "Connected pieces", plugs);
+      startTelegramInbox();
+      log.info(
+        "boot",
+        "Telegram inbox listening (when alerts = telegram) — reply in natural language to open needs_you",
+      );
     })();
   });
 }

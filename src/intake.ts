@@ -1,25 +1,13 @@
 import "dotenv/config";
 import { inngest } from "./client.ts";
 import type { MemoryPort, Ticket, TrackerPort } from "./ports.ts";
-import { memory as defaultMemory } from "./memory.ts";
-import { latestByTicketId } from "./jobState.ts";
+import { compactMemory, memory as defaultMemory } from "./memory.ts";
+import { BLOCKING_JOB_STATUSES, latestByTicketId } from "./jobState.ts";
 import { loadPlugs } from "./plugs.ts";
+import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
-
-/**
- * Tickets already claimed, waiting on a human, or finished with a PR
- * must not be re-emitted by the poller (worker dedupe is a second line of defense).
- * `abandoned` / `paused_budget` are intentionally absent — they do not block.
- */
-const BLOCKING_STATUSES = new Set([
-  "running",
-  "queued",
-  "pr_opened",
-  "pr_closed",
-  "needs_you",
-]);
 
 function summarizeTicket(ticket: Ticket) {
   return {
@@ -27,9 +15,6 @@ function summarizeTicket(ticket: Ticket) {
     title: ticket.title,
     repoUrl: ticket.repoUrl,
     ...(ticket.url ? { url: ticket.url } : {}),
-    ...(ticket.designFileKey
-      ? { designFileKey: ticket.designFileKey }
-      : {}),
   };
 }
 
@@ -62,10 +47,18 @@ export async function pollAndSendTickets({
     };
   }
 
-  const resolvedTracker = tracker ?? (await loadPlugs()).tracker;
+  const plugs = tracker ? null : await loadPlugs();
+  const resolvedTracker = tracker ?? plugs!.tracker;
   log.info("intake", "Looking for new tickets");
-  // Free stuck running/queued before deciding what to skip — otherwise we stay stuck forever.
+  // Free stuck claims + Jev-assisted PR reconcile before skip decisions.
   const staleCleared = await clearStaleJobs({ memory });
+  const jev = plugs?.jev ?? (await loadPlugs()).jev;
+  const prSync = await reconcilePullRequests({
+    memory,
+    jev,
+    notifier: plugs?.notifier,
+  });
+  await compactMemory(memory);
 
   const tickets = await resolvedTracker.listAssigned();
   const jobs = await memory.listJobs();
@@ -73,7 +66,7 @@ export async function pollAndSendTickets({
 
   const fresh = tickets.filter((ticket) => {
     const prior = latest.get(ticket.id);
-    if (!prior || !BLOCKING_STATUSES.has(prior.status)) return true;
+    if (!prior || !BLOCKING_JOB_STATUSES.has(prior.status)) return true;
     // Defense in depth: if sweep somehow missed, still do not treat stale as blocking.
     if (isStaleJob(prior)) return true;
     return false;
@@ -118,6 +111,8 @@ export async function pollAndSendTickets({
     sending: fresh.length,
     skipped: skippedTickets.length,
     clearedStuck: staleCleared.length,
+    prsClosed: prSync.closed.length,
+    prsPaused: prSync.paused.length,
   });
 
   if (fresh.length === 0) {
@@ -134,6 +129,7 @@ export async function pollAndSendTickets({
       count: 0,
       skippedCount: skippedTickets.length,
       staleCleared: staleCleared.length,
+      prSync,
     };
   }
 
@@ -151,10 +147,6 @@ export async function pollAndSendTickets({
       text: `${ticket.id}: ${ticket.body}`,
       repoUrl: ticket.repoUrl,
       ticketId: ticket.id,
-      ...(ticket.designFileKey
-        ? { designFileKey: ticket.designFileKey }
-        : {}),
-      ...(ticket.designNodeId ? { designNodeId: ticket.designNodeId } : {}),
     },
   }));
 
@@ -173,6 +165,7 @@ export async function pollAndSendTickets({
     count: events.length,
     skippedCount: skippedTickets.length,
     staleCleared: staleCleared.length,
+    prSync,
   };
 }
 
@@ -187,9 +180,6 @@ function printIntakeResult(
       console.log(`  • ${ticket.id} — ${ticket.title}`);
       if (ticket.url) console.log(`    ticket: ${ticket.url}`);
       console.log(`    repo: ${ticket.repoUrl}`);
-      if (ticket.designFileKey) {
-        console.log(`    design: ${ticket.designFileKey}`);
-      }
     }
   } else {
     console.log("\nNothing new to send.");

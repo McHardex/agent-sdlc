@@ -10,6 +10,7 @@ const summary = await describePlugs();
 console.log("UC1 plugs (active workspace)");
 console.log({
   ...summary,
-  design: "mcp-via-coder (brief URL only; no REST)",
+  design: "not a port — coder MCPs only (put links in the ticket if needed)",
+  jevRole: "decision PA (classify / notify / PR / CI) → routes coder",
   hasJevClassify: typeof plugs.jev.classify === "function",
 });

@@ -101,10 +101,45 @@ export async function resolveStartingRef(repoUrl: string): Promise<string> {
   return "main";
 }
 
-function buildPrompt({ task }: { task: string }): string {
+/** Marker the manager watches for mid-run product questions. */
+export const ASK_HUMAN_MARK = "ASK_HUMAN:";
+
+export function parseAskHuman(text: string | undefined | null): string | null {
+  if (!text) return null;
+  const idx = text.indexOf(ASK_HUMAN_MARK);
+  if (idx < 0) return null;
+  const rest = text.slice(idx + ASK_HUMAN_MARK.length).trim();
+  const line = rest.split(/\n/)[0]?.trim() || rest.trim();
+  return line.slice(0, 500) || null;
+}
+
+function buildPrompt({
+  task,
+  phase,
+}: {
+  task: string;
+  phase: "plan" | "implement";
+}): string {
   const criteria = deriveAcceptanceCriteria(task);
   const closes = githubIssueClosingLine(task);
   const verification = formatCriteriaFallbackSection(criteria);
+
+  if (phase === "plan") {
+    return [
+      task,
+      "",
+      "## Control-plane: Plan mode",
+      "Explore the repository and draft a concrete implementation plan.",
+      "Do not open a PR and do not make large code changes yet.",
+      "Cover approach, files likely touched, risks, and open questions.",
+      "If the brief references external tools (design links, docs, etc.), use available MCPs when helpful.",
+      "",
+      "## If you need a human decision",
+      `Do not invent product preferences. End the run with a single line starting with ${ASK_HUMAN_MARK} followed by one clear question.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
 
   return [
     task,
@@ -117,8 +152,13 @@ function buildPrompt({ task }: { task: string }): string {
       : null,
     "PR body MUST also include this verification block verbatim:",
     verification,
-    "If the brief has a Figma URL under Design context (MCP), call Figma MCP get_design_context on that URL before coding UI.",
+    "If the brief references external tools (design links, docs, etc.), use available MCPs when helpful.",
     "Do not invent unrelated features.",
+    "",
+    "## If you need a human decision",
+    `Do not invent product preferences. End the run with a single line starting with ${ASK_HUMAN_MARK} followed by one clear question.`,
+    "Example:",
+    `${ASK_HUMAN_MARK} Should the checkout CTA be blue or green?`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -156,7 +196,12 @@ async function waitForRun({
   agentId: string;
   runId: string;
   needPr: boolean;
-}): Promise<{ prUrl?: string; branch?: string }> {
+}): Promise<{
+  prUrl?: string;
+  branch?: string;
+  needsHuman?: { question: string };
+  resultText?: string;
+}> {
   const started = Date.now();
   let lastStatus = "";
   let lastHeartbeat = 0;
@@ -174,6 +219,7 @@ async function waitForRun({
     const branchEntry =
       run.git?.branches?.find((b) => b.prUrl) ?? run.git?.branches?.[0];
     const elapsedSec = Math.round((Date.now() - started) / 1000);
+    const ask = parseAskHuman(run.result);
 
     if (run.status !== lastStatus) {
       log.info("coder", "Cloud coder update", {
@@ -181,6 +227,7 @@ async function waitForRun({
         status: run.status,
         seconds: elapsedSec,
         hasPullRequest: Boolean(branchEntry?.prUrl),
+        askHuman: Boolean(ask),
       });
       lastStatus = run.status;
     } else if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
@@ -192,7 +239,7 @@ async function waitForRun({
       lastHeartbeat = Date.now();
     }
 
-    if (needPr && branchEntry?.prUrl) {
+    if (needPr && branchEntry?.prUrl && !ask) {
       log.info("coder", "Pull request showed up", {
         agentId,
         prUrl: branchEntry.prUrl,
@@ -202,6 +249,7 @@ async function waitForRun({
       return {
         prUrl: branchEntry.prUrl,
         branch: branchEntry.branch ?? "unknown",
+        resultText: run.result,
       };
     }
 
@@ -216,6 +264,19 @@ async function waitForRun({
     }
 
     if (run.status === "FINISHED") {
+      if (ask) {
+        log.info("coder", "Cloud coder needs a human decision", {
+          agentId,
+          question: ask.slice(0, 120),
+          seconds: elapsedSec,
+        });
+        return {
+          ...(branchEntry?.prUrl ? { prUrl: branchEntry.prUrl } : {}),
+          ...(branchEntry?.branch ? { branch: branchEntry.branch } : {}),
+          needsHuman: { question: ask },
+          resultText: run.result,
+        };
+      }
       if (needPr && !branchEntry?.prUrl) {
         throw new Error(
           `Cloud Agent finished without PR: ${run.result ?? "no result"}`,
@@ -230,6 +291,7 @@ async function waitForRun({
       return {
         ...(branchEntry?.prUrl ? { prUrl: branchEntry.prUrl } : {}),
         ...(branchEntry?.branch ? { branch: branchEntry.branch } : {}),
+        resultText: run.result,
       };
     }
 
@@ -267,6 +329,15 @@ export function createCloudAgentsCoder({
       setCursorApiKeyOverride(apiKey ?? prev);
       try {
         return await cloudAgentsCoder.followUp(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+    async steer(args) {
+      const prev = cursorApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentsCoder.steer(args);
       } finally {
         setCursorApiKeyOverride(prev);
       }
@@ -338,17 +409,31 @@ async function fetchAgentUsage({
   };
 
   try {
-    let report = await once();
-    const empty =
-      !report ||
-      (report.cost.chargedCents <= 0 &&
-        report.cost.rawCostCents <= 0 &&
-        report.usage.totalTokens <= 0);
-    if (empty) {
-      await new Promise((r) => setTimeout(r, 3_000));
+    // Cost often lags after FINISHED — retry with backoff before giving up.
+    const waitsMs = [0, 3_000, 8_000, 15_000];
+    let report: AgentUsageReport | undefined;
+    for (const wait of waitsMs) {
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       report = (await once()) ?? report;
+      const empty =
+        !report ||
+        (report.cost.chargedCents <= 0 &&
+          report.cost.rawCostCents <= 0 &&
+          report.usage.totalTokens <= 0);
+      if (!empty) break;
     }
     if (!report) return undefined;
+
+    const stillEmpty =
+      report.cost.chargedCents <= 0 &&
+      report.cost.rawCostCents <= 0 &&
+      report.usage.totalTokens <= 0;
+    if (stillEmpty) {
+      log.warn("coder", "Usage API still empty after retries — reconcile vs Cursor dashboard", {
+        agentId,
+        runId,
+      });
+    }
 
     log.info("coder", "Usage and cost for this run", {
       agentId,
@@ -366,15 +451,26 @@ async function fetchAgentUsage({
   }
 }
 
+function modelPayload(modelId?: string): { model?: { id: string } } {
+  const id = modelId?.trim();
+  return id ? { model: { id } } : {};
+}
+
 export const cloudAgentsCoder: CoderPort = {
-  async startTask({ repoUrl, task }) {
+  async startTask({ repoUrl, task, modelId, mode = "agent" }) {
     const url = normalizeRepoUrl(repoUrl);
     const startingRef = await resolveStartingRef(url);
-    const prompt = buildPrompt({ task });
+    const planFirst = mode === "plan";
+    const prompt = buildPrompt({
+      task,
+      phase: planFirst ? "plan" : "implement",
+    });
 
     log.info("coder", "Starting the cloud coder", {
       repoUrl: url,
       baseBranch: startingRef,
+      mode: planFirst ? "plan" : "agent",
+      modelId: modelId?.trim() || "(cursor-default)",
       task: task.replace(/\s+/g, " ").slice(0, 100),
     });
 
@@ -385,7 +481,9 @@ export const cloudAgentsCoder: CoderPort = {
         repos: [{ url, startingRef }],
         autoCreatePR: true,
         skipReviewerRequest: true,
+        mode: planFirst ? "plan" : "agent",
         name: task.replace(/\s+/g, " ").slice(0, 100),
+        ...modelPayload(modelId),
       }),
     });
 
@@ -399,44 +497,130 @@ export const cloudAgentsCoder: CoderPort = {
     log.info("coder", "Cloud coder is running", {
       agentId: created.agent.id,
       url: created.agent.url ?? null,
-    });
-
-    const { prUrl, branch } = await waitForRun({
-      agentId: created.agent.id,
       runId: created.run.id,
-      needPr: true,
+      mode: planFirst ? "plan" : "agent",
     });
 
-    if (!prUrl) throw new Error("Cloud Agent returned no PR URL");
+    let runId = created.run.id;
+    let final = await waitForRun({
+      agentId: created.agent.id,
+      runId,
+      // Plan phase should finish without requiring a PR.
+      needPr: !planFirst,
+    });
+
+    if (final.needsHuman) {
+      const report = await fetchAgentUsage({
+        agentId: created.agent.id,
+        runId,
+      });
+      return {
+        branch: final.branch ?? "unknown",
+        agentId: created.agent.id,
+        ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+        activeRunId: runId,
+        ...(final.prUrl ? { prUrl: final.prUrl } : {}),
+        needsHuman: final.needsHuman,
+        ...(report?.usage ? { usage: report.usage } : {}),
+        ...(report?.cost ? { cost: report.cost } : {}),
+      };
+    }
+
+    // After planning, switch to agent mode and implement on the same agent.
+    if (planFirst) {
+      log.info("coder", "Plan finished — asking coder to implement", {
+        agentId: created.agent.id,
+      });
+      const implementPrompt = [
+        buildPrompt({ task, phase: "implement" }),
+        "",
+        "## After planning",
+        "Implement the plan you just drafted. Open exactly one PR when done.",
+      ].join("\n");
+
+      const followRes = await cursorFetch(`/agents/${created.agent.id}/runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: { text: implementPrompt },
+          mode: "agent",
+          ...modelPayload(modelId),
+        }),
+      });
+      if (!followRes.ok) {
+        throw new Error(
+          `Cloud Agent implement follow-up failed: ${followRes.status} ${await followRes.text()}`,
+        );
+      }
+      const followed = (await followRes.json()) as { run: { id: string } };
+      runId = followed.run.id;
+      final = await waitForRun({
+        agentId: created.agent.id,
+        runId,
+        needPr: true,
+      });
+
+      if (final.needsHuman) {
+        const report = await fetchAgentUsage({
+          agentId: created.agent.id,
+          runId,
+        });
+        return {
+          branch: final.branch ?? "unknown",
+          agentId: created.agent.id,
+          ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+          activeRunId: runId,
+          ...(final.prUrl ? { prUrl: final.prUrl } : {}),
+          needsHuman: final.needsHuman,
+          ...(report?.usage ? { usage: report.usage } : {}),
+          ...(report?.cost ? { cost: report.cost } : {}),
+        };
+      }
+    }
 
     const report = await fetchAgentUsage({
       agentId: created.agent.id,
-      runId: created.run.id,
+      runId,
     });
 
-    const prBody = await fetchPrBody(prUrl);
+    if (!final.prUrl) throw new Error("Cloud Agent returned no PR URL");
+
+    const prBody = await fetchPrBody(final.prUrl);
     return {
-      prUrl,
+      prUrl: final.prUrl,
       prBody,
-      branch: branch ?? "unknown",
+      branch: final.branch ?? "unknown",
       agentId: created.agent.id,
+      ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+      activeRunId: runId,
       ...(report?.usage ? { usage: report.usage } : {}),
       ...(report?.cost ? { cost: report.cost } : {}),
     };
   },
 
-  async followUp({ repoUrl, branch, comment, agentId, prUrl }) {
+  async followUp({
+    repoUrl,
+    branch,
+    comment,
+    agentId,
+    prUrl,
+    modelId,
+    mode,
+  }) {
     const url = normalizeRepoUrl(repoUrl);
     const promptText = [
       "Follow-up on the existing PR/branch.",
       "Push commits to this branch; do not open a second PR.",
       comment,
+      "",
+      `If you still need a human decision, end with ${ASK_HUMAN_MARK} and one clear question.`,
     ].join("\n");
 
     log.info("coder", "Asking the cloud coder to follow up", {
       repoUrl: url,
       branch,
       prUrl: prUrl ?? null,
+      mode: mode ?? "agent",
+      modelId: modelId?.trim() || "(cursor-default)",
       comment: comment.slice(0, 100),
       continuingAgent: Boolean(agentId),
     });
@@ -444,7 +628,11 @@ export const cloudAgentsCoder: CoderPort = {
     if (agentId) {
       const followRes = await cursorFetch(`/agents/${agentId}/runs`, {
         method: "POST",
-        body: JSON.stringify({ prompt: { text: promptText } }),
+        body: JSON.stringify({
+          prompt: { text: promptText },
+          ...(mode ? { mode } : {}),
+          ...modelPayload(modelId),
+        }),
       });
       if (!followRes.ok) {
         throw new Error(
@@ -456,12 +644,15 @@ export const cloudAgentsCoder: CoderPort = {
         agentId,
         runId: created.run.id,
       });
-      await waitForRun({
+      const waited = await waitForRun({
         agentId,
         runId: created.run.id,
         needPr: false,
       });
-      return { pushed: true as const };
+      return {
+        pushed: true as const,
+        ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+      };
     }
 
     const createRes = await cursorFetch("/agents", {
@@ -475,6 +666,8 @@ export const cloudAgentsCoder: CoderPort = {
         autoCreatePR: false,
         skipReviewerRequest: true,
         name: `follow-up ${branch}`.slice(0, 100),
+        ...(mode ? { mode } : {}),
+        ...modelPayload(modelId),
       }),
     });
 
@@ -488,11 +681,48 @@ export const cloudAgentsCoder: CoderPort = {
     log.info("coder", "Follow-up started with a new agent", {
       agentId: created.agent.id,
     });
-    await waitForRun({
+    const waited = await waitForRun({
       agentId: created.agent.id,
       runId: created.run.id,
       needPr: false,
     });
-    return { pushed: true as const };
+    return {
+      pushed: true as const,
+      ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+    };
+  },
+
+  async steer({ agentId, text }) {
+    const promptText = text.trim();
+    if (!promptText) {
+      throw new Error("steer requires non-empty text");
+    }
+    log.info("coder", "Steering the cloud coder", {
+      agentId,
+      preview: promptText.slice(0, 100),
+    });
+    const res = await cursorFetch(`/agents/${agentId}/runs`, {
+      method: "POST",
+      body: JSON.stringify({
+        prompt: { text: promptText },
+        delivery: "steer",
+      }),
+    });
+    if (res.status === 403) {
+      throw new Error(
+        "Cloud Agent steer unavailable on this account (403) — use followUp when the run is idle",
+      );
+    }
+    if (!res.ok) {
+      throw new Error(
+        `Cloud Agent steer failed: ${res.status} ${await res.text()}`,
+      );
+    }
+    const data = (await res.json()) as {
+      delivery?: "steered" | "queued";
+    };
+    const delivery = data.delivery === "queued" ? "queued" : "steered";
+    log.info("coder", "Steer delivered", { agentId, delivery });
+    return { delivery };
   },
 };

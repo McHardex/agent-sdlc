@@ -6,14 +6,24 @@ You add a label to a GitHub issue. The app picks it up. A Cloud Agent writes the
 
 You manage. The app runs the loop. The coder is Cursor Cloud Agents, not this repo.
 
+## Why this exists
+
+Agents scale with tokens. Your attention does not.
+
+If every agent run still needs you in the loop — reading, judging, deciding, switching — the day becomes a marathon of tiny reviews and your brain fries while your hands do almost nothing. Interactive coding still shines for greenfield and hard exploration. Using that mode for *everything* is the trap.
+
+This app is meant to work more like a small **software factory**: accelerators (intake, Cloud Agents, queue) plus **brakes** (Jev decisions, plan-vs-code, budget, CI/DoD, ask-you only when needed, morning digest). The scarce resource is your attention; the system should spend it on high-value calls, not forty equal “LGTM?” pings.
+
+You own the loop on infrastructure you already trust (GitHub, Cursor). Plugs stay swappable.
+
 ## What happens to one ticket
 
 1. A ticket shows up in GitHub Issues (or Jira, if you turn that on).
 2. Every 15 minutes, the app looks for new tickets with the `agent` label.
 3. It skips a ticket it already started, already finished, or is waiting on you to answer.
 4. It checks the money limits. One coding job runs at a time.
-5. It reads the ticket. A question mark means "ask you". Otherwise it codes.
-6. If it should code, Cloud Agents open a pull request.
+5. It reads the ticket. A clear ask means "ask you". Otherwise it may **grill** one product question before coding.
+6. If it should code, Cloud Agents open a pull request. Results are routed to you now, held for the morning digest, or kept silent — with a why.
 7. The pull request says `Fixes #N`, so GitHub can close the issue when you merge.
 8. The app comments on the issue with the pull request link.
 9. It reads GitHub checks. If a check fails, the coder tries again (up to 3 times).
@@ -28,13 +38,13 @@ On weekdays at 08:00 UTC the app also sends a short morning note: what is ready,
 | Tracker | Finds tickets | GitHub Issues. Jira if you set `JIRA_*`. |
 | Intake | Sends new tickets to the worker | Runs every 15 minutes |
 | Worker | Runs one ticket at a time | Budget, queue, and duplicate checks |
-| Jev | Decides: code, ask you, or ignore | Simple rules. Real AI only if you set `JEV_API_KEY`. |
+| Jev | Decides: code, ask you, ignore; model/mode; human replies | TypeSafe Jev (`JEV_API_KEY` required) |
 | Coder | Writes code and opens the pull request | Cursor Cloud Agents (`CURSOR_API_KEY`) |
 | CI | Reads check results | GitHub Checks |
 | Notifier | Tells you what happened | Your terminal, or a webhook |
 | Memory | Remembers each job | A local file, `.data/jobs.json` |
 
-Design files stay on the ticket. If the issue has a Figma link, the coding brief includes that link. The Cloud Agent reads the design. This app does not call Figma itself.
+Design tools (Figma, etc.) are **Cloud Agent MCPs**, not part of this app. Put links in the issue body if the coder should use them.
 
 Meetings are turned off for now.
 
@@ -197,9 +207,8 @@ Copy from `.env.example`. Only fill what you use.
 | `GITHUB_WEBHOOK_SECRET` | No | Webhook HMAC (needs tunnel/host); 15m poll stays as backup |
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | If all three are set, tickets come from Jira instead of GitHub |
 | `JIRA_JQL` | No | Which Jira issues to list |
-| `JEV_MODE=rules` | No | Keep the simple rules. This is the default. |
-| `JEV_API_KEY` | No | TypeSafe console API key — turns on real Jev |
-| `CI_MODE=permissive` | No | Skip real GitHub checks |
+| `JEV_API_KEY` | Yes | TypeSafe console API key — required for classify + notify (no rules fallback) |
+| `CI_MODE=permissive` | No | Default CI mode when workspace has none; prefer workspace `ciMode` |
 | `PORT` | No | App port. Default `3000`. |
 
 Do not commit `.env`. It is already in `.gitignore`.

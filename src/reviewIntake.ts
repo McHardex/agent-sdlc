@@ -21,8 +21,11 @@ import {
   listSeenReviewCommentIds,
   markReviewCommentsSeen,
 } from "./reviewSeen.ts";
+import { loadPlugs } from "./plugs.ts";
+import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
+import type { JevPort } from "./jev.ts";
 
 function allowedPrUrl(prUrl: string): boolean {
   // Skip demo placeholders left in local job memory from early tests.
@@ -60,6 +63,7 @@ export async function pollAndSendReviews({
   getMergeState = getPullRequestMergeState,
   listSeen = listSeenReviewCommentIds,
   markSeen = markReviewCommentsSeen,
+  jev,
   send = (events: Parameters<typeof inngest.send>[0]) => inngest.send(events),
 }: {
   memory?: MemoryPort;
@@ -67,6 +71,7 @@ export async function pollAndSendReviews({
   getMergeState?: typeof getPullRequestMergeState;
   listSeen?: typeof listSeenReviewCommentIds;
   markSeen?: typeof markReviewCommentsSeen;
+  jev?: JevPort;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
   if (!(await isAcceptingWork())) {
@@ -87,6 +92,15 @@ export async function pollAndSendReviews({
   }
 
   log.info("reviews", "Looking for new review comments and merge conflicts");
+  const plugs = jev ? null : await loadPlugs();
+  const resolvedJev = jev ?? plugs!.jev;
+  // Hard-close merged/closed; Jev decides draft/pause/watch before we poll.
+  await reconcilePullRequests({
+    memory,
+    jev: resolvedJev,
+    ...(plugs?.notifier ? { notifier: plugs.notifier } : {}),
+    getMergeState,
+  });
   const jobs = openPrJobs(await memory.listJobs());
   log.info("reviews", "Open pull requests to watch", {
     count: jobs.length,

@@ -4,13 +4,12 @@
  */
 
 /**
- * Priority band for queue / future Jev notify judgment.
- * Today: PR-ready and needs_you always notify; digests come later via Jev.
+ * Priority band for queue / Jev attention routing (now vs digest vs silent).
  */
 export type Priority = "P0" | "P1" | "P2";
 
 /**
- * Cheap routing decision (rules stand-in today; real Jev AI later).
+ * Routing decision from Jev (TypeSafe) — required in production.
  * - ready_to_code: hand to CoderPort
  * - needs_you: ask the human; do not code
  * - noise: ignore (e.g. LGTM / nit on a review)
@@ -21,7 +20,7 @@ export type Classification = {
   confidence: number;
 };
 
-/** Classifies tickets and review comments. */
+/** Classify half of JevPort (tickets + review comments). */
 export type ClassifierPort = {
   classify: (input: { text: string }) => Promise<Classification>;
 };
@@ -30,16 +29,46 @@ export type ClassifierPort = {
  * Observe company CI on an open PR (checks / status context).
  * The worker does not own runners — it only reads results.
  * - pass: green, or no checks configured
- * - fail: at least one completed check failed → coder followUp
- * - pending: checks still running → re-observe, do not followUp yet
+ * - fail: hard red → coder followUp
+ * - pending: checks still running (manager may still mark PR ready)
+ * - needs_you: Jev could not safely decide on an ambiguous CI signal
+ * - ambiguous: soft/unclear failures (cancelled, timed_out, …) — Jev should judge
  */
 export type CiObservation = {
-  outcome: "pass" | "fail" | "pending";
+  outcome: "pass" | "fail" | "pending" | "needs_you";
   detail: string;
+  /** Soft/unclear signal — ask Jev before acting. */
+  ambiguous?: boolean;
+  failedCheckNames?: string[];
 };
 
 export type CiPort = {
   observePullRequest: (input: { prUrl: string }) => Promise<CiObservation>;
+};
+
+/** Result of startTask — either a PR, or a mid-run human ask (same agent kept). */
+export type StartTaskResult = {
+  branch: string;
+  /** Cloud Agents id — reuse on followUp / steer. */
+  agentId?: string;
+  /** Cursor UI URL for the agent when provided. */
+  agentUrl?: string;
+  activeRunId?: string;
+  prUrl?: string;
+  prBody?: string;
+  /** Coder blocked on a product decision — do not invent; ask the human. */
+  needsHuman?: { question: string };
+  usage?: {
+    totalTokens?: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  };
+  cost?: {
+    rawCostCents?: number;
+    chargedCents?: number;
+  };
 };
 
 /**
@@ -55,26 +84,14 @@ export type CoderPort = {
   startTask: (input: {
     repoUrl: string;
     task: string;
-  }) => Promise<{
-    prUrl: string;
-    prBody: string;
-    branch: string;
-    /** Cloud Agents id — reuse on followUp when present. */
-    agentId?: string;
-    /** Token usage when the coder reports it (for budget USD). */
-    usage?: {
-      totalTokens?: number;
-      inputTokens?: number;
-      outputTokens?: number;
-      cacheReadTokens?: number;
-      cacheWriteTokens?: number;
-    };
-    /** Billed cost from Cloud Agents usage API (cents). */
-    cost?: {
-      rawCostCents?: number;
-      chargedCents?: number;
-    };
-  }>;
+    /** Explicit Cloud Agents model id (from GET /v1/models). */
+    modelId?: string;
+    /**
+     * Cloud Agents conversation mode for the first run.
+     * `plan` explores first; the adapter then followUps to implement.
+     */
+    mode?: "plan" | "agent";
+  }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch
    * (review feedback or CI fix — do not open a second PR).
@@ -85,19 +102,43 @@ export type CoderPort = {
     comment: string;
     agentId?: string;
     prUrl?: string;
-  }) => Promise<{ pushed: true }>;
+    modelId?: string;
+    mode?: "plan" | "agent";
+  }) => Promise<{ pushed: true; needsHuman?: { question: string } }>;
+  /**
+   * Inject guidance into a live Cloud Agent turn (delivery: steer).
+   * Used when the human steers a running job from Telegram/Slack.
+   */
+  steer: (input: {
+    agentId: string;
+    text: string;
+  }) => Promise<{ delivery: "steered" | "queued" }>;
 };
 
 /**
- * One persisted job row.
- * status values used today:
- * running | queued | pr_opened | pr_closed | needs_you | paused_budget | ignored_duplicate | abandoned
- * (`abandoned` = stale claim cleared; does not block re-intake)
- * (`pr_closed` = PR merged/closed on GitHub; blocks re-intake, dropped from review poll)
+ * Job lifecycle statuses.
+ * - abandoned: stale claim cleared; does not block re-intake
+ * - pr_opened: actively watching (reviews / conflicts)
+ * - pr_paused: still our PR, but Jev says do not follow up yet (e.g. draft)
+ * - pr_closed: merged/closed/Jev said stop; blocks re-intake; dropped from review poll
+ * - ignored_noise: Jev said noise; does not block re-intake
  */
+export type JobStatus =
+  | "running"
+  | "queued"
+  | "pr_opened"
+  | "pr_paused"
+  | "pr_closed"
+  | "needs_you"
+  | "paused_budget"
+  | "ignored_duplicate"
+  | "ignored_noise"
+  | "abandoned";
+
+/** One persisted job row. */
 export type JobRecord = {
   eventId: string;
-  status: string;
+  status: JobStatus;
   /** Task text for running/queued; PR URL or reason for terminal statuses. */
   detail: string;
   createdAt: string;
@@ -109,22 +150,50 @@ export type JobRecord = {
   branch?: string;
   /** Cloud Agents id when the coder was Cloud Agents. */
   agentId?: string;
-  designFileKey?: string;
-  designNodeId?: string;
+  /** Active Cloud Agents run id when known. */
+  activeRunId?: string;
+  /** Cursor UI URL for the live agent. */
+  agentUrl?: string;
+  /** Model id used for this coding run (cost / audit). */
+  modelId?: string;
 };
 
-/** Append-only job log (file-backed locally). */
+/**
+ * Job log for the active workspace.
+ * Append with saveJob; compact with replaceJobs (keeps latest meaningful row per ticket).
+ */
 export type MemoryPort = {
   saveJob: (job: JobRecord) => Promise<void>;
   listJobs: () => Promise<JobRecord[]>;
+  /** Replace the whole log (compaction). */
+  replaceJobs: (jobs: JobRecord[]) => Promise<void>;
+};
+
+/**
+ * Optional tap targets on a notify (Telegram inline buttons today; Slack later).
+ * Free-text replies still work when the human needs to add context.
+ */
+export type NotifyChoice = {
+  /** Button label shown to the human. */
+  label: string;
+  /** Short stable value (Telegram callback_data budget is tight). */
+  value: string;
+  kind: "answer" | "dismiss";
 };
 
 /**
  * Human-facing messages (PR ready, needs decision, morning briefing).
- * Console by default; SLACK_WEBHOOK_URL or NOTIFY_WEBHOOK_URL selects HTTP.
+ * Console by default; Telegram / Slack / webhook from the profile.
  */
 export type NotifierPort = {
-  notify: (input: { title: string; body: string }) => Promise<void>;
+  notify: (input: {
+    title: string;
+    body: string;
+    /** When set, adapters that support it attach quick-reply controls. */
+    choices?: NotifyChoice[];
+    /** Ticket these choices belong to (required for button callbacks). */
+    ticketId?: string;
+  }) => Promise<void>;
 };
 
 /**
@@ -139,9 +208,6 @@ export type Ticket = {
   repoUrl: string;
   /** Human-openable link in the source tracker. */
   url?: string;
-  /** Optional design file (Figma file key, etc.) for UI tickets. */
-  designFileKey?: string;
-  designNodeId?: string;
 };
 
 /**
@@ -169,25 +235,3 @@ export type MeetingPort = {
   listRecent: () => Promise<MeetingNote[]>;
 };
 
-/**
- * Design context for UI tickets (Figma, Penpot, …).
- *
- * Live context: coder + Figma MCP `get_design_context` on the ticket URL.
- * Control plane only places that URL in the brief (no REST).
- */
-export type DesignSnapshot = {
-  fileKey: string;
-  nodeId?: string;
-  title: string;
-  summary: string;
-  /** Deep link for Figma MCP get_design_context. */
-  url?: string;
-};
-
-export type DesignPort = {
-  /** Reserved for MCP-client adapters later; brief already carries the URL. */
-  getSnapshot: (input: {
-    fileKey: string;
-    nodeId?: string;
-  }) => Promise<DesignSnapshot>;
-};

@@ -1,0 +1,67 @@
+/**
+ * Layer 2 — attention router (now / digest / silent + why).
+ */
+import { describe, expect, it } from "vitest";
+import { routeAttention } from "../src/attentionRouter.ts";
+import { listPendingDigests } from "../src/digest.ts";
+import {
+  jevWithNotify,
+  notifierStub,
+  scriptedJev,
+  withIsolatedData,
+} from "./helpers.ts";
+
+describe("routeAttention", () => {
+  it("pings now with a why", async () => {
+    await withIsolatedData(async () => {
+      const notifier = notifierStub();
+      const judgment = await routeAttention({
+        jev: jevWithNotify(scriptedJev(), () => "now"),
+        notifier,
+        outcome: "pr_opened",
+        title: "PR ready",
+        body: "https://github.com/example/test/pull/1",
+        scope: "test",
+      });
+      expect(judgment.action).toBe("now");
+      expect(judgment.reason).toMatch(/now/i);
+      expect(notifier.titles).toContain("PR ready");
+    });
+  });
+
+  it("holds digest with why for morning briefing", async () => {
+    await withIsolatedData(async () => {
+      const notifier = notifierStub();
+      const judgment = await routeAttention({
+        jev: jevWithNotify(scriptedJev(), () => "digest"),
+        notifier,
+        outcome: "queued",
+        title: "Waiting in queue",
+        body: "GH-99 behind another job",
+        scope: "test",
+      });
+      expect(judgment.action).toBe("digest");
+      expect(notifier.titles).toHaveLength(0);
+      const pending = await listPendingDigests();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.reason).toMatch(/digest/i);
+    });
+  });
+
+  it("stays silent without enqueue or ping", async () => {
+    await withIsolatedData(async () => {
+      const notifier = notifierStub();
+      const judgment = await routeAttention({
+        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        notifier,
+        outcome: "ignored_noise",
+        title: "Noise",
+        body: "lgtm",
+        scope: "test",
+      });
+      expect(judgment.action).toBe("silent");
+      expect(notifier.titles).toHaveLength(0);
+      expect(await listPendingDigests()).toHaveLength(0);
+    });
+  });
+});

@@ -12,7 +12,7 @@ if (!canUseJevAi()) {
 }
 
 const plugs = await loadPlugs();
-console.log("plugs jev keyed", canUseJevAi() && process.env.JEV_MODE !== "rules");
+console.log("plugs jev keyed", canUseJevAi());
 
 const jev = createJevAi();
 const cases = [
@@ -40,8 +40,8 @@ try {
     "queued",
     "review_addressed",
   ] as const) {
-    const action = await jev.shouldNotify({ outcome });
-    console.log("notify", { outcome, action });
+    const judgment = await jev.shouldNotify({ outcome });
+    console.log("notify", { outcome, ...judgment });
   }
 
   const viaPlugs = await plugs.jev.classify({

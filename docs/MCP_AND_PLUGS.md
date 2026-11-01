@@ -1,47 +1,66 @@
 # MCP and plugs
 
-## Simple idea
-
-The **manager** (this app) speaks **ports**. Vendors plug in behind those ports.
-
-**Cloud Agents** write the code and pull live context (Figma MCP, later more).
+## Architecture: Jev protects the coder’s time
 
 ```
-Ticket (GitHub today; Jira later)
+Signal (ticket / review / CI / PR state)
+    → Jev (typed: go / wait / ask human / ignore)
+    → Manager routes
+    → Cloud Agents (one continuous run when possible)
+    → Observe → Jev again …
+```
+
+**Jev** = decision PA (cheap, ~ms). **Coder** = expensive doer (minutes).  
+Pairing rule: **never trade an extra Cloud Agent round-trip for a Jev call.**  
+Jev cuts *wasted* coder turns; it does not chop one job into many tiny agent runs.
+
+| Layer | What we do |
+|---|---|
+| Before coding | Jev classify — skip noise / ask human / then one `startTask` |
+| Between existing turns | Reviews / soft CI / PR watch — skip noise & paused PRs |
+| Human replies | Natural language on Telegram (Slack later) → `processHumanReply` → Jev → resume / dismiss / ask again |
+| Inside one Cloud Agent run | Not owned here yet (needs Cursor/runtime hooks) |
+
+Hard facts stay outside Jev (merged PR, hard-red CI). Soft calls go to Jev.
+
+## Ports
+
+The **manager** speaks **ports**. Vendors plug in behind those ports.
+
+```
+Ticket (GitHub / Jira)
     → Manager (budget, queue, Jev, notify)
-    → Cloud Agents  ← Figma MCP get_design_context
+    → Cloud Agents  ← whatever MCPs are enabled on the agent (Figma, etc.)
     → PR + notify you
 ```
 
 ## Task sources (TrackerPort)
 
-Tickets can come from different tools. The worker only sees a `Ticket` (`id`, `title`, `body`, `repoUrl`, optional design refs).
-
 | Source | Status |
 |---|---|
 | GitHub Issues (`agent` label; repo from issue) | **Default** — search + webhooks |
-| Polling | 15m cron backup (label search across visible repos) |
-| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | Primary; coding repo from `repository` payload |
-| Jira Cloud (`JIRA_BASE_URL` + email + API token) | **Ready** — `repoUrl:` / `repo:` on issue (or `JIRA_DEFAULT_REPO_URL`) |
+| Polling | 15m cron backup |
+| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | Primary when set |
+| Jira Cloud | Ready — `repoUrl:` on issue or workspace coding repo |
 
-Worker/coder only see `Ticket.repoUrl`. That value always comes from ticket context (GitHub issue/PR repo, or Jira description markers) — not `TRACKER_REPO*`.
+## External tools (not ports)
 
-## Design context (no REST)
+Figma and similar tools are **coder MCPs**, configured in Cursor — not control-plane fields or brief injection. Ticket text may include links; this app does not parse or special-case them.
 
-1. Ticket includes a Figma file/URL.
-2. Coding brief includes **Design context (MCP)** + that URL.
-3. **Cloud Agents** calls `get_design_context`.
+## Reviews
 
-## Binding (this repo)
+Webhook + 15m poll → `processReview`: Jev classify → coder `followUp` only if actionable **and** PR is watchable (`pr_opened`).  
+`pr_paused` / closed / noise → coder not called.
 
-| Env | Port | Adapter |
+## Binding
+
+| Env / workspace | Port | Adapter |
 |---|---|---|
-| `gh` / `GITHUB_TOKEN` | Tracker | GitHub labeled-issue search |
-| `GITHUB_WEBHOOK_SECRET` | Intake | Webhooks primary; cron poll backup |
+| `gh` / `GITHUB_TOKEN` | Tracker | GitHub issues |
+| `GITHUB_WEBHOOK_SECRET` | Intake | Webhooks + cron backup |
 | `CURSOR_API_KEY` | Coder | Cloud Agents (required) |
-| `SLACK_WEBHOOK_URL` | Notifier | Slack |
-| `NOTIFY_WEBHOOK_URL` | Notifier | generic webhook |
-| | Design | brief URL → MCP on coder |
-| `JEV_API_KEY` | Jev | real TypeSafe Jev (rules stand-in if unset) |
-
-Issue bodies: `designFileKey:` / `designNodeId:` or a Figma URL.
+| `TELEGRAM_*` / workspace | Notifier | Telegram bot (operator choice) |
+| `SLACK_WEBHOOK_URL` | Notifier | Slack incoming webhook (operator choice) |
+| `NOTIFY_WEBHOOK_URL` | Notifier | Generic webhook / local sink |
+| `JEV_API_KEY` | Jev | **Required** decision PA |
+| workspace `ciMode` | Ci | GitHub checks (+ Jev on ambiguous) or permissive |

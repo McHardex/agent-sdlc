@@ -38,15 +38,17 @@ npx tsx src/notifySink.ts
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (preferred alerts) |
 | `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
 | `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
-| *(design)* | Figma URL on ticket → Cloud Agents + Figma MCP |
-| `JEV_MODE=rules` | Rules stand-in (default if `JEV_API_KEY` is unset) |
-| `JEV_API_KEY` | TypeSafe console API key (`apikey_…`) for real Jev |
+| *(MCPs)* | Enable on Cloud Agents in Cursor (Figma, etc.) — not configured here |
+| `JEV_API_KEY` | **Required** — TypeSafe console API key (`apikey_…`); no rules fallback |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
 | `STALE_QUEUED_MS` | Auto-abandon stuck `queued` (default 24h) |
 | `COST_PER_MILLION_*` | Backup token rates if billed cost is not ready yet |
 
 Check active plugs: `npx tsx src/show-plugs.ts`
+
+Layer tests (Jev integration, no live TypeSafe): `npm test`  
+Live Jev smoke (needs `JEV_API_KEY`): `npx tsx src/smoke-jev-live.ts`
 
 ## Pick up tickets
 

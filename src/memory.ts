@@ -1,11 +1,12 @@
 /**
- * File-backed MemoryPort so ticketId dedupe survives process restarts.
- * Append-only JSON array under the active workspace (`.data/workspaces/<id>/`).
+ * File-backed MemoryPort — per-workspace append-only job log with compaction.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { JobRecord, MemoryPort } from "./ports.ts";
 import { getActive, workspaceJobsPath } from "./workspace.ts";
+import { latestByTicketId } from "./jobState.ts";
+import { log } from "./log.ts";
 
 async function jobsFile(): Promise<string> {
   const { workspaceId } = await getActive();
@@ -27,6 +28,49 @@ async function saveAll(jobs: JobRecord[]) {
   await writeFile(file, JSON.stringify(jobs, null, 2));
 }
 
+/**
+ * Collapse history to one enriched row per ticketId (+ orphans without ticketId).
+ * Drops ignored_duplicate rows. Backfills agentId/branch/repoUrl from prior rows.
+ */
+export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
+  const useful = jobs.filter((j) => j.status !== "ignored_duplicate");
+  const withTicket = useful.filter((j) => j.ticketId);
+  const orphans = useful.filter((j) => !j.ticketId);
+
+  const latest = latestByTicketId(withTicket);
+  const compacted: JobRecord[] = [];
+
+  for (const [ticketId, head] of latest) {
+    const history = withTicket
+      .filter((j) => j.ticketId === ticketId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const enriched: JobRecord = { ...head };
+    for (let i = history.length - 1; i >= 0; i--) {
+      const row = history[i]!;
+      if (!enriched.agentId && row.agentId) enriched.agentId = row.agentId;
+      if (!enriched.branch && row.branch) enriched.branch = row.branch;
+      if (!enriched.repoUrl && row.repoUrl) enriched.repoUrl = row.repoUrl;
+      if (!enriched.agentUrl && row.agentUrl) enriched.agentUrl = row.agentUrl;
+      if (!enriched.activeRunId && row.activeRunId) {
+        enriched.activeRunId = row.activeRunId;
+      }
+      if (!enriched.modelId && row.modelId) enriched.modelId = row.modelId;
+    }
+    compacted.push(enriched);
+  }
+
+  // Orphans: keep latest row per detail (usually a PR URL).
+  const orphanLatest = new Map<string, JobRecord>();
+  for (const job of orphans) {
+    const key = job.detail || job.eventId;
+    const prev = orphanLatest.get(key);
+    if (!prev || prev.createdAt <= job.createdAt) orphanLatest.set(key, job);
+  }
+  compacted.push(...orphanLatest.values());
+
+  return compacted.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 export const memory: MemoryPort = {
   async saveJob(job) {
     const jobs = await load();
@@ -36,4 +80,23 @@ export const memory: MemoryPort = {
   async listJobs() {
     return load();
   },
+  async replaceJobs(jobs) {
+    await saveAll(jobs);
+  },
 };
+
+/** Compact the active workspace job log in place. */
+export async function compactMemory(
+  port: MemoryPort = memory,
+): Promise<{ before: number; after: number }> {
+  const beforeJobs = await port.listJobs();
+  const afterJobs = compactJobRecords(beforeJobs);
+  if (afterJobs.length < beforeJobs.length) {
+    await port.replaceJobs(afterJobs);
+    log.info("memory", "Compacted job log", {
+      before: beforeJobs.length,
+      after: afterJobs.length,
+    });
+  }
+  return { before: beforeJobs.length, after: afterJobs.length };
+}

@@ -1,0 +1,238 @@
+/**
+ * Layer 4 — Memory: compaction, PR reconcile (hard close + Jev watch/pause), budget.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  compactJobRecords,
+  compactMemory,
+} from "../src/memory.ts";
+import { findJobByPrUrl, latestByTicketId } from "../src/jobState.ts";
+import { reconcilePullRequests } from "../src/reconcilePrs.ts";
+import {
+  getMonthSpendUsd,
+  getTodaySpendUsd,
+  recordSpendUsd,
+} from "../src/budget.ts";
+import type { JobRecord } from "../src/ports.ts";
+import {
+  jevWithPrJudge,
+  memoryStub,
+  scriptedJev,
+  withIsolatedData,
+} from "./helpers.ts";
+
+function openState(overrides: {
+  draft?: boolean;
+  state?: "open" | "closed";
+  merged?: boolean;
+  number?: number;
+  prUrl?: string;
+}) {
+  const prUrl = overrides.prUrl ?? "https://github.com/a/b/pull/3";
+  return {
+    prUrl,
+    number: overrides.number ?? 3,
+    state: overrides.state ?? ("open" as const),
+    draft: overrides.draft ?? false,
+    merged: overrides.merged ?? false,
+    title: "Test PR",
+    mergeable: true as boolean | null,
+    mergeableState: "clean",
+    headSha: "h".repeat(40),
+    baseSha: "b".repeat(40),
+    baseRef: "main",
+    conflicting: false,
+  };
+}
+
+describe("compactJobRecords", () => {
+  it("keeps latest per ticket and backfills agentId from history", () => {
+    const jobs: JobRecord[] = [
+      {
+        eventId: "1",
+        status: "running",
+        detail: "work",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-1",
+        repoUrl: "https://github.com/a/b.git",
+      },
+      {
+        eventId: "2",
+        status: "pr_opened",
+        detail: "https://github.com/a/b/pull/1",
+        createdAt: "2026-01-01T01:00:00.000Z",
+        ticketId: "GH-1",
+        agentId: "bc-1",
+        branch: "agent/x",
+      },
+      {
+        eventId: "3",
+        status: "ignored_duplicate",
+        detail: "dup",
+        createdAt: "2026-01-01T02:00:00.000Z",
+        ticketId: "GH-1",
+      },
+    ];
+
+    const out = compactJobRecords(jobs);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.agentId).toBe("bc-1");
+    expect(out[0]?.repoUrl).toBe("https://github.com/a/b.git");
+  });
+});
+
+describe("reconcilePullRequests", () => {
+  it("hard-closes merged/closed PRs without asking Jev", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/3",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-3",
+      repoUrl: "https://github.com/a/b.git",
+      branch: "agent/3",
+      agentId: "bc-3",
+    });
+
+    let jevCalled = false;
+    const jev = jevWithPrJudge(scriptedJev(), () => {
+      jevCalled = true;
+      return { action: "watch", reason: "should-not-run" };
+    });
+
+    const result = await reconcilePullRequests({
+      memory,
+      jev,
+      getMergeState: async () =>
+        openState({ state: "closed", merged: true }),
+    });
+
+    expect(jevCalled).toBe(false);
+    expect(result.closed).toHaveLength(1);
+    expect(latestByTicketId(memory.rows).get("GH-3")?.status).toBe("pr_closed");
+    expect(
+      findJobByPrUrl({
+        jobs: memory.rows,
+        prUrl: "https://github.com/a/b/pull/3",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("asks Jev to pause draft PRs (no review follow-ups)", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/8",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-8",
+      repoUrl: "https://github.com/a/b.git",
+      branch: "agent/8",
+    });
+
+    const result = await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () =>
+        openState({ draft: true, prUrl: "https://github.com/a/b/pull/8", number: 8 }),
+    });
+
+    expect(result.paused).toHaveLength(1);
+    expect(latestByTicketId(memory.rows).get("GH-8")?.status).toBe("pr_paused");
+    expect(
+      findJobByPrUrl({
+        jobs: memory.rows,
+        prUrl: "https://github.com/a/b/pull/8",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("resumes watching when a paused PR leaves draft", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_paused",
+      detail: "https://github.com/a/b/pull/9",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-9",
+      repoUrl: "https://github.com/a/b.git",
+      branch: "agent/9",
+    });
+
+    const result = await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () =>
+        openState({ draft: false, prUrl: "https://github.com/a/b/pull/9", number: 9 }),
+    });
+
+    expect(result.resumed).toHaveLength(1);
+    expect(latestByTicketId(memory.rows).get("GH-9")?.status).toBe("pr_opened");
+  });
+
+  it("treats missing PR (404) as closed", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/404",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-404",
+    });
+
+    await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () => null,
+    });
+
+    expect(latestByTicketId(memory.rows).get("GH-404")?.status).toBe(
+      "pr_closed",
+    );
+  });
+});
+
+describe("compactMemory + per-workspace budget", () => {
+  it("compacts the active workspace job file", async () => {
+    await withIsolatedData(async () => {
+      const { memory } = await import("../src/memory.ts");
+      await memory.saveJob({
+        eventId: "a",
+        status: "running",
+        detail: "x",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-7",
+      });
+      await memory.saveJob({
+        eventId: "b",
+        status: "pr_opened",
+        detail: "https://github.com/a/b/pull/7",
+        createdAt: "2026-01-01T01:00:00.000Z",
+        ticketId: "GH-7",
+        agentId: "bc-7",
+      });
+      await memory.saveJob({
+        eventId: "c",
+        status: "ignored_duplicate",
+        detail: "dup",
+        createdAt: "2026-01-01T02:00:00.000Z",
+        ticketId: "GH-7",
+      });
+
+      const result = await compactMemory(memory);
+      expect(result.before).toBe(3);
+      expect(result.after).toBe(1);
+      expect((await memory.listJobs())[0]?.agentId).toBe("bc-7");
+    });
+  });
+
+  it("stores budget under the active workspace", async () => {
+    await withIsolatedData(async () => {
+      expect(await getTodaySpendUsd()).toBe(0);
+      await recordSpendUsd(1.25);
+      expect(await getTodaySpendUsd()).toBe(1.25);
+      expect(await getMonthSpendUsd()).toBe(1.25);
+    });
+  });
+});

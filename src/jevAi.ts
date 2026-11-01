@@ -1,33 +1,107 @@
 /**
- * Real Jev (TypeSafe) behind JevPort.
+ * Real Jev (TypeSafe) behind JevPort — required for production judgment.
  * Auth: JEV_API_KEY from the TypeSafe console → POST https://api.typesafe.ai/v1/systemone
- * (Not Vercel AI Gateway — that is a different key.)
  */
 import type { Classification, Priority } from "./ports.ts";
-import type { JevPort, NotifyAction, OutcomeKind } from "./jev.ts";
+import type {
+  CiJudgeAction,
+  CiJudgment,
+  CoderModeAction,
+  CoderModeChoice,
+  CoderModelBand,
+  CoderModelChoice,
+  GrillAction,
+  GrillJudgment,
+  HumanReplyAction,
+  HumanReplyJudgment,
+  JevPort,
+  NotifyAction,
+  NotifyJudgment,
+  OutcomeKind,
+  PrWatchAction,
+  PrWatchJudgment,
+} from "./jev.ts";
 
 const TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone";
 const DEFAULT_MODEL = "jev-latest";
 
 const LABEL_CRITERIA = {
   ready_to_code:
-    "Clear coding work the agent can implement without asking the human first",
+    "Actionable coding work an out-of-loop agent can implement without asking the human first. Specs, bugs, refactors, UI from a Figma link, clear review fix requests.",
   needs_you:
-    "Needs a human decision, clarification, preference, or missing info before coding",
+    "Blocked on a human decision: product preference, missing requirement, ambiguous tradeoff, credentials/access, or an open question that coding cannot resolve.",
   noise:
-    "Non-actionable (LGTM, thanks, nitpick) that should not trigger coding or a ping",
+    "Non-actionable chatter: LGTM, thanks, emoji-only, empty praise, nitpicks that do not ask for a change, bot noise. Do not code and do not interrupt.",
 } as const;
 
 const PRIORITY_CRITERIA = {
-  P0: "Urgent — interrupt the human now",
-  P1: "Normal work",
-  P2: "Low signal — fine for a later digest",
+  P0: "Urgent — human should be interrupted now if we notify (blocker, production risk, explicit ask).",
+  P1: "Normal work — notify now for PR-ready / clear needs_you; otherwise digest is fine.",
+  P2: "Low signal — prefer digest or silent; almost never interrupt.",
 } as const;
 
 const NOTIFY_CRITERIA = {
-  now: "Ping the human immediately",
-  digest: "Hold for the morning briefing digest",
-  silent: "Do not notify",
+  now: "Interrupt the human immediately (Slack/webhook).",
+  digest:
+    "Hold this message for the next morning briefing — still useful, not urgent.",
+  silent: "Do not notify and do not put this in the digest.",
+} as const;
+
+const PR_WATCH_CRITERIA = {
+  watch:
+    "Actively manage this PR: poll reviews, fix conflicts, treat as in-flight work.",
+  pause:
+    "Keep the PR in memory but do not follow up yet (typical: draft, WIP, waiting on author).",
+  close:
+    "Stop managing this PR — treat as done/abandoned for the manager (not necessarily merged).",
+  needs_you:
+    "Ambiguous situation — ask the human before watching or pausing further.",
+} as const;
+
+const CI_JUDGE_CRITERIA = {
+  pass: "Treat CI as green enough to continue (e.g. cancelled flake, unrelated check).",
+  fail: "Treat as a real failure — ask the coder to fix and push again.",
+  pending: "Wait and re-observe; checks may still be recovering or re-running.",
+  needs_you:
+    "Cannot safely decide — ask the human (credentials, required check policy, product call).",
+} as const;
+
+const HUMAN_REPLY_CRITERIA = {
+  resume_coding:
+    "The human gave a usable preference/fact for the open decision (even with extra chatter) — continue coding.",
+  dismiss:
+    "The human cancelled or said not to do this — stop without coding.",
+  human_question:
+    "The human is asking the manager a clarifying question (what is X, can you show Y, what’s the label) rather than answering the open decision.",
+  still_needs_you:
+    "Still blocked — reply is unclear or incomplete and is not a clear clarifying question.",
+  ignore:
+    "Not a real answer (emoji-only, thanks, wrong chat noise) — leave needs_you as-is.",
+} as const;
+
+const CODER_MODEL_CRITERIA = {
+  cheap:
+    "Small/safe change — copy, typo, single-file tweak, obvious fix. Prefer lowest cost.",
+  standard:
+    "Normal feature or bugfix spanning a few files; default coding work.",
+  strong:
+    "Hard reasoning, large refactor, design-heavy UI, ambiguous architecture, or high blast radius.",
+} as const;
+
+const CODER_MODE_CRITERIA = {
+  agent:
+    "Scope is clear enough to implement directly — bug fix, small feature, obvious change.",
+  plan:
+    "Worth exploring first — multi-step design, unclear approach, cross-cutting change, or high blast radius. Plan then implement.",
+  needs_you:
+    "Cannot safely choose plan vs agent — missing product intent or the ticket is too ambiguous to even plan. Ask the human.",
+} as const;
+
+const GRILL_CRITERIA = {
+  clear:
+    "Enough product fact is present to code or plan without inventing preferences (copy, color, behavior, scope).",
+  ask:
+    "A material product decision is missing or ambiguous — ask the human one question before spending a Cloud Agent run.",
 } as const;
 
 type ChoiceQuestion = {
@@ -40,7 +114,7 @@ type ChoiceAnswer = {
   type: "choice";
   choice: string;
   confidence?: number;
-  probabilities?: Record<string, number>;
+  probabilities?: Record<string, string | number>;
 };
 
 type SystemOneResponse = {
@@ -57,7 +131,9 @@ export type SystemOneFn = (input: {
 function resolveJevApiKey(override?: string): string {
   const key = override?.trim() || process.env.JEV_API_KEY?.trim();
   if (!key) {
-    throw new Error("JEV_API_KEY is required for real Jev (TypeSafe console key)");
+    throw new Error(
+      "JEV_API_KEY is required (TypeSafe console key) — judgment has no rules fallback",
+    );
   }
   return key;
 }
@@ -67,14 +143,12 @@ function makeTypeSafeSystemOne(apiKey: string): SystemOneFn {
     state,
     questions,
     model = DEFAULT_MODEL,
-    fetchImpl = fetch,
   }: {
     state: unknown;
     questions: Record<string, ChoiceQuestion>;
     model?: string;
-    fetchImpl?: typeof fetch;
   }) => {
-    const res = await fetchImpl(TYPESAFE_URL, {
+    const res = await fetch(TYPESAFE_URL, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -90,6 +164,22 @@ function makeTypeSafeSystemOne(apiKey: string): SystemOneFn {
   };
 }
 
+const VALID_LABELS = new Set(["ready_to_code", "needs_you", "noise"]);
+const VALID_PRIORITIES = new Set(["P0", "P1", "P2"]);
+const VALID_ACTIONS = new Set(["now", "digest", "silent"]);
+const VALID_PR_WATCH = new Set(["watch", "pause", "close", "needs_you"]);
+const VALID_CI_JUDGE = new Set(["pass", "fail", "pending", "needs_you"]);
+const VALID_HUMAN_REPLY = new Set([
+  "resume_coding",
+  "dismiss",
+  "still_needs_you",
+  "human_question",
+  "ignore",
+]);
+const VALID_CODER_MODEL = new Set(["cheap", "standard", "strong"]);
+const VALID_CODER_MODE = new Set(["plan", "agent", "needs_you"]);
+const VALID_GRILL = new Set(["clear", "ask"]);
+
 export function createJevAi({
   apiKey,
   systemOne,
@@ -99,24 +189,34 @@ export function createJevAi({
   systemOne?: SystemOneFn;
   model?: string;
 } = {}): JevPort {
-  const resolvedKey = resolveJevApiKey(apiKey);
-  const callSystemOne = systemOne ?? makeTypeSafeSystemOne(resolvedKey);
+  // Hermetic tests may inject systemOne without a real key.
+  const callSystemOne =
+    systemOne ?? makeTypeSafeSystemOne(resolveJevApiKey(apiKey));
 
   return {
     async classify({ text }): Promise<Classification> {
       const result = await callSystemOne({
         model,
-        state: text,
+        state: {
+          role: "manager_classifier",
+          text,
+          guidance: [
+            "You route work for an always-on coding manager.",
+            "A question mark inside a URL or code snippet is not needs_you by itself.",
+            "Review comments that ask for a concrete code change are ready_to_code.",
+            "Prefer needs_you when a preference or missing fact would make coding guess.",
+          ].join(" "),
+        },
         questions: {
           label: {
             type: "choice",
             instructions:
-              "How should an out-of-loop coding worker treat this ticket or review comment?",
+              "How should the out-of-loop coding worker treat this ticket or review comment?",
             criteria: { ...LABEL_CRITERIA },
           },
           priority: {
             type: "choice",
-            instructions: "If we notify the human, how urgent is it?",
+            instructions: "If we notify the human about this, how urgent is it?",
             criteria: { ...PRIORITY_CRITERIA },
           },
         },
@@ -129,10 +229,14 @@ export function createJevAi({
       }
       const label = labelAnswer.choice as Classification["label"];
       const priority = priorityAnswer.choice as Priority;
+      if (!VALID_LABELS.has(label) || !VALID_PRIORITIES.has(priority)) {
+        throw new Error(
+          `TypeSafe Jev returned invalid classify choice: ${label}/${priority}`,
+        );
+      }
       const confidence =
         labelAnswer.confidence ??
-        labelAnswer.probabilities?.[label] ??
-        0.7;
+        Number(labelAnswer.probabilities?.[label] ?? 0.7);
 
       return { label, priority, confidence };
     },
@@ -140,23 +244,36 @@ export function createJevAi({
     async shouldNotify({
       outcome,
       priority,
+      title,
+      body,
     }: {
       outcome: OutcomeKind;
       priority?: Priority;
-    }) {
+      title?: string;
+      body?: string;
+    }): Promise<NotifyJudgment> {
       const result = await callSystemOne({
         model,
         state: {
+          role: "manager_notify",
           outcome,
           priority: priority ?? null,
-          policy:
-            "PR ready and needs_you should usually ping now. Budget pauses and review noise usually stay silent. Queued work can wait for digest.",
+          title: title ?? null,
+          bodyPreview: body ? body.slice(0, 500) : null,
+          policy: [
+            "pr_opened and needs_you → usually now (human must act).",
+            "review_addressed → now if the human asked for the fix; else digest.",
+            "queued → digest (they will see it in the morning briefing).",
+            "paused_budget and ignored_noise → usually silent.",
+            "P0 nudges toward now; P2 nudges toward digest or silent.",
+            "Never spam: if the body is empty or duplicate noise, prefer silent.",
+          ].join(" "),
         },
         questions: {
           action: {
             type: "choice",
             instructions:
-              "Should the worker interrupt the human with a notification for this outcome?",
+              "Should the manager interrupt the human, hold for morning digest, or stay silent?",
             criteria: { ...NOTIFY_CRITERIA },
           },
         },
@@ -166,7 +283,309 @@ export function createJevAi({
       if (!actionAnswer) {
         throw new Error("TypeSafe Jev response missing action answer");
       }
-      return actionAnswer.choice as NotifyAction;
+      const action = actionAnswer.choice as NotifyAction;
+      if (!VALID_ACTIONS.has(action)) {
+        throw new Error(`TypeSafe Jev returned invalid notify action: ${action}`);
+      }
+      return {
+        action,
+        reason: NOTIFY_CRITERIA[action] ?? `jev:${action}`,
+      };
+    },
+
+    async judgePullRequest({
+      prUrl,
+      ticketId,
+      currentStatus,
+      github,
+    }): Promise<PrWatchJudgment> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_pr_watch",
+          prUrl,
+          ticketId: ticketId ?? null,
+          currentStatus,
+          github,
+          guidance: [
+            "You decide how an always-on coding manager should treat this remembered PR.",
+            "Draft PRs are usually pause (do not spam review follow-ups) unless the human clearly wants WIP managed.",
+            "Ready-for-review open PRs are usually watch.",
+            "Conflicts on a watched open PR still mean watch (the worker will fix).",
+            "close only when the manager should stop caring (superseded, converted, abandoned) — not for draft.",
+            "needs_you when the facts are contradictory or a product decision is required.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "How should the manager treat this pull request right now?",
+            criteria: { ...PR_WATCH_CRITERIA },
+          },
+        },
+      });
+
+      const actionAnswer = result.answers.action;
+      if (!actionAnswer) {
+        throw new Error("TypeSafe Jev response missing PR watch action");
+      }
+      const action = actionAnswer.choice as PrWatchAction;
+      if (!VALID_PR_WATCH.has(action)) {
+        throw new Error(`TypeSafe Jev returned invalid PR watch action: ${action}`);
+      }
+      return {
+        action,
+        reason: `jev:${action}`,
+      };
+    },
+
+    async judgeCi({ prUrl, observation }): Promise<CiJudgment> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_ci_judge",
+          prUrl,
+          observation: {
+            outcome: observation.outcome,
+            detail: observation.detail,
+            ambiguous: observation.ambiguous ?? false,
+            failedCheckNames: observation.failedCheckNames ?? [],
+          },
+          guidance: [
+            "Hard red failures and clear green are decided outside you.",
+            "You only see soft/unclear CI (cancelled, timed_out, action_required, stale, startup_failure, etc.).",
+            "Prefer fail when the named checks look like real quality gates that should block merge.",
+            "Prefer pending when a re-run is likely to clarify.",
+            "Prefer pass only when the signal is clearly unrelated or a known flake.",
+            "needs_you when policy or credentials are required.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "How should the manager treat this ambiguous CI observation?",
+            criteria: { ...CI_JUDGE_CRITERIA },
+          },
+        },
+      });
+
+      const actionAnswer = result.answers.action;
+      if (!actionAnswer) {
+        throw new Error("TypeSafe Jev response missing CI judge action");
+      }
+      const action = actionAnswer.choice as CiJudgeAction;
+      if (!VALID_CI_JUDGE.has(action)) {
+        throw new Error(`TypeSafe Jev returned invalid CI judge action: ${action}`);
+      }
+      return {
+        action,
+        reason: `jev:${action}`,
+      };
+    },
+
+    async judgeHumanReply({ text, openNeedsYou }): Promise<HumanReplyJudgment> {
+      if (openNeedsYou.length === 0) {
+        return {
+          action: "ignore",
+          reason: "jev:no-open-needs-you",
+          note: "No open questions for the manager right now.",
+        };
+      }
+
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_human_reply",
+          text,
+          openNeedsYou,
+          guidance: [
+            "The human is answering from their phone in natural language (or tapped a button).",
+            "Map the reply onto one open needs_you ticket when several exist.",
+            "You only choose the route — you do not write the Telegram reply.",
+            "resume_coding when they state a usable preference/fact for the open decision (even with extra chatter).",
+            "Example: 'use green but can I see the button?' → resume_coding.",
+            "human_question when they mainly ask for missing context instead of answering (e.g. 'what is the CTA label?').",
+            "still_needs_you when the reply is vague with neither an answer nor a clear question.",
+            "dismiss when they cancel or say skip/don't do it.",
+            "ignore for unrelated chatter that should not change job state.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions: "What should the manager do with this human reply?",
+            criteria: { ...HUMAN_REPLY_CRITERIA },
+          },
+        },
+      });
+
+      const actionAnswer = result.answers.action;
+      if (!actionAnswer) {
+        throw new Error("TypeSafe Jev response missing human-reply action");
+      }
+      const action = actionAnswer.choice as HumanReplyAction;
+      if (!VALID_HUMAN_REPLY.has(action)) {
+        throw new Error(
+          `TypeSafe Jev returned invalid human-reply action: ${action}`,
+        );
+      }
+
+      let ticketId = openNeedsYou[0]?.ticketId;
+      if (openNeedsYou.length > 1) {
+        const mentioned = openNeedsYou.find((item) =>
+          text.toLowerCase().includes(item.ticketId.toLowerCase()),
+        );
+        if (mentioned) ticketId = mentioned.ticketId;
+      }
+
+      return {
+        action,
+        ticketId,
+        // Jev cannot author prose — manager uses human text only as the coding brief on resume.
+        note: action === "resume_coding" ? text.slice(0, 500) : undefined,
+        reason: `jev:${action}`,
+      };
+    },
+
+    async chooseCoderModel({
+      text,
+      priority,
+      allowlist,
+      defaultBand,
+    }): Promise<CoderModelChoice> {
+      const available = (
+        Object.entries(allowlist) as Array<[CoderModelBand, string]>
+      ).filter(([, id]) => Boolean(id?.trim()));
+      if (available.length === 0) {
+        throw new Error("chooseCoderModel requires a non-empty model allowlist");
+      }
+      if (available.length === 1) {
+        const [band, modelId] = available[0]!;
+        return { band, modelId, reason: "jev:only-allowlisted-model" };
+      }
+
+      const criteria: Record<string, string> = {};
+      for (const [band] of available) {
+        criteria[band] = CODER_MODEL_CRITERIA[band];
+      }
+
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_coder_model",
+          text,
+          priority: priority ?? null,
+          guidance: [
+            "Pick the cheapest band that can still do the job well.",
+            "Prefer cheap for tiny edits; strong only when complexity or risk warrants it.",
+            "You only choose the band — the manager maps it to a concrete Cloud Agents model id.",
+          ].join(" "),
+        },
+        questions: {
+          band: {
+            type: "choice",
+            instructions: "Which coder model band should run this ticket?",
+            criteria,
+          },
+        },
+      });
+
+      const answer = result.answers.band;
+      if (!answer) {
+        throw new Error("TypeSafe Jev response missing coder-model band");
+      }
+      let band = answer.choice as CoderModelBand;
+      if (!VALID_CODER_MODEL.has(band) || !allowlist[band]?.trim()) {
+        band = defaultBand;
+        if (!allowlist[band]?.trim()) {
+          band = available[0]![0];
+        }
+      }
+      const modelId = allowlist[band]!.trim();
+      return { band, modelId, reason: `jev:${band}` };
+    },
+
+    async chooseCoderMode({ text, priority }): Promise<CoderModeChoice> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_coder_mode",
+          text,
+          priority: priority ?? null,
+          guidance: [
+            "You decide how the Cloud Agent should start — the human does not pick this.",
+            "Prefer agent when the path is obvious; plan when exploration will save wasted coding turns.",
+            "needs_you only when you cannot even plan without a human product call.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "Should the coder plan first, implement directly, or ask the human?",
+            criteria: { ...CODER_MODE_CRITERIA },
+          },
+        },
+      });
+
+      const answer = result.answers.action;
+      if (!answer) {
+        throw new Error("TypeSafe Jev response missing coder-mode action");
+      }
+      const action = answer.choice as CoderModeAction;
+      if (!VALID_CODER_MODE.has(action)) {
+        throw new Error(
+          `TypeSafe Jev returned invalid coder-mode action: ${action}`,
+        );
+      }
+      return {
+        action,
+        reason: `jev:${action}`,
+        ...(action === "needs_you"
+          ? {
+              note:
+                "How should we approach this ticket — explore/plan first, or implement now? Add any missing constraints.",
+            }
+          : {}),
+      };
+    },
+
+    async grillTicket({ text, priority }): Promise<GrillJudgment> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_ticket_grill",
+          text,
+          priority: priority ?? null,
+          guidance: [
+            "This is async ticket refinement before an expensive Cloud Agent run.",
+            "clear when a careful coder would not need to invent a product preference.",
+            "ask when copy, color, UX behavior, scope tradeoff, or similar is unresolved.",
+            "A question mark inside a URL is not by itself a reason to ask.",
+            "You only choose clear vs ask — the manager writes the question.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "Is this ticket clear enough to spend a Cloud Agent, or must we grill the human first?",
+            criteria: { ...GRILL_CRITERIA },
+          },
+        },
+      });
+
+      const answer = result.answers.action;
+      if (!answer) {
+        throw new Error("TypeSafe Jev response missing grill action");
+      }
+      const action = answer.choice as GrillAction;
+      if (!VALID_GRILL.has(action)) {
+        throw new Error(`TypeSafe Jev returned invalid grill action: ${action}`);
+      }
+      return { action, reason: `jev:${action}` };
     },
   };
 }

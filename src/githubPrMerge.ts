@@ -10,6 +10,9 @@ export type PrMergeState = {
   number: number;
   /** open | closed (merged counts as closed) */
   state: "open" | "closed";
+  draft: boolean;
+  merged: boolean;
+  title: string;
   /** null = GitHub has not computed yet */
   mergeable: boolean | null;
   /** GitHub mergeable_state: clean | dirty | unstable | blocked | unknown | ... */
@@ -56,14 +59,17 @@ export async function getPullRequestMergeState({
   const pr = (await res.json()) as {
     state?: string;
     merged?: boolean;
+    draft?: boolean;
+    title?: string;
     mergeable: boolean | null;
     mergeable_state?: string;
     head?: { sha?: string };
     base?: { sha?: string; ref?: string };
   };
 
+  const merged = Boolean(pr.merged);
   const state: "open" | "closed" =
-    pr.state === "open" && !pr.merged ? "open" : "closed";
+    pr.state === "open" && !merged ? "open" : "closed";
   const mergeable = pr.mergeable ?? null;
   const mergeableState = (pr.mergeable_state ?? "unknown").toLowerCase();
   // Only open PRs are actionable — stale memory rows for merged PRs stay dirty forever.
@@ -75,6 +81,9 @@ export async function getPullRequestMergeState({
     prUrl,
     number,
     state,
+    draft: Boolean(pr.draft),
+    merged,
+    title: pr.title?.trim() || "",
     mergeable,
     mergeableState,
     headSha: pr.head?.sha ?? "",

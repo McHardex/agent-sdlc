@@ -1,14 +1,16 @@
 import type {
   CiPort,
   CoderPort,
-  ClassifierPort,
-  DesignPort,
   MemoryPort,
   NotifierPort,
+  NotifyChoice,
+  StartTaskResult,
 } from "./ports.ts";
+import { routeAttention } from "./attentionRouter.ts";
 import { recordPrSpend } from "./budget.ts";
 import { checkDefinitionOfDone } from "./dod.ts";
 import {
+  BLOCKING_JOB_STATUSES,
   findActiveRunning,
   findOldestQueued,
   latestByTicketId,
@@ -21,22 +23,17 @@ import {
   conflictFollowUpComment,
   waitForPullRequestMergeState,
 } from "./githubPrMerge.ts";
-import {
-  createRulesJev,
-  type JevPort,
-  type OutcomeKind,
-} from "./jev.ts";
+import { type CoderModelBand, type JevPort, type OutcomeKind } from "./jev.ts";
+import { discoverCoderModelAllowlist } from "./coderModels.ts";
+import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
-
-/** Statuses that mean “do not start this ticket again” (fresh claims only). */
-const ACTIVE_OR_DONE = new Set([
-  "running",
-  "queued",
-  "pr_opened",
-  "pr_closed",
-  "needs_you",
-]);
+import {
+  extractGrillQuestion,
+  formatGrillAsk,
+  shouldSkipGrill,
+} from "./ticketGrill.ts";
+import { getEffectiveSettings } from "./workspace.ts";
 
 /** In-process guard against the same Inngest event id being handled twice. */
 const seen = new Set<string>();
@@ -52,63 +49,22 @@ type RunJobInput = {
   dailyCapUsd: number;
   monthlySpendUsd: number;
   monthlyCapUsd: number;
-  classifier: ClassifierPort;
+  /** Required — TypeSafe Jev (or hermetic test double). */
+  jev: JevPort;
   coder: CoderPort;
   ci: CiPort;
   memory: MemoryPort;
   notifier: NotifierPort;
-  /** Optional Jev — owns notify judgment; defaults to rules stand-in. */
-  jev?: JevPort;
-  /** Optional — only used when the ticket references a design file. */
-  design?: DesignPort;
-  designFileKey?: string;
-  designNodeId?: string;
   ticketId?: string;
   /** When true, do not chain another drain (prevents deep recursion). */
   isDrain?: boolean;
 };
 
-function figmaDesignUrl({
-  fileKey,
-  nodeId,
-}: {
-  fileKey: string;
-  nodeId?: string;
-}): string {
-  if (!nodeId) return `https://www.figma.com/design/${fileKey}`;
-  const nodeParam = encodeURIComponent(nodeId.replace(/:/g, "-"));
-  return `https://www.figma.com/design/${fileKey}?node-id=${nodeParam}`;
-}
-
-/**
- * Brief carries Figma URL for MCP `get_design_context` on the coder.
- * No REST pre-fetch — MCP on Cloud Agents is how we get design context.
- */
-async function buildCodingBrief({
-  text,
-  designFileKey,
-  designNodeId,
-}: {
-  text: string;
-  design?: DesignPort;
-  designFileKey?: string;
-  designNodeId?: string;
-}): Promise<string> {
-  if (!designFileKey) return text;
-
-  const url = figmaDesignUrl({ fileKey: designFileKey, nodeId: designNodeId });
-  return [
-    text,
-    "",
-    "## Design context (MCP)",
-    "Use Figma MCP get_design_context on this link (Cloud Agents / MCP-capable coder).",
-    url,
-  ].join("\n");
-}
-
 /**
  * Core checklist for one ticket event:
- * dedupe → budget → classify → queue-if-busy → design brief → claim → code → DoD → CI → notify → drain.
+ * dedupe → budget → Jev classify → queue-if-busy → claim → code → DoD → CI → notify → drain.
+ * Jev is the decision PA; the coder only runs when Jev (or hard facts) say so.
+ * Ticket text is the brief as-is (links/MCPs are the coder's concern).
  */
 export async function runJob(input: RunJobInput): Promise<{
   status: string;
@@ -122,23 +78,14 @@ export async function runJob(input: RunJobInput): Promise<{
     dailyCapUsd,
     monthlySpendUsd,
     monthlyCapUsd,
-    classifier,
+    jev,
     coder,
     ci,
     memory,
     notifier,
-    jev: jevPlug,
-    design,
-    designFileKey,
-    designNodeId,
     ticketId,
     isDrain = false,
   } = input;
-
-  const jev = jevPlug ?? {
-    classify: (input) => classifier.classify(input),
-    shouldNotify: createRulesJev().shouldNotify,
-  };
 
   const who = ticketId ?? eventId;
   log.info("job", "Starting", {
@@ -153,41 +100,61 @@ export async function runJob(input: RunJobInput): Promise<{
   }
   seen.add(eventId);
 
+  let notifyPriority: "P0" | "P1" | "P2" | undefined;
+
   const maybeNotify = async ({
     outcome,
     title,
     body,
+    choices,
+    notifyTicketId,
   }: {
     outcome: OutcomeKind;
     title: string;
     body: string;
+    choices?: NotifyChoice[];
+    notifyTicketId?: string;
   }) => {
-    const action = await jev.shouldNotify({ outcome });
-    if (action === "now") {
-      await notifier.notify({ title, body });
-      return;
-    }
-    log.debug("job", "Not pinging you", { ticket: who, outcome, action });
+    await routeAttention({
+      jev,
+      notifier,
+      outcome,
+      title,
+      body,
+      scope: "job",
+      who,
+      ...(notifyPriority ? { priority: notifyPriority } : {}),
+      ...(choices?.length ? { choices } : {}),
+      ...(notifyTicketId ? { ticketId: notifyTicketId } : {}),
+    });
   };
 
   const finish = async (
     status: string,
     detail: string,
-    extras?: { branch?: string; agentId?: string },
+    extras?: {
+      branch?: string;
+      agentId?: string;
+      agentUrl?: string;
+      activeRunId?: string;
+      modelId?: string;
+    },
   ) => {
     // Always say what happened — silent exits make the system feel broken.
     const plain =
       status === "pr_opened"
         ? "Pull request ready"
-        : status === "needs_you"
+        :       status === "needs_you"
           ? "Needs your decision"
-          : status === "queued"
-            ? "Waiting in line"
-            : status === "paused_budget"
-              ? "Paused for budget"
-              : status === "ignored_duplicate"
-                ? "Skipped — already handled"
-                : status;
+          : status === "ignored_noise"
+            ? "Ignored as noise"
+            : status === "queued"
+              ? "Waiting in line"
+              : status === "paused_budget"
+                ? "Paused for budget"
+                : status === "ignored_duplicate"
+                  ? "Skipped — already handled"
+                  : status;
     log.info("job", plain, {
       ticket: who,
       status,
@@ -201,11 +168,16 @@ export async function runJob(input: RunJobInput): Promise<{
       detail,
       createdAt: new Date().toISOString(),
       ...(ticketId ? { ticketId } : {}),
-      ...(status === "queued" || status === "running"
+      ...(status === "queued" ||
+      status === "running" ||
+      status === "needs_you"
         ? {
             repoUrl,
-            ...(designFileKey ? { designFileKey } : {}),
-            ...(designNodeId ? { designNodeId } : {}),
+            ...(extras?.agentId ? { agentId: extras.agentId } : {}),
+            ...(extras?.agentUrl ? { agentUrl: extras.agentUrl } : {}),
+            ...(extras?.activeRunId ? { activeRunId: extras.activeRunId } : {}),
+            ...(extras?.branch ? { branch: extras.branch } : {}),
+            ...(extras?.modelId ? { modelId: extras.modelId } : {}),
           }
         : {}),
       ...(status === "pr_opened"
@@ -213,13 +185,19 @@ export async function runJob(input: RunJobInput): Promise<{
             repoUrl,
             ...(extras?.branch ? { branch: extras.branch } : {}),
             ...(extras?.agentId ? { agentId: extras.agentId } : {}),
+            ...(extras?.agentUrl ? { agentUrl: extras.agentUrl } : {}),
+            ...(extras?.modelId ? { modelId: extras.modelId } : {}),
           }
         : {}),
     });
 
     if (status === "pr_opened") {
       // Issue comment first — survives even if the notify webhook is down.
-      if (ticketId && githubIssueNumber(ticketId) !== null) {
+      if (
+        ticketId &&
+        githubIssueNumber(ticketId) !== null &&
+        !/github\.com\/example\//i.test(repoUrl)
+      ) {
         try {
           const noted = await commentOnGithubIssue({
             repoUrl,
@@ -246,10 +224,24 @@ export async function runJob(input: RunJobInput): Promise<{
     }
 
     if (status === "needs_you") {
+      const prior = ticketId
+        ? latestByTicketId(await memory.listJobs()).get(ticketId)
+        : undefined;
+      const ping = buildNeedsYouNotify({
+        ...(ticketId ? { ticketId } : {}),
+        ask: detail,
+        taskPreview: text.slice(0, 280),
+        ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
+        ...(status === "needs_you" && prior?.detail?.startsWith("http")
+          ? { prUrl: prior.detail }
+          : {}),
+      });
       await maybeNotify({
         outcome: "needs_you",
-        title: "I need a decision from you",
-        body: `Ticket needs input (${detail}).`,
+        title: ping.title,
+        body: ping.body,
+        choices: ping.choices,
+        ...(ticketId ? { notifyTicketId: ticketId } : {}),
       });
     }
 
@@ -261,7 +253,7 @@ export async function runJob(input: RunJobInput): Promise<{
   if (ticketId && !isDrain) {
     await clearStaleJobs({ memory });
     const prior = latestByTicketId(await memory.listJobs()).get(ticketId);
-    if (prior && ACTIVE_OR_DONE.has(prior.status) && !isStaleJob(prior)) {
+    if (prior && BLOCKING_JOB_STATUSES.has(prior.status) && !isStaleJob(prior)) {
       const ageMinutes = Math.round(ageMs(prior) / 60_000);
       if (prior.status === "running" || prior.status === "queued") {
         log.warn("job", "Still in progress — not starting again yet", {
@@ -288,7 +280,19 @@ export async function runJob(input: RunJobInput): Promise<{
     return finish("paused_budget", `spent ${dailySpendUsd} of ${dailyCapUsd}`);
   }
 
-  const decision = await jev.classify({ text });
+  const humanAlreadyAnswered = /##\s*Human answer\b/i.test(text);
+  let decision = await jev.classify({ text });
+  // Resume-after-reply: do not bounce the same question back to needs_you.
+  if (humanAlreadyAnswered && decision.label === "needs_you") {
+    log.info("job", "Human already answered — coding anyway", {
+      ticket: who,
+    });
+    decision = {
+      ...decision,
+      label: "ready_to_code",
+    };
+  }
+  notifyPriority = decision.priority;
   log.info("job", "Read the ticket", {
     ticket: who,
     decision:
@@ -297,12 +301,41 @@ export async function runJob(input: RunJobInput): Promise<{
         : decision.label === "needs_you"
           ? "needs your decision"
           : "noise",
+    priority: decision.priority,
   });
 
-  if (decision.label !== "ready_to_code") {
-    const result = await finish("needs_you", decision.label);
+  if (decision.label === "noise") {
+    const result = await finish("ignored_noise", "noise");
     if (!isDrain) await drainOldestQueued(input);
     return result;
+  }
+
+  if (decision.label === "needs_you") {
+    const result = await finish("needs_you", text.slice(0, 240));
+    if (!isDrain) await drainOldestQueued(input);
+    return result;
+  }
+
+  // Layer 1 brake: ticket grill (async refinement) before spending a Cloud Agent.
+  if (!shouldSkipGrill(text)) {
+    const grill = await jev.grillTicket({
+      text,
+      priority: notifyPriority,
+    });
+    log.info("job", "Ticket grill", {
+      ticket: who,
+      action: grill.action,
+      reason: grill.reason,
+    });
+    if (grill.action === "ask") {
+      const question = extractGrillQuestion(text);
+      const result = await finish(
+        "needs_you",
+        formatGrillAsk(question, text),
+      );
+      if (!isDrain) await drainOldestQueued(input);
+      return result;
+    }
   }
 
   // One coder at a time: park ready work as queued (keep task text + repo for resume).
@@ -315,17 +348,80 @@ export async function runJob(input: RunJobInput): Promise<{
     return finish("queued", text);
   }
 
-  // Enrich the coder brief with design context when the ticket points at a file.
-  const codingBrief = await buildCodingBrief({
+  const codingBrief = text;
+
+  const settings = await getEffectiveSettings();
+
+  const modePick = await jev.chooseCoderMode({
     text,
-    design,
-    designFileKey,
-    designNodeId,
+    priority: notifyPriority,
   });
-  if (designFileKey) {
-    log.info("job", "Attached the design link", {
+  log.info("job", "Jev picked coder mode", {
+    ticket: who,
+    action: modePick.action,
+    reason: modePick.reason,
+  });
+  if (modePick.action === "needs_you") {
+    const result = await finish(
+      "needs_you",
+      modePick.note ||
+        "How should we approach this — plan first, or implement now?",
+    );
+    if (!isDrain) await drainOldestQueued(input);
+    return result;
+  }
+
+  // Prefer live Cloud Agents catalog; optional profile overrides still win per band.
+  const discovered = await discoverCoderModelAllowlist({
+    apiKey: settings.cursorApiKey,
+  });
+  const allowlist: Partial<Record<CoderModelBand, string>> = {
+    ...discovered.allowlist,
+    ...(settings.coderModelCheap
+      ? { cheap: settings.coderModelCheap }
+      : {}),
+    ...(settings.coderModelStandard
+      ? { standard: settings.coderModelStandard }
+      : {}),
+    ...(settings.coderModelStrong
+      ? { strong: settings.coderModelStrong }
+      : {}),
+  };
+  // Hermetic tests / offline without network: keep a tiny fallback only when
+  // AGENT_SDLC_DATA_DIR is set (test harness) or CODER_MODEL_ID is explicit.
+  if (Object.keys(allowlist).length === 0) {
+    const testFallback =
+      process.env.AGENT_SDLC_DATA_DIR?.trim() ||
+      process.env.CODER_MODEL_ID?.trim();
+    if (testFallback && process.env.CODER_MODEL_ID?.trim()) {
+      allowlist.standard = process.env.CODER_MODEL_ID.trim();
+    } else if (process.env.AGENT_SDLC_DATA_DIR?.trim()) {
+      allowlist.standard = "composer-2";
+    }
+  }
+
+  let modelId: string | undefined;
+  let modelBand: CoderModelBand | undefined;
+  let modelReason = "cursor-account-default";
+  if (Object.keys(allowlist).length > 0) {
+    const modelPick = await jev.chooseCoderModel({
+      text,
+      priority: notifyPriority,
+      allowlist,
+      defaultBand: settings.coderModelDefaultBand,
+    });
+    modelId = modelPick.modelId;
+    modelBand = modelPick.band;
+    modelReason = modelPick.reason;
+    log.info("job", "Jev picked a coder model", {
       ticket: who,
-      designFileKey,
+      band: modelBand,
+      modelId,
+      reason: modelReason,
+    });
+  } else {
+    log.info("job", "Using Cursor account default coder model", {
+      ticket: who,
     });
   }
 
@@ -338,30 +434,13 @@ export async function runJob(input: RunJobInput): Promise<{
       createdAt: new Date().toISOString(),
       ticketId,
       repoUrl,
-      ...(designFileKey ? { designFileKey } : {}),
-      ...(designNodeId ? { designNodeId } : {}),
+      ...(modelId ? { modelId } : {}),
     });
     log.info("job", "Started work", { ticket: ticketId });
   }
 
   let lastError = "unknown coder error";
-  let opened: {
-    prUrl: string;
-    prBody: string;
-    branch: string;
-    agentId?: string;
-    usage?: {
-      totalTokens?: number;
-      inputTokens?: number;
-      outputTokens?: number;
-      cacheReadTokens?: number;
-      cacheWriteTokens?: number;
-    };
-    cost?: {
-      rawCostCents?: number;
-      chargedCents?: number;
-    };
-  } | null = null;
+  let opened: StartTaskResult | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
   let needsCiFix = false;
   /** Merge conflicts with base — same PR/branch follow-up. */
@@ -377,11 +456,49 @@ export async function runJob(input: RunJobInput): Promise<{
     });
     try {
       if (!opened) {
-        opened = await coder.startTask({ repoUrl, task: codingBrief });
+        opened = await coder.startTask({
+          repoUrl,
+          task: codingBrief,
+          mode: modePick.action,
+          ...(modelId ? { modelId } : {}),
+        });
+        if (ticketId && opened.agentId) {
+          await memory.saveJob({
+            eventId: `${eventId}-agent`,
+            status: "running",
+            detail: text,
+            createdAt: new Date().toISOString(),
+            ticketId,
+            repoUrl,
+            agentId: opened.agentId,
+            ...(modelId ? { modelId } : {}),
+            ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+            ...(opened.activeRunId ? { activeRunId: opened.activeRunId } : {}),
+            ...(opened.branch ? { branch: opened.branch } : {}),
+          });
+        }
+        if (opened.needsHuman) {
+          log.info("job", "Coder asked for a human decision", {
+            ticket: who,
+            question: opened.needsHuman.question.slice(0, 120),
+            agentId: opened.agentId ?? null,
+          });
+          return finish("needs_you", opened.needsHuman.question, {
+            ...(opened.branch ? { branch: opened.branch } : {}),
+            ...(opened.agentId ? { agentId: opened.agentId } : {}),
+            ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+            ...(opened.activeRunId ? { activeRunId: opened.activeRunId } : {}),
+            ...(modelId ? { modelId } : {}),
+          });
+        }
+        if (!opened.prUrl) {
+          throw new Error("Coder returned neither PR nor ASK_HUMAN");
+        }
         log.info("job", "Coder opened a pull request", {
           ticket: who,
           prUrl: opened.prUrl,
           branch: opened.branch,
+          ...(modelId ? { modelId } : {}),
         });
         needsCiFix = false;
         needsConflictFix = false;
@@ -396,6 +513,7 @@ export async function runJob(input: RunJobInput): Promise<{
           comment: lastError,
           ...(opened.agentId ? { agentId: opened.agentId } : {}),
           prUrl: opened.prUrl,
+          ...(modelId ? { modelId } : {}),
         });
         needsConflictFix = false;
       } else if (needsCiFix) {
@@ -410,13 +528,14 @@ export async function runJob(input: RunJobInput): Promise<{
           comment: `Fix CI failure: ${lastError}`,
           ...(opened.agentId ? { agentId: opened.agentId } : {}),
           prUrl: opened.prUrl,
+          ...(modelId ? { modelId } : {}),
         });
         needsCiFix = false;
       }
 
       // DoD criteria still come from the ticket text, not the enriched brief.
       const dod = checkDefinitionOfDone({
-        prUrl: opened.prUrl,
+        prUrl: opened.prUrl!,
         task: text,
         prBody: opened.prBody,
       });
@@ -435,18 +554,24 @@ export async function runJob(input: RunJobInput): Promise<{
 
       // CI is observed, not owned. Pending checks (e.g. Bugbot) must not
       // block "PR ready" — Cloud Agents / humans can finish CI later.
-      const checks = await ci.observePullRequest({ prUrl: opened.prUrl });
+      // Ambiguous soft failures are judged by Jev (via createJudgingCi).
+      const checks = await ci.observePullRequest({ prUrl: opened.prUrl! });
       const checkPlain =
         checks.outcome === "pass"
           ? "Checks look fine"
           : checks.outcome === "fail"
             ? "Checks failed"
-            : "Checks still running";
+            : checks.outcome === "needs_you"
+              ? "Checks need a human decision"
+              : "Checks still running";
       log.info("job", checkPlain, {
         ticket: who,
         outcome: checks.outcome,
         detail: checks.detail.slice(0, 120),
       });
+      if (checks.outcome === "needs_you") {
+        return finish("needs_you", checks.detail);
+      }
       if (checks.outcome === "fail") {
         lastError = checks.detail;
         needsCiFix = true;
@@ -456,7 +581,7 @@ export async function runJob(input: RunJobInput): Promise<{
       // Conflicts often appear right after open (or when main moves). Wait out
       // GitHub's mergeable=null window, then ask the coder to rebase if dirty.
       const merge = await waitForPullRequestMergeState({
-        prUrl: opened.prUrl,
+        prUrl: opened.prUrl!,
       });
       if (merge?.conflicting) {
         lastError = conflictFollowUpComment(merge);
@@ -549,8 +674,6 @@ async function drainOldestQueued(input: RunJobInput) {
     text: next.detail,
     repoUrl: next.repoUrl,
     ticketId: next.ticketId,
-    designFileKey: next.designFileKey,
-    designNodeId: next.designNodeId,
     isDrain: true,
   });
 }
