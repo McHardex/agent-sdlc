@@ -144,7 +144,13 @@ npx tsx src/intake.ts
 
 To change the label name, set `TRACKER_LABEL` in `.env`. The default is `agent`.
 
-A question mark in the ticket text means "ask a human". The app will not code that ticket. It will tell you it needs a decision. A `?` inside a URL does not count.
+### When the app asks you instead of coding
+
+With the default rules Jev (`JEV_MODE=rules`), a **`?` in the ticket text means "ask a human"**. The worker will not start Cloud Agents on that ticket. It stops and reports that it needs a decision from you (`ASK_HUMAN: …`).
+
+**A question mark inside a URL is not an ask-human signal.** Jev strips `http://` and `https://` links before it looks for `?`, so query strings and Figma `node-id` parameters do not trigger "needs you". Only a `?` in the rest of the title or body counts.
+
+Example: a ticket that only links to `https://example.com/path?foo=1&bar=2` is still **ready to code**. A ticket that says `Should the CTA be blue or green?` is **not** — that `?` is outside any URL.
 
 ## Messages
 
@@ -223,6 +229,7 @@ Do not commit `.env`. It is already in `.gitignore`.
 
 ## More detail
 
+- [UC1 stress notes](docs/STRESS_UC1.md) — Wave Docs (S4) checklist for the developer loop
 - [How to run](docs/HOW_TO_RUN.md) — the same loop, in shorter notes
 - [MCP and plugs](docs/MCP_AND_PLUGS.md) — how trackers and design links plug in
 - [Continuity](docs/CONTINUITY.md) — what is done and what is next
