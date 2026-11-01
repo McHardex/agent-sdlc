@@ -17,3 +17,12 @@ export function resolveGithubToken(): string {
 
   throw new Error("No GitHub auth: run `gh auth login` or set GITHUB_TOKEN");
 }
+
+/** Same as resolveGithubToken, but undefined when neither gh nor GITHUB_TOKEN is available. */
+export function tryResolveGithubToken(): string | undefined {
+  try {
+    return resolveGithubToken();
+  } catch {
+    return undefined;
+  }
+}
