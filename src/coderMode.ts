@@ -8,8 +8,9 @@ import type { CoderRunMode } from "./jev.ts";
 const MODE_MARK = "## Mode";
 const SETTLED_MARK = "## Mode settled";
 
+/** Casual tone (S16) — plan-vs-implement ask shown to the operator. */
 export const DEFAULT_MODE_QUESTION =
-  "How should we approach this ticket — explore/plan first, or implement now? Add any missing constraints.";
+  "Plan first, or just code it? Drop any must-know constraints.";
 
 /** Format needs_you detail for a plan-vs-implement ask (full ticket preserved). */
 export function formatModeAsk(question: string, ticketText: string): string {
@@ -34,14 +35,22 @@ export function isModeAsk(detail: string): boolean {
 }
 
 /**
+ * Manager-owned headings that may follow a Ticket: section on resume.
+ * Do NOT stop at ticket markdown like ## Acceptance — those belong in the brief.
+ */
+const AFTER_TICKET_MARK =
+  /\n##\s*(Thread|Human answer|Grill settled|Mode settled)\b/i;
+
+/**
  * Pull the original ticket body out of a Mode/Grill ask detail.
  * Returns null when no Ticket: section is present.
  */
 export function extractTicketFromAsk(detail: string): string | null {
-  const match = detail.match(
-    /(?:^|\n)Ticket:\s*\n([\s\S]+?)(?=\n##\s|\n## Thread|$)/i,
-  );
-  const ticket = match?.[1]?.trim();
+  const start = detail.match(/(?:^|\n)Ticket:\s*\n/i);
+  if (!start || start.index === undefined) return null;
+  const after = detail.slice(start.index + start[0].length);
+  const end = after.search(AFTER_TICKET_MARK);
+  const ticket = (end >= 0 ? after.slice(0, end) : after).trim();
   return ticket || null;
 }
 

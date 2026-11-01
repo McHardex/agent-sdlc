@@ -425,19 +425,26 @@ export async function processHumanReply(
     return { status: "missing_repo", detail: ticketId };
   }
 
-  // Prefer the full ticket preserved under Ticket: (Mode/Grill asks).
+  const priorWasGrill = Boolean(prior?.detail?.includes("## Grill"));
+  const priorWasMode = Boolean(prior?.detail && isModeAsk(prior.detail));
+  // Mode asks store the full ticket under Ticket:. Grill asks only keep a short
+  // preview — prefer a fuller queued/running brief when one exists.
   const fromAsk = prior?.detail
     ? extractTicketFromAsk(prior.detail)
     : null;
-  const baseTask =
-    fromAsk ||
-    taskTextForTicket(
-      jobs,
-      ticketId,
-      decisionOnly(prior?.detail ?? text),
-    );
-  const priorWasGrill = Boolean(prior?.detail?.includes("## Grill"));
-  const priorWasMode = Boolean(prior?.detail && isModeAsk(prior.detail));
+  const fromMemory = taskTextForTicket(jobs, ticketId, "");
+  const fallback = decisionOnly(prior?.detail ?? text);
+  let baseTask: string;
+  if (priorWasMode && fromAsk) {
+    baseTask = fromAsk;
+  } else if (fromMemory.trim()) {
+    baseTask =
+      fromAsk && fromAsk.length > fromMemory.length ? fromAsk : fromMemory;
+  } else if (fromAsk) {
+    baseTask = fromAsk;
+  } else {
+    baseTask = fallback;
+  }
   const codingText = [
     baseTask,
     prior?.detail && prior.detail.includes("## Thread")

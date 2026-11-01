@@ -26,6 +26,7 @@ import type {
   PrWatchAction,
   PrWatchJudgment,
 } from "./jev.ts";
+import { DEFAULT_MODE_QUESTION } from "./coderMode.ts";
 
 const TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone";
 const DEFAULT_MODEL = "jev-latest";
@@ -664,10 +665,7 @@ export function createJevAi({
         action,
         reason: `jev:${action}`,
         ...(action === "needs_you"
-          ? {
-              note:
-                "How should we approach this ticket — explore/plan first, or implement now? Add any missing constraints.",
-            }
+          ? { note: DEFAULT_MODE_QUESTION }
           : {}),
       };
     },

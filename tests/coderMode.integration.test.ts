@@ -125,6 +125,9 @@ describe("coder mode needs_you", () => {
       const ticket = [
         "GH-MODE3: ## Task",
         "Document the default notifier in USAGE.md.",
+        "",
+        "## Acceptance",
+        "- Docs name console vs Telegram",
       ].join("\n");
       const ask = formatModeAsk(DEFAULT_MODE_QUESTION, ticket);
       await memory.saveJob({
@@ -156,10 +159,67 @@ describe("coder mode needs_you", () => {
       expect(sent).toHaveLength(1);
       const codingText = String(sent[0]!.data.text);
       expect(codingText.startsWith(ticket)).toBe(true);
+      expect(codingText).toContain("## Acceptance");
       expect(codingText).toContain("## Human answer");
       expect(codingText).toContain("Implement");
       expect(codingText).toContain("## Mode settled");
       expect(codingText).not.toContain("## Mode\n");
+    });
+  });
+
+  it("grill resume prefers fuller queued brief over Ticket: preview", async () => {
+    await withIsolatedData(async () => {
+      const memory = memoryStub();
+      const fullTicket = [
+        "GH-GRILL: ## Task",
+        "Update the checkout CTA to match the brand.",
+        "Prefer one clear product decision before coding.",
+        "",
+        "## Acceptance",
+        "- CTA decision recorded",
+        "- Fixes #23",
+      ].join("\n");
+      const shortPreview = fullTicket.replace(/\s+/g, " ").slice(0, 240);
+      await memory.saveJob({
+        eventId: "grill-q",
+        status: "queued",
+        detail: fullTicket,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-GRILL",
+        repoUrl: "https://github.com/example/test.git",
+      });
+      await memory.saveJob({
+        eventId: "grill-ny",
+        status: "needs_you",
+        detail: ["## Grill", "Blue or green?", "", "Ticket:", shortPreview].join(
+          "\n",
+        ),
+        createdAt: "2026-01-01T00:01:00.000Z",
+        ticketId: "GH-GRILL",
+        repoUrl: "https://github.com/example/test.git",
+      });
+
+      const sent: Array<{ name: string; data: Record<string, unknown> }> = [];
+      const result = await processHumanReply({
+        text: "Brand blue; label Buy now",
+        source: "test",
+        memory,
+        jev: scriptedJev(),
+        notifier: notifierStub(),
+        send: async (events) => {
+          const list = Array.isArray(events) ? events : [events];
+          for (const event of list) {
+            sent.push(event as { name: string; data: Record<string, unknown> });
+          }
+          return {};
+        },
+      });
+
+      expect(result.status).toBe("resumed");
+      const codingText = String(sent[0]!.data.text);
+      expect(codingText).toContain("## Acceptance");
+      expect(codingText).toContain("Fixes #23");
+      expect(codingText).toContain("## Grill settled");
     });
   });
 });

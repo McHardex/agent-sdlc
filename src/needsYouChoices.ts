@@ -47,11 +47,9 @@ export function optionLabelsFromDetail(detail: string): string[] {
  * `ticketId` is baked into callback routing by the Telegram adapter.
  */
 export function needsYouChoices(detail: string): NotifyChoice[] {
-  // Plan-vs-implement mode ask — dedicated buttons (generic "X or Y" misses this).
-  if (
-    /^##\s*Mode\b/im.test(detail) ||
-    /explore\/plan first|plan first.*implement|implement now/i.test(detail)
-  ) {
+  // Only real mode asks (## Mode). Do not match phrases inside ticket bodies —
+  // that would steal grill/classify button options.
+  if (/^##\s*Mode\b/im.test(detail)) {
     return [
       { label: "Implement", value: "Implement", kind: "answer" },
       { label: "Plan first", value: "Plan first", kind: "answer" },
