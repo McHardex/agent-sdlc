@@ -271,6 +271,10 @@ export function looksLikeStatusAsk(text: string): boolean {
   ) {
     return true;
   }
-  if (/^(hi|hello|hey|yo)\b/i.test(t) && t.length < 40) return true;
+  if (/^(hi|hello|hey|yo)\b/i.test(t)) {
+    // "hello — anything going on?" → Manager Ask chat, not a status dump.
+    if (/\?/.test(t) || /[—–-]\s*\S/.test(t)) return false;
+    if (t.length < 40) return true;
+  }
   return false;
 }

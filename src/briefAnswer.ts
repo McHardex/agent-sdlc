@@ -85,15 +85,13 @@ export async function answerBriefQuestion(input: {
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
     log.warn("brief-answer", "Manager LLM unavailable", { err });
-    return [
-      "Manager LLM is unavailable right now (same Cursor key as coding).",
-      err.slice(0, 200),
-      "",
-      "Retry in a moment — no invented summary.",
-      input.item.prUrl ? `PR: ${input.item.prUrl}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const context = await gatherItemContext(input.item);
+    return fallbackAnswer(
+      input.humanText,
+      input.item,
+      context,
+      input.factoryLive,
+    );
   }
 }
 
@@ -138,12 +136,7 @@ export async function answerBriefOverview(input: {
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
     log.warn("brief-answer", "Manager LLM unavailable for overview", { err });
-    return [
-      "Manager LLM is unavailable right now.",
-      err.slice(0, 200),
-      "",
-      "Retry in a moment — no invented overview.",
-    ].join("\n");
+    return fallbackOverview(input.humanText, items, input.factoryLive);
   }
 }
 
