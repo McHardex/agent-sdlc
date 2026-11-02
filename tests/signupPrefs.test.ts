@@ -1,11 +1,18 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  createMemorySignupPrefsStore,
   DEFAULT_SIGNUP_PREFS,
   isValidSignupPrefs,
+  loadSignupPrefs,
   parseSignupPrefs,
   safeParseSignupPrefs,
+  saveSignupPrefs,
   SignupPrefsSchema,
 } from "../src/signupPrefs.ts";
+import { getActive, workspaceDir } from "../src/workspace.ts";
+import { withIsolatedData } from "./helpers.ts";
 
 describe("SignupPrefs schema", () => {
   it("accepts the human-confirmed brand blue + Sign up defaults", () => {
@@ -90,5 +97,68 @@ describe("SignupPrefs schema", () => {
     expect(SignupPrefsSchema.safeParse(DEFAULT_SIGNUP_PREFS).success).toBe(
       true,
     );
+  });
+});
+
+describe("SignupPrefs read/write helper", () => {
+  it("returns defaults when the store is empty", async () => {
+    await withIsolatedData(async () => {
+      await expect(loadSignupPrefs()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    });
+  });
+
+  it("saves validated prefs and loads them back", async () => {
+    await withIsolatedData(async () => {
+      const saved = await saveSignupPrefs({
+        ctaColor: "  brand blue  ",
+        ctaLabel: "  Sign up  ",
+      });
+      expect(saved).toEqual(DEFAULT_SIGNUP_PREFS);
+
+      const { workspaceId } = await getActive();
+      const file = path.join(workspaceDir(workspaceId), "signupPrefs.json");
+      const onDisk = JSON.parse(await readFile(file, "utf8"));
+      expect(onDisk).toEqual(DEFAULT_SIGNUP_PREFS);
+
+      await expect(loadSignupPrefs()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    });
+  });
+
+  it("rejects invalid writes without changing stored prefs", async () => {
+    await withIsolatedData(async () => {
+      await saveSignupPrefs(DEFAULT_SIGNUP_PREFS);
+      await expect(
+        saveSignupPrefs({ ctaColor: "hot pink", ctaLabel: "Sign up" }),
+      ).rejects.toThrow();
+      await expect(loadSignupPrefs()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    });
+  });
+
+  it("falls back to defaults when the on-disk file is corrupt", async () => {
+    await withIsolatedData(async () => {
+      const { workspaceId } = await getActive();
+      const file = path.join(workspaceDir(workspaceId), "signupPrefs.json");
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, "{not-json");
+      await expect(loadSignupPrefs()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+
+      await writeFile(
+        file,
+        JSON.stringify({ ctaColor: "red", ctaLabel: "Join" }),
+      );
+      await expect(loadSignupPrefs()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    });
+  });
+
+  it("memory store mirrors load/save validation", async () => {
+    const store = createMemorySignupPrefsStore();
+    await expect(store.load()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    await expect(
+      store.save({ ctaColor: "brand blue", ctaLabel: "Sign up" }),
+    ).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
+    await expect(
+      store.save({ ctaColor: "green", ctaLabel: "Join" }),
+    ).rejects.toThrow();
+    await expect(store.load()).resolves.toEqual(DEFAULT_SIGNUP_PREFS);
   });
 });
