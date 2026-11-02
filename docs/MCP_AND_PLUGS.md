@@ -23,7 +23,7 @@ Signal (ticket / review / CI / PR state)
     → Observe → Judge again …
 ```
 
-**Judge** = decision PA (cheap). **Cloud Agent Coder** = the hosted Cursor Cloud Agent that opens the pull request (expensive doer, minutes), behind `CloudAgentCoderPort`.  
+**Judge** = decision PA (cheap). **Cloud Agent Coder** = the hosted Cursor Cloud Agent that opens the pull request (expensive doer, minutes), behind `CloudAgentCoderPort`.
 Pairing rule: **never trade an extra Cloud Agent Coder round-trip for a Judge call.**
 
 | Layer | What we do |
@@ -73,7 +73,7 @@ Hard facts stay outside Judge (merged PR, hard-red CI). Soft calls go to Judge.
 
 ## Reviews
 
-Webhook + 15m poll → `processReview`: Judge with ticket/PR/diff/commenter context → Cloud Agent Coder `followUp` only if actionable **and** PR is watchable.  
+Webhook + 15m poll → `processReview`: Judge with ticket/PR/diff/commenter context → Cloud Agent Coder `followUp` only if actionable **and** PR is watchable.
 `pr_paused` / closed / noise → Cloud Agent Coder not called.
 
 ## Binding (today)
