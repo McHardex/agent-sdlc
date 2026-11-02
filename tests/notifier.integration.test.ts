@@ -55,10 +55,13 @@ describe("createTelegramNotifier", () => {
         inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
       };
     };
-    const row = body.reply_markup?.inline_keyboard[0] ?? [];
-    expect(row.map((b) => b.text)).toEqual(["blue", "Skip"]);
-    expect(row[0]?.callback_data).toBe("a:GH-1:blue");
-    expect(row[1]?.callback_data).toBe("d:GH-1:skip");
+    const keyboard = body.reply_markup?.inline_keyboard ?? [];
+    expect(keyboard.map((row) => row.map((b) => b.text))).toEqual([
+      ["blue"],
+      ["Skip"],
+    ]);
+    expect(keyboard[0]?.[0]?.callback_data).toBe("a:GH-1:blue");
+    expect(keyboard[1]?.[0]?.callback_data).toBe("d:GH-1:skip");
   });
 });
 
