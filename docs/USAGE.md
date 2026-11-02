@@ -10,7 +10,7 @@ Hosting comes later. Same app, laptop first.
 
 1. Start the app and Inngest (see [HOW_TO_RUN.md](./HOW_TO_RUN.md)).
 2. Open **http://localhost:3000/**.
-3. Confirm **Right now** looks right (repo, tickets, coder, alerts).
+3. Confirm **Right now** looks right (repo, tickets, coder, alerts); the **Spend today** row is the operator spend digest (today's Cursor spend, top tickets, and cap hint)—the same **Spend today** block appears when you ask for factory status in Telegram.
 4. Hit **Start**. Intake and workers accept tickets and review follow-ups.
 5. Open an `agent`-labeled issue on that repo (or Jira if configured).
 6. **Pause** or **Stop** when you don’t want new work.
