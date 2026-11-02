@@ -26,6 +26,8 @@ Hosting comes later. Same app, laptop first.
 
 Webhooks still return HTTP 200 when paused/stopped — we just don’t enqueue work.
 
+In **Settings → This profile**, **Concurrent coding slots** (`maxConcurrentCoders`, default **3**) caps how many Cursor Cloud Agents may code at once on the active profile. Additional tickets stay queued until a slot frees; you can raise it (up to 10) when you want more parallel throughput.
+
 ## Secrets & notify
 
 - Prefer keys in `.env`.
