@@ -34,9 +34,9 @@ export const TYPESAFE_COST_PER_MILLION_INPUT_USD = Number(
   process.env.TYPESAFE_COST_PER_MILLION_INPUT_USD ?? 0.042,
 );
 
-/** Locked product caps. */
-export const DAILY_CAP_USD = 5;
-export const MONTHLY_CAP_USD = 100;
+/** Product caps — override with DAILY_CAP_USD / MONTHLY_CAP_USD for stress waves. */
+export const DAILY_CAP_USD = Number(process.env.DAILY_CAP_USD ?? 5);
+export const MONTHLY_CAP_USD = Number(process.env.MONTHLY_CAP_USD ?? 100);
 
 export type TokenUsage = {
   totalTokens?: number;

@@ -119,3 +119,26 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 ### Operator (now)
 1. Stress done — fix findings (start Critical).
 2. Optional: keep GUI running on $5 cap for day-to-day.
+
+---
+
+## Round 2 — regression on existing PRs (2026-11-02)
+
+Baseline: `9f447e7` (brief Q&A + voice + Jev spend) + stress cap `DAILY_CAP_USD=40` via env.  
+Open PRs reused: #24, #29, #33–#36, #39, #41 (no new tickets).
+
+| ID | Scenario | Status | Notes |
+|----|----------|--------|-------|
+| R2-S21 | Morning briefing | pass | `send-briefing` → Telegram 2 parts; 8 review cards; Cursor $6.23 + live Jev micro-spend |
+| R2-Brief | Brief Q&A (text) | pass | “Summarize PR 39…” → Jev `answer` + Gemini reply on GH-38 |
+| R2-Voice | Brief Q&A (voice) | pass | Earlier live: voice → transcript → fast answer on GH-23 (user-confirmed) |
+| R2-Status | Status / what’s next | pass | Factory status HTML with spend + 8 ready |
+| R2-S15 | Review LGTM | pass | PR #34 LGTM → Jev noise → `ignored_noise` / silent (no coder) |
+| R2-S14 | Review actionable | pass | PR #39 ask → followUp → coder finished ~24s → Telegram `now` |
+| R2-S25 | Conflict follow-up | pass (kick) | PR #35 dirty → conflict followUp sent to Cloud Agent (in flight after kick) |
+| R2-Reconcile | PR watch | pass | 8 open PRs reconciled `watch`; poll cron healthy |
+
+### Round 2 notes
+- Inngest must be up on `:8288` or `reviewIntake` ECONNREFUSED (hit once, then recovered).
+- Brief chat remains **Q&A only** (no close/merge/continue from Telegram) — Jev routes `answer|clarify|ignore`.
+- Restore day-to-day: restart plane **without** `DAILY_CAP_USD=40` (defaults to $5).
