@@ -113,6 +113,20 @@ export async function processHumanReply(
   }
 
   if (!judgment) {
+    if (open.length === 0 && claimed.length > 0 && steerable.length === 0) {
+      await input.notifier.notify({
+        title: "Coder is starting",
+        body: [
+          "A job is claimed but the cloud agent id is not ready yet — steer in a moment.",
+          "",
+          ...claimed.map((job) => `• ${job.ticketId}`),
+          "",
+          "Ask “what's running?” for a full status.",
+        ].join("\n"),
+      });
+      return { status: "starting", detail: claimed[0]?.ticketId };
+    }
+
     if (open.length === 0) {
       return handleBriefFollowUp({
         text,

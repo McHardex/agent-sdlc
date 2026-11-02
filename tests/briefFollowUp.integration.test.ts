@@ -208,8 +208,8 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("chat_reply");
-      expect(notifier.bodies.at(-1)).toMatch(/You asked/i);
+      expect(result.status).toBe("status");
+      expect(notifier.bodies.at(-1)).toMatch(/Nothing is waiting on a decision/i);
     });
   });
 

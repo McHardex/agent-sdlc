@@ -1,7 +1,7 @@
 /**
  * Real brief Q&A — Manager LLM (Cursor) + GitHub PR/issue facts + live factory pulse.
  */
-import { managerLlmChat } from "./managerLlm.ts";
+import { canUseManagerLlm, managerLlmChat } from "./managerLlm.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
@@ -51,6 +51,16 @@ export async function answerBriefQuestion(input: {
           .join("\n")
       : "(none)";
 
+  if (!(await canUseManagerLlm())) {
+    log.warn("brief-answer", "No Cursor key — fallback summary");
+    return fallbackAnswer(
+      input.humanText,
+      input.item,
+      context,
+      input.factoryLive,
+    );
+  }
+
   try {
     return await managerLlmChat({
       system: SYSTEM,
@@ -83,17 +93,15 @@ export async function answerBriefQuestion(input: {
         .join("\n"),
     });
   } catch (error) {
-    const err = error instanceof Error ? error.message : String(error);
-    log.warn("brief-answer", "Manager LLM unavailable", { err });
-    return [
-      "Manager LLM is unavailable right now (same Cursor key as coding).",
-      err.slice(0, 200),
-      "",
-      "Retry in a moment — no invented summary.",
-      input.item.prUrl ? `PR: ${input.item.prUrl}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
+    log.warn("brief-answer", "Manager LLM failed — using fallback", {
+      err: error instanceof Error ? error.message : String(error),
+    });
+    return fallbackAnswer(
+      input.humanText,
+      input.item,
+      context,
+      input.factoryLive,
+    );
   }
 }
 
