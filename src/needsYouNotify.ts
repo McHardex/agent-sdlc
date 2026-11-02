@@ -4,6 +4,16 @@
 import type { NotifyChoice } from "./ports.ts";
 import { decisionOnly } from "./humanReplyCompose.ts";
 import { needsYouChoices } from "./needsYouChoices.ts";
+import {
+  blocks,
+  bullet,
+  code,
+  esc,
+  link,
+  maybePrLink,
+  quote,
+  section,
+} from "./telegramFormat.ts";
 
 export function buildNeedsYouNotify(input: {
   ticketId?: string;
@@ -15,34 +25,47 @@ export function buildNeedsYouNotify(input: {
 }): {
   title: string;
   body: string;
+  bodyIsHtml: true;
   choices: NotifyChoice[];
   ticketId?: string;
 } {
   const ask = decisionOnly(input.ask).trim() || input.ask.trim();
-  const lines = [
-    input.ticketId ? `Ticket: ${input.ticketId}` : "",
-    input.taskPreview &&
-    input.taskPreview.trim() &&
+  const parts: string[] = [];
+
+  if (input.ticketId) {
+    parts.push(`${section("Ticket")}\n${code(input.ticketId)}`);
+  }
+
+  if (
+    input.taskPreview?.trim() &&
     input.taskPreview.trim() !== ask
-      ? `Context: ${input.taskPreview.replace(/\s+/g, " ").slice(0, 280)}`
-      : "",
-    "",
-    "Need a decision:",
-    ask,
-    input.agentUrl ? `\nCloud agent: ${input.agentUrl}` : "",
-    input.prUrl ? `PR: ${input.prUrl}` : "",
-    "",
-    "Tap a button, ask a clarifying question, or type the answer (+ any missing facts).",
-  ].filter((line, i, arr) => {
-    // Keep single blanks intentional; drop leading empties only.
-    if (i === 0 && line === "") return false;
-    if (line === "" && arr[i - 1] === "") return false;
-    return true;
-  });
+  ) {
+    parts.push(
+      `${section("Context")}\n${esc(input.taskPreview.replace(/\s+/g, " ").slice(0, 280))}`,
+    );
+  }
+
+  parts.push(`${section("Need a decision")}\n${quote(ask)}`);
+
+  const meta: string[] = [];
+  if (input.prUrl) {
+    meta.push(bullet(maybePrLink(input.prUrl)));
+  }
+  if (input.agentUrl) {
+    meta.push(bullet(link("Open cloud agent", input.agentUrl)));
+  }
+  if (meta.length) {
+    parts.push(`${section("Links")}\n${meta.join("\n")}`);
+  }
+
+  parts.push(
+    `${section("How to reply")}\n${esc("Tap an option below — or Type instead… / just type in chat.")}`,
+  );
 
   return {
     title: "I need a decision from you",
-    body: lines.join("\n").trim(),
+    body: blocks(...parts),
+    bodyIsHtml: true,
     choices: needsYouChoices(ask),
     ...(input.ticketId ? { ticketId: input.ticketId } : {}),
   };

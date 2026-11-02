@@ -78,6 +78,30 @@ export type OpenNeedsYou = {
   agentUrl?: string;
 };
 
+/** Compact brief item for Jev (no long blurbs in the choice state). */
+export type BriefFollowUpItem = {
+  ticketId: string;
+  status: string;
+  section: string;
+  rank?: number;
+  summary?: string;
+  hasPr?: boolean;
+};
+
+/**
+ * Follow-up on the last morning brief (Q&A only — manager answers; no chat actions).
+ * - answer: reply about the bound item (questions, close/merge asks, skip, etc.)
+ * - clarify: need ticket / item number
+ * - ignore: unrelated chatter
+ */
+export type BriefFollowUpAction = "answer" | "clarify" | "ignore";
+
+export type BriefFollowUpJudgment = {
+  action: BriefFollowUpAction;
+  ticketId?: string;
+  reason: string;
+};
+
 /** Cost/quality band for Cloud Agents model selection. */
 export type CoderModelBand = "cheap" | "standard" | "strong";
 
@@ -126,6 +150,17 @@ export type JevPort = ClassifierPort & {
     text: string;
     openNeedsYou: OpenNeedsYou[];
   }) => Promise<HumanReplyJudgment>;
+
+  /**
+   * Human is chatting about the last morning brief (no open needs_you).
+   * Jev chooses the route; the manager composes the Telegram answer / acts.
+   */
+  judgeBriefFollowUp: (input: {
+    text: string;
+    items: BriefFollowUpItem[];
+    /** Ticket already bound from text (GH-N / #3) when known. */
+    hintedTicketId?: string;
+  }) => Promise<BriefFollowUpJudgment>;
 
   /**
    * Pick a Cloud Agents model band for this ticket (mapped to real ids by the manager).

@@ -7,7 +7,8 @@ import type { CoderPort, MemoryPort, NotifierPort } from "./ports.ts";
 import type { JevPort } from "./jev.ts";
 import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
-import { needsYouChoices } from "./needsYouChoices.ts";
+import { withJevSpendTicket } from "./jevSpendContext.ts";
+import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { log } from "./log.ts";
 
 export type ProcessReviewInput = {
@@ -26,6 +27,18 @@ export type ProcessReviewInput = {
 };
 
 export async function processReview(
+  input: ProcessReviewInput,
+): Promise<{ status: string; detail?: string }> {
+  const ticketId = input.prUrl
+    ? latestJobByPrUrl({
+        jobs: await input.memory.listJobs(),
+        prUrl: input.prUrl,
+      })?.ticketId
+    : undefined;
+  return withJevSpendTicket(ticketId, () => processReviewBody(input));
+}
+
+async function processReviewBody(
   input: ProcessReviewInput,
 ): Promise<{ status: string; detail?: string }> {
   const {
@@ -81,26 +94,43 @@ export async function processReview(
   });
 
   if (decision.label === "needs_you") {
-    const ticketId = prUrl
-      ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.ticketId
+    const prior = prUrl
+      ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
       : undefined;
-    const title = "I need a decision from you";
-    const body = [
-      ticketId ? `${ticketId}` : "",
-      `Review needs input: ${comment}`,
-      "",
-      "Tap a button, or type if you need to add context.",
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const ticketId = prior?.ticketId;
+    const ask = `Review needs input: ${comment}`.slice(0, 500);
+    // Persist needs_you so Telegram replies/buttons can resume (F7).
+    await memory.saveJob({
+      eventId: `review-needs-you-${commentId || Date.now()}`,
+      status: "needs_you",
+      detail: ask,
+      createdAt: new Date().toISOString(),
+      ...(ticketId ? { ticketId } : {}),
+      repoUrl: prior?.repoUrl || repoUrl,
+      branch: prior?.branch || branch,
+      ...(prior?.agentId || agentIdFromEvent
+        ? { agentId: prior?.agentId || agentIdFromEvent }
+        : {}),
+      ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
+    });
+    const ping = buildNeedsYouNotify({
+      ...(ticketId ? { ticketId } : {}),
+      ask,
+      ...(prUrl ? { prUrl } : {}),
+    });
+    if (!ticketId) {
+      log.warn("review", "needs_you without ticketId — buttons will be omitted", {
+        prUrl: prUrl ?? null,
+      });
+    }
     await routeAttention({
       jev,
       notifier,
       outcome: "needs_you",
       priority: decision.priority,
-      title,
-      body,
-      choices: needsYouChoices(comment),
+      title: ping.title,
+      body: ping.body,
+      choices: ping.choices,
       scope: "review",
       ...(ticketId ? { ticketId, who: ticketId } : {}),
     });

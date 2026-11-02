@@ -1,28 +1,56 @@
-import type { JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
-import { getMonthSpendUsd, getTodaySpendUsd } from "./budget.ts";
+import type { MemoryPort, NotifierPort } from "./ports.ts";
+import { getSpendBreakdown } from "./budget.ts";
 import {
   listPendingDigests,
   markDigestsDelivered,
 } from "./digest.ts";
+import { contextFor, enrichJobContexts } from "./briefingEnrich.ts";
+import {
+  actionableCard,
+  collectJobLinks,
+  formatSpendSection,
+  formatStartHere,
+  formatTicketSpendLine,
+  shortSummary,
+  sortByPriority,
+  spacedCards,
+  ticketIssueUrl,
+  ticketLabel,
+} from "./humanBrief.ts";
 import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import {
+  type LastBriefItem,
+  saveLastBrief,
+} from "./lastBrief.ts";
 import { log } from "./log.ts";
+import { isRealTicket } from "./factoryStatus.ts";
+import {
+  blocks,
+  bold,
+  bullet,
+  esc,
+  labeledUrl,
+  section,
+} from "./telegramFormat.ts";
 
 function isOurPullRequest(detail: string): boolean {
   if (/github\.com\/example\//i.test(detail)) return false;
   return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(detail);
 }
 
-function ticketLabel(job: JobRecord): string {
-  return job.ticketId ?? job.eventId;
+function spendForTicket(
+  ticketId: string,
+  spend: Awaited<ReturnType<typeof getSpendBreakdown>>,
+): string | undefined {
+  const row = spend.tickets.find((t) => t.ticketId === ticketId);
+  if (!row) return undefined;
+  return formatTicketSpendLine({
+    cursorUsd: row.cursorUsd,
+    typesafeUsd: row.typesafeUsd,
+  });
 }
 
-/** Real tracker tickets (GH-18, PROJ-12) — skip local demo ids like BUSY-1793…. */
-function isRealTicket(job: JobRecord): boolean {
-  const id = job.ticketId ?? "";
-  return /^(GH-\d{1,5}|[A-Z][A-Z0-9]{1,9}-\d{1,5})$/.test(id);
-}
-
-/** One short morning digest: what needs you, what’s ready, spend so far. */
+/** One short morning digest: do now → review → later, with titles + priority. */
 export async function sendMorningBriefing({
   memory,
   notifier,
@@ -33,93 +61,294 @@ export async function sendMorningBriefing({
   const jobs = await memory.listJobs();
   const latest = [...latestByTicketId(jobs).values()].filter(isRealTicket);
 
-  const ready = latest.filter(
-    (job) => job.status === "pr_opened" && isOurPullRequest(job.detail),
+  const ready = sortByPriority(
+    latest.filter(
+      (job) => job.status === "pr_opened" && isOurPullRequest(job.detail),
+    ),
   );
-  const needsYou = latest.filter((job) => job.status === "needs_you");
-  const paused = latest.filter((job) => job.status === "paused_budget");
-  const queued = latest.filter(
-    (job) => job.status === "queued" && !isStaleJob(job),
+  const needsYou = sortByPriority(
+    latest.filter((job) => job.status === "needs_you"),
   );
-  const running = latest.filter(
-    (job) => job.status === "running" && !isStaleJob(job),
+  const paused = sortByPriority(
+    latest.filter((job) => job.status === "paused_budget"),
+  );
+  const queued = sortByPriority(
+    latest.filter((job) => job.status === "queued" && !isStaleJob(job)),
+  );
+  const running = sortByPriority(
+    latest.filter((job) => job.status === "running" && !isStaleJob(job)),
   );
 
-  const daySpendUsd = await getTodaySpendUsd();
-  const monthSpendUsd = await getMonthSpendUsd();
   const digests = await listPendingDigests();
+  const spend = await getSpendBreakdown();
 
-  const lines = [
-    "Here’s where things stand:",
-    "",
-    `Working now: ${running.length}`,
-    `Waiting in line: ${queued.length}`,
-    `Ready for your review: ${ready.length}`,
-    `Needs your decision: ${needsYou.length}`,
-    `Paused for budget: ${paused.length}`,
-    `Held for digest: ${digests.length}`,
-    `Spend today: $${daySpendUsd.toFixed(2)} · this month: $${monthSpendUsd.toFixed(2)}`,
-  ];
+  const contexts = await enrichJobContexts([
+    ...needsYou,
+    ...paused,
+    ...ready,
+    ...running,
+    ...queued,
+  ]);
+
+  const doNowCount = needsYou.length + paused.length;
+  const laterCount = running.length + queued.length + digests.length;
+
+  const glance = [
+    section("At a glance"),
+    bullet(`Do now: ${bold(String(doNowCount))}`),
+    bullet(`Review when ready: ${bold(String(ready.length))}`),
+    bullet(`Later / in flight: ${bold(String(laterCount))}`),
+  ].join("\n");
+
+  // Glance → spend → start here first, so the action survives even when
+  // Telegram splits a long review list across follow-up messages.
+  const parts: string[] = [`${glance}\n\n${await formatSpendSection()}`];
+  const briefItems: LastBriefItem[] = [];
+
+  let startHere: string;
+  if (needsYou[0] != null) {
+    const ctx = contextFor(needsYou[0], contexts);
+    startHere = formatStartHere({
+      action: `Answer ${ticketLabel(needsYou[0])} — this is blocking right now.`,
+      detail: ctx.blurb ?? ctx.summary,
+    });
+  } else if (paused[0] != null) {
+    const ctx = contextFor(paused[0], contexts);
+    startHere = formatStartHere({
+      action: `Budget pause on ${ticketLabel(paused[0])} — raise the daily cap or wait.`,
+      detail: ctx.blurb ?? ctx.summary ?? shortSummary(paused[0].detail),
+    });
+  } else if (ready[0] != null) {
+    const ctx = contextFor(ready[0], contexts);
+    const readyLinks = collectJobLinks(ready[0]);
+    const prOrAny =
+      readyLinks.find((l) => /\/pull\//i.test(l.url)) ?? readyLinks[0];
+    startHere = formatStartHere({
+      action: `Start with #1 — ${ticketLabel(ready[0])} (then 2, 3, … in the list below).`,
+      detail: ctx.blurb ?? ctx.summary,
+      trailingHtml: prOrAny ? labeledUrl(prOrAny.url) : undefined,
+    });
+  } else if (running[0] != null) {
+    const ctx = contextFor(running[0], contexts);
+    startHere = formatStartHere({
+      action: `Wait on ${ticketLabel(running[0])} (or steer it in chat).`,
+      detail: ctx.blurb ?? ctx.summary,
+    });
+  } else if (queued[0] != null) {
+    const ctx = contextFor(queued[0], contexts);
+    startHere = formatStartHere({
+      action: `Nothing to tap — queue will drain ${ticketLabel(queued[0])}.`,
+      detail: ctx.blurb ?? ctx.summary,
+    });
+  } else {
+    startHere = formatStartHere({
+      action: "Nothing waiting — open a labeled ticket when ready.",
+    });
+  }
+  parts.push(startHere);
+
+  if (doNowCount > 0) {
+    const cards = [
+      ...needsYou.map((job, i) => {
+        const ctx = contextFor(job, contexts);
+        const links = collectJobLinks(job);
+        const rank = i + 1;
+        briefItems.push({
+          ticketId: ticketLabel(job),
+          status: job.status,
+          section: "do_now",
+          rank,
+          ...(ctx.summary ? { summary: ctx.summary } : {}),
+          ...(ctx.blurb ? { blurb: ctx.blurb } : {}),
+          ...(job.priority ? { priority: job.priority } : {}),
+          ...(links.find((l) => /\/pull\//i.test(l.url))?.url
+            ? { prUrl: links.find((l) => /\/pull\//i.test(l.url))!.url }
+            : {}),
+          ...(ticketIssueUrl(ticketLabel(job), job.repoUrl)
+            ? { issueUrl: ticketIssueUrl(ticketLabel(job), job.repoUrl) }
+            : {}),
+          ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+          ...(job.branch ? { branch: job.branch } : {}),
+          ...(job.agentId ? { agentId: job.agentId } : {}),
+        });
+        return actionableCard({
+          ticket: ticketLabel(job),
+          links,
+          rank,
+          summary: ctx.summary,
+          blurb: ctx.blurb,
+          priority: job.priority,
+          spendLine: spendForTicket(ticketLabel(job), spend),
+        });
+      }),
+      ...paused.map((job, i) => {
+        const ctx = contextFor(job, contexts);
+        const links = collectJobLinks(job);
+        const rank = needsYou.length + i + 1;
+        briefItems.push({
+          ticketId: ticketLabel(job),
+          status: job.status,
+          section: "do_now",
+          rank,
+          ...(ctx.summary || job.detail
+            ? { summary: ctx.summary ?? shortSummary(job.detail) }
+            : {}),
+          ...(ctx.blurb ? { blurb: ctx.blurb } : {}),
+          ...(job.priority ? { priority: job.priority } : {}),
+          ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+        });
+        return actionableCard({
+          ticket: ticketLabel(job),
+          links,
+          rank,
+          summary: ctx.summary ?? shortSummary(job.detail),
+          blurb: ctx.blurb,
+          priority: job.priority,
+          trailingHtml: esc("Budget pause"),
+          spendLine: spendForTicket(ticketLabel(job), spend),
+        });
+      }),
+    ];
+    parts.push(
+      `${section("Do now")}\n${esc("In this order — start at 1.")}\n\n${spacedCards(...cards)}`,
+    );
+  }
 
   if (ready.length > 0) {
-    lines.push("", "Pull requests ready:");
-    for (const job of ready) {
-      lines.push(`- ${ticketLabel(job)} — ${job.detail}`);
-    }
+    const cards = ready.map((job, i) => {
+      const ctx = contextFor(job, contexts);
+      const links = collectJobLinks(job);
+      const rank = i + 1;
+      const prUrl =
+        links.find((l) => /\/pull\//i.test(l.url))?.url ??
+        (/\/pull\//i.test(job.detail) ? job.detail : undefined);
+      briefItems.push({
+        ticketId: ticketLabel(job),
+        status: job.status,
+        section: "review",
+        rank,
+        ...(ctx.summary ? { summary: ctx.summary } : {}),
+        ...(ctx.blurb ? { blurb: ctx.blurb } : {}),
+        ...(job.priority ? { priority: job.priority } : {}),
+        ...(prUrl ? { prUrl } : {}),
+        ...(ticketIssueUrl(ticketLabel(job), job.repoUrl)
+          ? { issueUrl: ticketIssueUrl(ticketLabel(job), job.repoUrl) }
+          : {}),
+        ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+        ...(job.branch ? { branch: job.branch } : {}),
+        ...(job.agentId ? { agentId: job.agentId } : {}),
+      });
+      return actionableCard({
+        ticket: ticketLabel(job),
+        links,
+        rank,
+        summary: ctx.summary,
+        blurb: ctx.blurb,
+        priority: job.priority,
+        spendLine: spendForTicket(ticketLabel(job), spend),
+      });
+    });
+    parts.push(
+      `${section("Review when ready")}\n${esc("In this order — start at 1 (priority first, then oldest).")}\n\n${spacedCards(...cards)}`,
+    );
   }
 
-  if (queued.length > 0) {
-    lines.push("", "Waiting in line:");
-    for (const job of queued) {
-      lines.push(`- ${ticketLabel(job)}`);
-    }
+  const laterCards: string[] = [];
+  for (const job of running) {
+    const ctx = contextFor(job, contexts);
+    const links = collectJobLinks(job);
+    briefItems.push({
+      ticketId: ticketLabel(job),
+      status: job.status,
+      section: "later",
+      ...(ctx.summary ? { summary: ctx.summary } : {}),
+      ...(ctx.blurb ? { blurb: ctx.blurb } : {}),
+      ...(job.priority ? { priority: job.priority } : {}),
+      ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+      ...(job.branch ? { branch: job.branch } : {}),
+      ...(job.agentId ? { agentId: job.agentId } : {}),
+    });
+    laterCards.push(
+      actionableCard({
+        ticket: ticketLabel(job),
+        links,
+        summary: ctx.summary,
+        blurb: ctx.blurb,
+        priority: job.priority,
+        trailingHtml: esc("Working now"),
+        spendLine: spendForTicket(ticketLabel(job), spend),
+      }),
+    );
   }
-
-  if (running.length > 0) {
-    lines.push("", "Working now:");
-    for (const job of running) {
-      lines.push(`- ${ticketLabel(job)}`);
-    }
+  for (const job of queued) {
+    const ctx = contextFor(job, contexts);
+    const links = collectJobLinks(job);
+    briefItems.push({
+      ticketId: ticketLabel(job),
+      status: job.status,
+      section: "later",
+      ...(ctx.summary ? { summary: ctx.summary } : {}),
+      ...(ctx.blurb ? { blurb: ctx.blurb } : {}),
+      ...(job.priority ? { priority: job.priority } : {}),
+      ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+    });
+    laterCards.push(
+      actionableCard({
+        ticket: ticketLabel(job),
+        links,
+        summary: ctx.summary,
+        blurb: ctx.blurb,
+        priority: job.priority,
+        trailingHtml: esc("Queued"),
+        spendLine: spendForTicket(ticketLabel(job), spend),
+      }),
+    );
   }
-
-  if (needsYou.length > 0) {
-    lines.push("", "Needs your decision:");
-    for (const job of needsYou) {
-      lines.push(`- ${ticketLabel(job)} — ${job.detail.slice(0, 120)}`);
-    }
+  for (const item of digests) {
+    briefItems.push({
+      ticketId: item.outcome,
+      status: "digest",
+      section: "later",
+      summary: shortSummary(
+        item.reason ? `${item.title} (${item.reason})` : item.title,
+      ),
+      blurb: shortSummary(item.body.replace(/\s+/g, " "), 220),
+      ...(item.priority ? { priority: item.priority } : {}),
+    });
+    laterCards.push(
+      actionableCard({
+        ticket: item.outcome,
+        summary: shortSummary(
+          item.reason ? `${item.title} (${item.reason})` : item.title,
+        ),
+        blurb: shortSummary(item.body.replace(/\s+/g, " "), 220),
+        priority: item.priority,
+      }),
+    );
   }
-
-  if (paused.length > 0) {
-    lines.push("", "Paused for budget:");
-    for (const job of paused) {
-      lines.push(`- ${ticketLabel(job)} — ${job.detail}`);
-    }
-  }
-
-  if (digests.length > 0) {
-    lines.push("", "Held since last briefing:");
-    for (const item of digests) {
-      const why = item.reason ? ` — ${item.reason}` : "";
-      lines.push(`- [${item.outcome}] ${item.title}${why}`);
-      const preview = item.body.replace(/\s+/g, " ").slice(0, 160);
-      if (preview) lines.push(`  ${preview}`);
-    }
+  if (laterCards.length > 0) {
+    parts.push(
+      `${section("Later / in flight")}\n\n${spacedCards(...laterCards)}`,
+    );
   }
 
   log.info("briefing", "Sending morning briefing", {
+    doNow: doNowCount,
     ready: ready.length,
-    needsYou: needsYou.length,
-    running: running.length,
-    queued: queued.length,
-    digests: digests.length,
-    daySpendUsd,
-    monthSpendUsd,
+    later: laterCount,
+    cursorMonthUsd: spend.cursorMonthUsd,
+    typesafeMonthUsd: spend.typesafeMonthUsd,
   });
 
   await notifier.notify({
     title: "Morning briefing",
-    body: lines.join("\n"),
+    body: blocks(...parts),
+    bodyIsHtml: true,
   });
 
+  await saveLastBrief({
+    sentAt: new Date().toISOString(),
+    items: briefItems,
+  });
   await markDigestsDelivered(digests.map((d) => d.id));
 }

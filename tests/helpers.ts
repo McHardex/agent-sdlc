@@ -203,6 +203,34 @@ export const scriptedSystemOne: SystemOneFn = async ({ state, questions }) => {
     };
   }
 
+  if (role === "manager_brief_follow_up") {
+    const replyText = String((state as { text?: string }).text ?? "").toLowerCase();
+    const hinted = (state as { hintedTicketId?: string | null }).hintedTicketId;
+    const items = (state as { items?: Array<{ ticketId: string }> }).items ?? [];
+    // Brief chat is Q&A-only — scripted Jev prefers answer (manager may remap legacy actions).
+    let action = "answer";
+    if (/^(ok|thanks|ty|👍|hello|hi|hey)[.!]*$/.test(replyText.trim())) {
+      action = "ignore";
+    } else if (
+      !hinted &&
+      items.length > 1 &&
+      !items.some((i) => replyText.includes(i.ticketId.toLowerCase())) &&
+      !/\b(gh-\d+|pr\s*#?\s*\d+|#\d+)\b/.test(replyText)
+    ) {
+      action = "clarify";
+    }
+    return {
+      answers: {
+        action: {
+          type: "choice",
+          choice: action,
+          confidence: 0.9,
+          probabilities: { [action]: 0.9 },
+        },
+      },
+    };
+  }
+
   if (role === "manager_coder_model") {
     const t = text.toLowerCase();
     const band = /figma|refactor|architect|redesign/.test(t)

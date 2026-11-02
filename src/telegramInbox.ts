@@ -11,6 +11,7 @@ import { memory } from "./memory.ts";
 import { processHumanReply } from "./processHumanReply.ts";
 import { resolveCoder } from "./resolveCoder.ts";
 import { decodeChoiceCallback } from "./telegramNotifier.ts";
+import { resolveTelegramMessageText } from "./telegramVoice.ts";
 import { log } from "./log.ts";
 
 const OFFSET_FILE = () => path.join(dataRoot(), "telegram-offset.json");
@@ -40,6 +41,9 @@ type TelegramUpdate = {
     text?: string;
     chat?: { id?: number };
     from?: { is_bot?: boolean };
+    voice?: { file_id: string; duration?: number; mime_type?: string };
+    audio?: { file_id: string; duration?: number; mime_type?: string };
+    video_note?: { file_id: string; duration?: number };
   };
   callback_query?: {
     id: string;
@@ -122,11 +126,25 @@ export function startTelegramInbox(): void {
               continue;
             }
             try {
+              if (decoded.kind === "type_more") {
+                await plugs.notifier.notify({
+                  title: "Type your answer",
+                  body: [
+                    `Ticket: ${decoded.ticketId}`,
+                    "",
+                    "Reply in this chat with your decision (and any extra facts).",
+                    "Buttons stay valid until you answer or Skip.",
+                  ].join("\n"),
+                  ticketId: decoded.ticketId,
+                });
+                log.info("telegram-inbox", "Handled Type instead", {
+                  ticket: decoded.ticketId,
+                });
+                continue;
+              }
               const result = await processHumanReply({
                 text:
-                  decoded.kind === "dismiss"
-                    ? "skip this"
-                    : decoded.value,
+                  decoded.kind === "dismiss" ? "skip this" : decoded.value,
                 source: "telegram",
                 memory,
                 jev: plugs.jev,
@@ -151,7 +169,7 @@ export function startTelegramInbox(): void {
           }
 
           const msg = update.message;
-          if (!msg?.text || msg.from?.is_bot) continue;
+          if (!msg || msg.from?.is_bot) continue;
           if (String(msg.chat?.id ?? "") !== allowedChat) {
             log.info("telegram-inbox", "Ignored message from other chat", {
               chatId: msg.chat?.id ?? null,
@@ -160,19 +178,45 @@ export function startTelegramInbox(): void {
           }
 
           try {
+            const resolved = await resolveTelegramMessageText({
+              botToken: token,
+              message: msg,
+            });
+            if (!resolved) continue;
+
+            if (resolved.via === "voice") {
+              await plugs.notifier.notify({
+                title: "Heard you",
+                body: `Transcript:\n${resolved.text}`,
+              });
+            }
+
             const result = await processHumanReply({
-              text: msg.text,
+              text: resolved.text,
               source: "telegram",
               memory,
               jev: plugs.jev,
               notifier: plugs.notifier,
               ...(coder ? { coder } : {}),
             });
-            log.info("telegram-inbox", "Handled reply", result);
-          } catch (error) {
-            log.error("telegram-inbox", "Failed to process reply", {
-              error: error instanceof Error ? error.message : String(error),
+            log.info("telegram-inbox", "Handled reply", {
+              ...result,
+              via: resolved.via,
             });
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            log.error("telegram-inbox", "Failed to process reply", {
+              error: message,
+            });
+            try {
+              await plugs.notifier.notify({
+                title: "Could not process that",
+                body: message.slice(0, 400),
+              });
+            } catch {
+              // ignore notify failure
+            }
           }
         }
       } catch (error) {

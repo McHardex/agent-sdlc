@@ -64,4 +64,25 @@ describe("routeAttention", () => {
       expect(await listPendingDigests()).toHaveLength(0);
     });
   });
+
+  it("force-pings needs_you / pr_opened / paused_budget even if Jev says digest", async () => {
+    await withIsolatedData(async () => {
+      const notifier = notifierStub();
+      for (const outcome of ["needs_you", "pr_opened", "paused_budget"] as const) {
+        notifier.titles.length = 0;
+        const judgment = await routeAttention({
+          jev: jevWithNotify(scriptedJev(), () => "digest"),
+          notifier,
+          outcome,
+          title: `Force ${outcome}`,
+          body: "must interrupt",
+          scope: "test",
+        });
+        expect(judgment.action).toBe("now");
+        expect(judgment.reason).toContain("force-now");
+        expect(notifier.titles).toContain(`Force ${outcome}`);
+        expect(await listPendingDigests()).toHaveLength(0);
+      }
+    });
+  });
 });

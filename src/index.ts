@@ -33,6 +33,10 @@ app.post("/api/github/webhook", async (req, res) => {
   const secret = settings.githubWebhookSecret;
   if (!secret) {
     log.warn("github-webhook", "Webhook hit but no secret configured");
+    const { alertWebhookFailure } = await import("./webhookHealth.ts");
+    await alertWebhookFailure(
+      "Webhook received but no secret is configured on this profile (503).",
+    );
     res.status(503).json({ ok: false, error: "webhooks not configured" });
     return;
   }
@@ -43,6 +47,10 @@ app.post("/api/github/webhook", async (req, res) => {
   const signature = req.header("x-hub-signature-256") ?? undefined;
   if (!verifyGithubSignature({ rawBody, signatureHeader: signature, secret })) {
     log.warn("github-webhook", "Bad signature — ignoring");
+    const { alertWebhookFailure } = await import("./webhookHealth.ts");
+    await alertWebhookFailure(
+      "Bad webhook signature (401). GitHub secret may not match the operator profile.",
+    );
     res.status(401).json({ ok: false, error: "bad signature" });
     return;
   }

@@ -156,7 +156,7 @@ describe("runJob + Jev", () => {
     });
   });
 
-  it("holds digest notify until morning briefing", async () => {
+  it("force-pings needs_you even when Jev would digest (F4)", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const notifier = notifierStub();
@@ -178,21 +178,12 @@ describe("runJob + Jev", () => {
         ticketId: "GH-103",
       });
 
-      expect(notifier.titles).toHaveLength(0);
-      const pending = await listPendingDigests();
-      expect(pending.length).toBeGreaterThan(0);
-      expect(pending[0]?.outcome).toBe("needs_you");
-
-      await sendMorningBriefing({ memory, notifier });
-
-      expect(notifier.titles).toContain("Morning briefing");
-      expect(notifier.bodies[0]).toMatch(/Held since last briefing/);
-      expect(notifier.bodies[0]).toMatch(/GH-103|Which logo|needs_you/);
+      expect(notifier.titles).toContain("I need a decision from you");
       expect(await listPendingDigests()).toHaveLength(0);
     });
   });
 
-  it("opens a PR when Jev says ready_to_code and notify is silent", async () => {
+  it("force-pings PR ready even when Jev would stay silent (F5)", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const notifier = notifierStub();
@@ -216,7 +207,7 @@ describe("runJob + Jev", () => {
 
       expect(result.status).toBe("pr_opened");
       expect(result.detail).toMatch(/pull\/\d+/);
-      expect(notifier.titles).toHaveLength(0);
+      expect(notifier.titles).toContain("PR ready for your review");
     });
   });
 });

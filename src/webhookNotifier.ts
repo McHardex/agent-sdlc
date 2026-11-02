@@ -5,6 +5,7 @@
  */
 import type { NotifierPort } from "./ports.ts";
 import { log } from "./log.ts";
+import { htmlToPlain } from "./telegramFormat.ts";
 
 export function createWebhookNotifier({
   url,
@@ -18,18 +19,23 @@ export function createWebhookNotifier({
   }
 
   return {
-    async notify({ title, body }) {
+    async notify({ title, body, bodyIsHtml }) {
+      const plain = bodyIsHtml ? htmlToPlain(body) : body;
       log.info("notify", "Sending alert", {
         title,
-        preview: body.slice(0, 200),
+        preview: plain.slice(0, 200),
       });
       // Always print the full payload — observability if the sink is down.
-      console.log(`NOTIFY → ${title}\n${body}\n`);
+      console.log(`NOTIFY → ${title}\n${plain}\n`);
       try {
         const res = await fetchImpl(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, body, text: `${title}\n${body}` }),
+          body: JSON.stringify({
+            title,
+            body: plain,
+            text: `${title}\n${plain}`,
+          }),
         });
         if (!res.ok) {
           log.warn("notify", "Alert webhook failed", {
