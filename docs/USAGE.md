@@ -26,6 +26,10 @@ Hosting comes later. Same app, laptop first.
 
 Webhooks still return HTTP 200 when paused/stopped — we just don’t enqueue work.
 
+## Concurrent coder slots
+
+The operator GUI (profile form on **http://localhost:3000/**) exposes **Concurrent coding slots** as `maxConcurrentCoders`: how many Cloud Agents may code at once for that profile. The default is **3** (you can set **1–10**). When every slot is busy, new tickets wait for a free slot; priority and stack dependencies still decide which jobs fill the slots.
+
 ## Secrets & notify
 
 - Prefer keys in `.env`.
