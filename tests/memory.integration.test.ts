@@ -195,6 +195,32 @@ describe("reconcilePullRequests", () => {
       "pr_closed",
     );
   });
+
+  it("does not close watched PRs when merge lookup throws (e.g. missing auth)", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/11",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-11",
+      repoUrl: "https://github.com/a/b.git",
+      branch: "agent/11",
+    });
+
+    const result = await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () => {
+        throw new Error("No GitHub auth: run `gh auth login` or set GITHUB_TOKEN");
+      },
+    });
+
+    expect(result.closed).toHaveLength(0);
+    expect(latestByTicketId(memory.rows).get("GH-11")?.status).toBe(
+      "pr_opened",
+    );
+  });
 });
 
 describe("compactMemory + per-workspace budget", () => {
