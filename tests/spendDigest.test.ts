@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recordPrSpend, recordTypesafeSpend } from "../src/budget.ts";
 import {
+  formatSpendTodayLine,
   getSpendDigest,
   isValidSpendDigest,
   parseSpendDigest,
@@ -9,6 +10,7 @@ import {
   spendDigestHint,
   SpendDigestSchema,
   SPEND_DIGEST_TOP_TICKETS,
+  SPEND_TODAY_TITLE,
 } from "../src/spendDigest.ts";
 import { withIsolatedData } from "./helpers.ts";
 
@@ -224,6 +226,36 @@ describe("spendBreakdownToDigest", () => {
   });
 });
 
+describe("formatSpendTodayLine", () => {
+  it("uses the exact operator title constant", () => {
+    expect(SPEND_TODAY_TITLE).toBe("Spend today");
+  });
+
+  it("summarizes day spend, top tickets, and hint", () => {
+    const line = formatSpendTodayLine({
+      dayUsd: 1.25,
+      topTickets: [
+        { ticketId: "GH-59", usd: 0.8 },
+        { ticketId: "GH-47", usd: 0.45 },
+      ],
+      hint: "Under daily cap.",
+    });
+    expect(line).toBe(
+      "$1.25 · Top: GH-59, GH-47 · Under daily cap.",
+    );
+  });
+
+  it("omits top tickets when none qualify", () => {
+    expect(
+      formatSpendTodayLine({
+        dayUsd: 0,
+        topTickets: [],
+        hint: "No spend recorded today.",
+      }),
+    ).toBe("$0 · No spend recorded today.");
+  });
+});
+
 describe("getSpendDigest", () => {
   it("returns an empty valid digest when the ledger is fresh", async () => {
     await withIsolatedData(async () => {
@@ -261,6 +293,9 @@ describe("getSpendDigest", () => {
       ]);
       expect(digest.hint).toBe("Under daily cap.");
       expect(isValidSpendDigest(digest)).toBe(true);
+      expect(formatSpendTodayLine(digest)).toBe(
+        "$1.25 · Top: GH-59, GH-47 · Under daily cap.",
+      );
     });
   });
 });

@@ -3,6 +3,7 @@
  */
 import type { JobRecord, MemoryPort } from "./ports.ts";
 import { getSpendBreakdown } from "./budget.ts";
+import { formatSpendTodaySection } from "./spendDigest.ts";
 import { listPendingDigests } from "./digest.ts";
 import { contextFor, enrichJobContexts } from "./briefingEnrich.ts";
 import {
@@ -99,7 +100,9 @@ export async function buildFactoryStatusBody(
     ),
   ].join("\n");
 
-  const parts: string[] = [`${glance}\n\n${await formatSpendSection()}`];
+  const parts: string[] = [
+    `${glance}\n\n${await formatSpendTodaySection()}\n\n${await formatSpendSection()}`,
+  ];
 
   let startHere: string;
   if (needsYou[0] != null) {

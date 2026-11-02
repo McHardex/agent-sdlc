@@ -1,9 +1,13 @@
 /**
  * Operator spend digest — schema, validation, and boot-safe store helper (GH-59).
- * Operator surface ("Spend today") lands in a later stack layer.
  */
 import { z } from "zod";
 import { DAILY_CAP_USD, getSpendBreakdown } from "./budget.ts";
+import { formatUsdAmount } from "./humanBrief.ts";
+import { esc, section } from "./telegramFormat.ts";
+
+/** Operator-facing digest title (exact product string). */
+export const SPEND_TODAY_TITLE = "Spend today";
 
 export const SpendDigestTicketSchema = z.object({
   ticketId: z.string().trim().min(1, "ticketId is required"),
@@ -108,4 +112,22 @@ export async function getSpendDigest(): Promise<SpendDigest> {
   } catch {
     return EMPTY_DIGEST;
   }
+}
+
+/** One short plain-text line summarizing a validated digest. */
+export function formatSpendTodayLine(digest: SpendDigest): string {
+  const parts: string[] = [formatUsdAmount(digest.dayUsd)];
+  if (digest.topTickets.length > 0) {
+    parts.push(
+      `Top: ${digest.topTickets.map((t) => t.ticketId).join(", ")}`,
+    );
+  }
+  parts.push(digest.hint);
+  return parts.join(" · ");
+}
+
+/** Telegram HTML block: title + one digest line from the live ledger. */
+export async function formatSpendTodaySection(): Promise<string> {
+  const digest = await getSpendDigest();
+  return `${section(SPEND_TODAY_TITLE)}\n${esc(formatSpendTodayLine(digest))}`;
 }

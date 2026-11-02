@@ -25,6 +25,11 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
+import {
+  formatSpendTodayLine,
+  getSpendDigest,
+  SPEND_TODAY_TITLE,
+} from "./spendDigest.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -54,6 +59,7 @@ async function statusPayload() {
       agentUrl,
     };
   });
+  const spendDigest = await getSpendDigest();
   return {
     ok: true,
     active,
@@ -62,6 +68,10 @@ async function statusPayload() {
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
     recentJobs,
+    spendToday: {
+      title: SPEND_TODAY_TITLE,
+      line: formatSpendTodayLine(spendDigest),
+    },
   };
 }
 
@@ -856,7 +866,16 @@ function renderStatus(data) {
   badge.className = "state " + st;
   document.getElementById("wsName").textContent = data.workspace.name;
   const p = data.plugs;
+  const spendLine =
+    data.spendToday && typeof data.spendToday.line === "string"
+      ? data.spendToday.line
+      : "—";
   const rows = [
+    [
+      data.spendToday?.title || "Spend today",
+      spendLine,
+      "Today's Cursor spend from the budget ledger — same digest as Telegram factory status.",
+    ],
     ["Profile", p.workspace, "Which settings bundle is active right now."],
     ["Code repo", p.codingRepoUrl || "—", "The GitHub repository Cloud Agents open pull requests against."],
     ["Ticket source", p.tickets, "Where new work is listed — usually GitHub Issues on that repo, or Jira."],
