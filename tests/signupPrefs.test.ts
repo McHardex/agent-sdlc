@@ -10,11 +10,16 @@ import {
   safeParseSignupPrefs,
   saveSignupPrefs,
   SignupPrefsSchema,
+  signupCtaColorClass,
 } from "../src/signupPrefs.ts";
 import { getActive, workspaceDir } from "../src/workspace.ts";
 import { withIsolatedData } from "./helpers.ts";
 
 describe("SignupPrefs schema", () => {
+  it("maps brand blue to the operator signup CTA class", () => {
+    expect(signupCtaColorClass("brand blue")).toBe("brand-blue");
+  });
+
   it("accepts the human-confirmed brand blue + Sign up defaults", () => {
     const prefs = parseSignupPrefs(DEFAULT_SIGNUP_PREFS);
     expect(prefs).toEqual({

@@ -12,6 +12,12 @@ export const SIGNUP_CTA_COLORS = ["brand blue"] as const;
 
 export type SignupCtaColor = (typeof SIGNUP_CTA_COLORS)[number];
 
+/** CSS hook for operator UI — maps validated tokens to surface classes. */
+export function signupCtaColorClass(ctaColor: SignupCtaColor): string {
+  if (ctaColor === "brand blue") return "brand-blue";
+  return "brand-blue";
+}
+
 export const SignupPrefsSchema = z.object({
   ctaColor: z
     .string()

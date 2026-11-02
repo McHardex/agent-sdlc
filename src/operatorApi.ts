@@ -25,6 +25,7 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
+import { loadSignupPrefs, signupCtaColorClass } from "./signupPrefs.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -39,6 +40,7 @@ async function statusPayload() {
   const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
+  const signupPrefs = await loadSignupPrefs();
   const recentJobs = jobs.slice(0, 12).map((job) => {
     const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
       ? job.detail
@@ -62,6 +64,8 @@ async function statusPayload() {
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
     recentJobs,
+    signupPrefs,
+    signupCtaClass: signupCtaColorClass(signupPrefs.ctaColor),
   };
 }
 
@@ -381,6 +385,28 @@ const OPERATOR_HTML = `<!DOCTYPE html>
   button:hover:not(:disabled) { border-color: var(--ink); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:hover:not(:disabled) { filter: brightness(1.06); border-color: var(--accent); }
+  button.signup-cta.brand-blue {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    pointer-events: none;
+  }
+  .signup-cta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 1rem;
+    margin: 1.15rem 0 0;
+    padding-top: 1rem;
+    border-top: 1px dashed var(--line);
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .signup-cta-line .via {
+    flex: 1;
+    min-width: 10rem;
+    line-height: 1.35;
+  }
   button.go { background: var(--go); border-color: var(--go); color: #fff; }
   button.pause { background: #f5e8b8; border-color: #d4b84a; color: #3d3008; }
   button.stop { background: var(--panel); border-color: var(--stop); color: var(--stop); }
@@ -639,6 +665,10 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     <h2>Right now</h2>
     <p class="why">What this profile is using. Hover the ? next to each label for a plain-English explanation. Gaps usually mean something is missing in Settings below.</p>
     <ul id="plugs" class="status-list"><li><span class="k">Status</span><span class="v">Loading…</span></li></ul>
+    <div class="signup-cta-line" id="signupCtaLine">
+      <button type="button" id="signupCtaBtn" class="signup-cta brand-blue" disabled aria-disabled="true">Sign up</button>
+      <span class="via" id="signupCtaVia">Signup CTA from loadSignupPrefs…</span>
+    </div>
     <h3 style="font-size:1rem;font-weight:650;margin:1.35rem 0 0.35rem;letter-spacing:-0.01em">Remembered jobs</h3>
     <p class="why">Latest status per ticket on this profile — not just a count.</p>
     <ul id="jobsList" class="jobs"></ul>
@@ -882,6 +912,15 @@ function renderStatus(data) {
       "</span></li>"
     );
   }).join("");
+
+  const sp = data.signupPrefs || { ctaLabel: "Sign up", ctaColor: "brand blue" };
+  const ctaBtn = document.getElementById("signupCtaBtn");
+  ctaBtn.textContent = sp.ctaLabel;
+  ctaBtn.className = "signup-cta " + (data.signupCtaClass || "brand-blue");
+  document.getElementById("signupCtaVia").textContent =
+    "Signup CTA · " +
+    sp.ctaColor +
+    " · loaded via loadSignupPrefs (signupPrefs.json)";
 
   const jobs = Array.isArray(data.recentJobs) ? data.recentJobs : [];
   const list = document.getElementById("jobsList");
