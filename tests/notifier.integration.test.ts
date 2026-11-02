@@ -55,10 +55,12 @@ describe("createTelegramNotifier", () => {
         inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
       };
     };
-    const row = body.reply_markup?.inline_keyboard[0] ?? [];
-    expect(row.map((b) => b.text)).toEqual(["blue", "Skip"]);
-    expect(row[0]?.callback_data).toBe("a:GH-1:blue");
-    expect(row[1]?.callback_data).toBe("d:GH-1:skip");
+    const rows = body.reply_markup?.inline_keyboard ?? [];
+    // Answers and controls are separate rows (Skip / Type instead… on the control row).
+    expect(rows[0]?.map((b) => b.text)).toEqual(["blue"]);
+    expect(rows[0]?.[0]?.callback_data).toBe("a:GH-1:blue");
+    expect(rows[1]?.map((b) => b.text)).toEqual(["Skip"]);
+    expect(rows[1]?.[0]?.callback_data).toBe("d:GH-1:skip");
   });
 });
 
