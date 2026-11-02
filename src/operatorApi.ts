@@ -1,5 +1,5 @@
 /**
- * Operator JSON API + HTML UI for workspaces and start/pause/stop.
+ * Operator JSON API + HTML UI for workspaces, start/pause/stop, and signup settings.
  * Localhost only for v1 — no auth.
  */
 import type { Express, Request, Response } from "express";
@@ -25,6 +25,11 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
+import {
+  getSignupSettings,
+  setSignupSettings,
+} from "./signupSettingsStore.ts";
+import { ZodError } from "zod";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -54,6 +59,7 @@ async function statusPayload() {
       agentUrl,
     };
   });
+  const signupSettings = await getSignupSettings();
   return {
     ok: true,
     active,
@@ -62,6 +68,7 @@ async function statusPayload() {
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
     recentJobs,
+    signupSettings,
   };
 }
 
@@ -260,6 +267,38 @@ export function mountOperatorRoutes(app: Express) {
       res.json({ ok: true, alerts: summary.alerts });
     } catch (error) {
       const message = error instanceof Error ? error.message : "notify failed";
+      sendError(res, 500, message);
+    }
+  });
+
+  app.get("/api/operator/signup-settings", async (_req, res) => {
+    try {
+      const signupSettings = await getSignupSettings();
+      res.json({ ok: true, signupSettings });
+    } catch (error) {
+      log.error("operator", "signup-settings get failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "signup-settings failed");
+    }
+  });
+
+  app.put("/api/operator/signup-settings", async (req, res) => {
+    try {
+      const signupSettings = await setSignupSettings(req.body ?? {});
+      res.json({ ok: true, signupSettings });
+    } catch (error) {
+      if (error instanceof ZodError) {
+        sendError(
+          res,
+          400,
+          error.issues.map((i) => i.message).join("; ") ||
+            "invalid signup settings",
+        );
+        return;
+      }
+      const message =
+        error instanceof Error ? error.message : "signup-settings save failed";
       sendError(res, 500, message);
     }
   });
@@ -561,6 +600,12 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     color: var(--muted);
   }
   label input, label select { font-size: 0.92rem; color: var(--ink); width: 100%; }
+  label.check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  label.check input { width: auto; }
   .field-note {
     font-size: 0.78rem;
     line-height: 1.35;
@@ -643,6 +688,21 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     <p class="why">Latest status per ticket on this profile — not just a count.</p>
     <ul id="jobsList" class="jobs"></ul>
     <p id="jobsEmpty" class="jobs-empty" hidden>Jobs list is empty — Start the manager to fill it.</p>
+  </section>
+
+  <section>
+    <h2>Signup settings</h2>
+    <form id="signupSettingsForm">
+      <div class="grid">
+        <label class="check"><input type="checkbox" name="enabled" /> enabled</label>
+        <label class="check"><input type="checkbox" name="requireEmailVerify" /> requireEmailVerify</label>
+        <label>defaultPlanId <input name="defaultPlanId" required maxlength="64" /></label>
+      </div>
+      <div class="row" style="margin-top:0.85rem">
+        <button type="submit" class="primary">Save signup settings</button>
+      </div>
+      <div id="signupSettingsMsg" class="msg"></div>
+    </form>
   </section>
 
   <section>
@@ -930,9 +990,22 @@ function renderStatus(data) {
   }
 
   fillSettings(data.workspace);
+  fillSignupSettings(data.signupSettings);
   document.getElementById("btnStart").disabled = st === "running";
   document.getElementById("btnPause").disabled = st !== "running";
   document.getElementById("btnStop").disabled = st === "stopped";
+}
+
+let signupSettingsDirty = false;
+
+function fillSignupSettings(settings, force) {
+  const form = document.getElementById("signupSettingsForm");
+  if (!form || !settings) return;
+  if (signupSettingsDirty && !force) return;
+  form.enabled.checked = Boolean(settings.enabled);
+  form.requireEmailVerify.checked = Boolean(settings.requireEmailVerify);
+  form.defaultPlanId.value = settings.defaultPlanId ?? "";
+  signupSettingsDirty = false;
 }
 
 async function refreshWorkspaces(activeId) {
@@ -1045,6 +1118,28 @@ document.getElementById("btnTestNotify").onclick = async () => {
     const data = await api("/api/operator/test-notify", { method: "POST", body: "{}" });
     setMsg("settingsMsg", "Test sent via " + data.alerts + ".", true);
   } catch (e) { setMsg("settingsMsg", e.message, false); }
+};
+
+const signupForm = document.getElementById("signupSettingsForm");
+signupForm.addEventListener("input", () => { signupSettingsDirty = true; });
+signupForm.addEventListener("change", () => { signupSettingsDirty = true; });
+signupForm.onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    setMsg("signupSettingsMsg", "");
+    const form = ev.target;
+    const body = {
+      enabled: Boolean(form.enabled.checked),
+      requireEmailVerify: Boolean(form.requireEmailVerify.checked),
+      defaultPlanId: form.defaultPlanId.value.trim(),
+    };
+    const data = await api("/api/operator/signup-settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    fillSignupSettings(data.signupSettings, true);
+    setMsg("signupSettingsMsg", "Saved.", true);
+  } catch (e) { setMsg("signupSettingsMsg", e.message, false); }
 };
 
 refresh().catch((e) => setMsg("runMsg", e.message, false));

@@ -1,6 +1,6 @@
 /**
- * Signup settings — persistence shape and validation only (GH-42 layer 1).
- * Storage I/O, operator wiring, and UI land in later stack layers.
+ * Signup settings — persistence shape and validation (GH-42 layer 1).
+ * Storage: signupSettingsStore. Operator surface: operatorApi.
  */
 import { z } from "zod";
 

@@ -1,6 +1,6 @@
 /**
  * Signup settings persistence — validated read/write under `.data` (GH-42 layer 2).
- * Operator GUI / factory status wiring lands in layer 3.
+ * Operator GUI reads/writes via getSignupSettings / setSignupSettings (layer 3).
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
