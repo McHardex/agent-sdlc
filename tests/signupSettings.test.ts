@@ -1,12 +1,19 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  createMemorySignupSettingsStore,
   DEFAULT_SIGNUP_SETTINGS,
   isValidSignupSettings,
+  loadSignupSettings,
   parseSignupSettings,
   safeParseSignupSettings,
+  saveSignupSettings,
   SignupSettingsSchema,
   tryParseSignupSettings,
 } from "../src/signupSettings.ts";
+import { getActive, workspaceDir } from "../src/workspace.ts";
+import { withIsolatedData } from "./helpers.ts";
 
 describe("SignupSettings schema", () => {
   it("accepts the default persistence shape", () => {
@@ -75,5 +82,88 @@ describe("SignupSettings schema", () => {
     expect(
       SignupSettingsSchema.safeParse(DEFAULT_SIGNUP_SETTINGS).success,
     ).toBe(true);
+  });
+});
+
+describe("SignupSettings read/write helper", () => {
+  it("returns defaults when the store is empty", async () => {
+    await withIsolatedData(async () => {
+      await expect(loadSignupSettings()).resolves.toEqual(
+        DEFAULT_SIGNUP_SETTINGS,
+      );
+    });
+  });
+
+  it("saves validated settings and loads them back", async () => {
+    await withIsolatedData(async () => {
+      const next = {
+        enabled: true,
+        requireEmailVerify: true,
+        defaultPlanId: "pro",
+      };
+      const saved = await saveSignupSettings(next);
+      expect(saved).toEqual(next);
+
+      const { workspaceId } = await getActive();
+      const file = path.join(workspaceDir(workspaceId), "signupSettings.json");
+      const onDisk = JSON.parse(await readFile(file, "utf8"));
+      expect(onDisk).toEqual(next);
+
+      await expect(loadSignupSettings()).resolves.toEqual(next);
+    });
+  });
+
+  it("rejects invalid writes without changing stored settings", async () => {
+    await withIsolatedData(async () => {
+      await saveSignupSettings(DEFAULT_SIGNUP_SETTINGS);
+      await expect(
+        saveSignupSettings({ enabled: true, requireEmailVerify: false }),
+      ).rejects.toThrow();
+      await expect(loadSignupSettings()).resolves.toEqual(
+        DEFAULT_SIGNUP_SETTINGS,
+      );
+    });
+  });
+
+  it("falls back to defaults when the on-disk file is corrupt", async () => {
+    await withIsolatedData(async () => {
+      const { workspaceId } = await getActive();
+      const file = path.join(workspaceDir(workspaceId), "signupSettings.json");
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, "{not-json");
+      await expect(loadSignupSettings()).resolves.toEqual(
+        DEFAULT_SIGNUP_SETTINGS,
+      );
+
+      await writeFile(
+        file,
+        JSON.stringify({ enabled: "yes", requireEmailVerify: false }),
+      );
+      await expect(loadSignupSettings()).resolves.toEqual(
+        DEFAULT_SIGNUP_SETTINGS,
+      );
+    });
+  });
+
+  it("memory store mirrors load/save validation", async () => {
+    const store = createMemorySignupSettingsStore();
+    await expect(store.load()).resolves.toEqual(DEFAULT_SIGNUP_SETTINGS);
+    await expect(
+      store.save({
+        enabled: true,
+        requireEmailVerify: false,
+        defaultPlanId: "starter",
+      }),
+    ).resolves.toEqual({
+      enabled: true,
+      requireEmailVerify: false,
+      defaultPlanId: "starter",
+    });
+    await expect(store.save({ enabled: true })).rejects.toThrow();
+    await expect(store.load()).resolves.toEqual({
+      enabled: true,
+      requireEmailVerify: false,
+      defaultPlanId: "starter",
+    });
   });
 });
