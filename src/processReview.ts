@@ -152,7 +152,17 @@ async function processReviewBody(
   }
 
   if (prUrl) {
-    const merge = await getMergeState({ prUrl });
+    let merge;
+    try {
+      merge = await getMergeState({ prUrl });
+    } catch (error) {
+      // Auth/API blip ≠ closed — leave the watch alone and retry next intake.
+      log.warn("review", "Could not read merge state — not treating as closed", {
+        prUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { status: "skipped_merge_check", detail: prUrl };
+    }
     if (!merge || merge.state !== "open") {
       log.warn("review", "Skipping follow-up — pull request is not open", {
         prUrl,

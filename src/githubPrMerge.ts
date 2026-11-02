@@ -1,9 +1,16 @@
 /**
  * Read whether an open PR has merge conflicts with its base branch.
  * GitHub often returns mergeable=null while computing — callers may retry.
+ *
+ * Return value contract:
+ * - `PrMergeState` — live GitHub snapshot
+ * - `null` — PR is gone (404) or URL is unusable / hermetic placeholder
+ * - **throws** — auth missing or API error (NOT the same as gone; callers must
+ *   leave watches alone, not write `pr_closed`)
  */
 import { resolveGithubToken } from "./githubAuth.ts";
 import { parsePullRequestUrl } from "./githubCi.ts";
+import { log } from "./log.ts";
 
 export type PrMergeState = {
   prUrl: string;
@@ -38,18 +45,12 @@ export async function getPullRequestMergeState({
 }): Promise<PrMergeState | null> {
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
-  // Hermetic / placeholder PRs — never hit GitHub (CI has no auth either).
+  // Hermetic / placeholder PRs — never hit GitHub.
   if (/github\.com\/example\b/i.test(prUrl)) return null;
 
-  let auth = token?.trim();
-  if (!auth) {
-    try {
-      auth = resolveGithubToken();
-    } catch {
-      // No token in CI / fresh clones — skip merge probe; cron can catch later.
-      return null;
-    }
-  }
+  // Missing auth must throw — returning null would look like a deleted PR and
+  // make reconcilePullRequests permanently close live watches.
+  const auth = token?.trim() || resolveGithubToken();
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
@@ -103,7 +104,11 @@ export async function getPullRequestMergeState({
   };
 }
 
-/** Wait out GitHub's mergeable=null window, then return the best state we got. */
+/**
+ * Wait out GitHub's mergeable=null window, then return the best state we got.
+ * Auth / API failures return null here so a just-opened PR is not failed for a
+ * missing token — unlike reconcile, which must not treat null-as-gone on throw.
+ */
 export async function waitForPullRequestMergeState({
   prUrl,
   attempts = 5,
@@ -119,7 +124,15 @@ export async function waitForPullRequestMergeState({
 }): Promise<PrMergeState | null> {
   let last: PrMergeState | null = null;
   for (let i = 0; i < attempts; i++) {
-    last = await getPullRequestMergeState({ prUrl, token, fetchImpl });
+    try {
+      last = await getPullRequestMergeState({ prUrl, token, fetchImpl });
+    } catch (error) {
+      log.warn("merge", "Could not probe PR merge state — skipping conflict check", {
+        prUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
     if (!last) return null;
     if (last.mergeable !== null) return last;
     if (i < attempts - 1) await sleep(delayMs);
