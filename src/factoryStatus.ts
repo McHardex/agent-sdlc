@@ -248,6 +248,12 @@ function normalizeAskText(text: string): string {
     .replace(/[\u201C\u201D]/g, '"');
 }
 
+/** Bare hi/hello — factory status card, not Manager Ask brief chat. */
+export function looksLikeSimpleGreeting(text: string): boolean {
+  const t = normalizeAskText(text);
+  return /^(hi|hello|hey|yo)\b[!.,?\s]*$/i.test(t);
+}
+
 /** Status / progress questions — answer, do not steer the coder (F1/F6). */
 export function looksLikeStatusAsk(text: string): boolean {
   const t = normalizeAskText(text);

@@ -122,7 +122,7 @@ describe("processReview", () => {
       });
       expect(result.status).toBe("needs_you");
       expect(followUps()).toBe(0);
-      expect(notifier.titles).toContain("I need a decision from you");
+      expect(notifier.titles).toContain("Decision · GH-2");
       const latest = (await memory.listJobs()).at(-1);
       expect(latest?.status).toBe("needs_you");
       expect(latest?.ticketId).toBe("GH-2");

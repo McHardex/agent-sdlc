@@ -15,6 +15,10 @@ import {
 import { needsYouChoices } from "./needsYouChoices.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
+import {
+  buildFactoryStatusBody,
+  looksLikeSimpleGreeting,
+} from "./factoryStatus.ts";
 import { understandBriefChat } from "./briefChatUnderstand.ts";
 import {
   composeBriefContinueAckHtml,
@@ -166,6 +170,41 @@ export async function processHumanReply(
     null;
 
   if (!judgment) {
+    // Bare greetings → factory status (F6). Longer asks use Manager Ask below.
+    if (looksLikeSimpleGreeting(text)) {
+      const status = await buildFactoryStatusBody(input.memory);
+      await input.notifier.notify(status);
+      return { status: "status", detail: status.title };
+    }
+
+    // Mid-run steer: nothing waiting on a decision, but a coder is live.
+    if (open.length === 0 && steerable.length > 0) {
+      return steerRunning({
+        text,
+        running: steerable,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        coder: input.coder,
+        source: input.source,
+      });
+    }
+
+    // Claimed but agentId not saved yet — tell the human instead of ignoring (F13).
+    if (open.length === 0 && claimed.length > 0 && steerable.length === 0) {
+      await input.notifier.notify({
+        title: "Coder is starting",
+        body: [
+          "A job is claimed but the cloud agent id is not ready yet — steer in a moment.",
+          "",
+          ...claimed.map((job) => `• ${job.ticketId}`),
+          "",
+          "Ask “what's running?” for a full status.",
+        ].join("\n"),
+      });
+      return { status: "starting", detail: claimed[0]?.ticketId };
+    }
+
     // Idle NL → Manager Ask understands the message from live facts (no regex).
     // needs_you path below stays first when something is open.
     if (open.length === 0) {
@@ -708,5 +747,75 @@ async function continueBriefPr(input: {
       body: `${ticketId}\n${message.slice(0, 300)}`,
     });
     return { status: "brief_continue_failed", detail: message };
+  }
+}
+
+async function steerRunning(input: {
+  text: string;
+  running: JobRecord[];
+  jobs: JobRecord[];
+  memory: MemoryPort;
+  notifier: NotifierPort;
+  coder?: CoderPort;
+  source: string;
+}): Promise<{ status: string; detail?: string }> {
+  if (!input.coder) {
+    return { status: "missing_coder" };
+  }
+
+  let target = input.running[0]!;
+  if (input.running.length > 1) {
+    const mentioned = input.running.find((job) =>
+      input.text.toLowerCase().includes((job.ticketId ?? "").toLowerCase()),
+    );
+    if (!mentioned) {
+      await input.notifier.notify({
+        title: "Which running job?",
+        body: [
+          "More than one coder is running. Mention the ticket id in your reply.",
+          "",
+          ...input.running.map(
+            (job) =>
+              `• ${job.ticketId}: ${decisionOnly(job.detail).slice(0, 100)}`,
+          ),
+        ].join("\n"),
+      });
+      return { status: "need_ticket_id" };
+    }
+    target = mentioned;
+  }
+
+  const agentId = target.agentId!;
+  const ticketId = target.ticketId!;
+  try {
+    const steered = await input.coder.steer({
+      agentId,
+      text: input.text,
+    });
+    await input.memory.saveJob({
+      eventId: `${input.source}-steer-${ticketId}-${Date.now()}`,
+      status: "running",
+      detail: target.detail,
+      createdAt: new Date().toISOString(),
+      ticketId,
+      ...carryBrief(target),
+      ...(target.repoUrl ? { repoUrl: target.repoUrl } : {}),
+      agentId,
+      ...(target.agentUrl ? { agentUrl: target.agentUrl } : {}),
+      ...(target.branch ? { branch: target.branch } : {}),
+      ...(target.activeRunId ? { activeRunId: target.activeRunId } : {}),
+    });
+    await input.notifier.notify({
+      title: "Steered the coder",
+      body: `${ticketId}\n${steered.delivery}.`,
+    });
+    return { status: "steered", detail: ticketId };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await input.notifier.notify({
+      title: "Could not steer",
+      body: `${ticketId}\n${message.slice(0, 300)}`,
+    });
+    return { status: "steer_failed", detail: message };
   }
 }

@@ -16,10 +16,11 @@ import type { JobRecord } from "../src/ports.ts";
 import { htmlToPlain } from "../src/telegramFormat.ts";
 
 describe("shortSummary", () => {
-  it("prefers a markdown heading", () => {
+  it("prefers a substantive body line over structural headings", () => {
     expect(
       shortSummary("# Wire Telegram digest\n\nBody here"),
-    ).toBe("Wire Telegram digest");
+    ).toBe("Body here");
+    expect(shortSummary("# Wire Telegram digest")).toBe("Wire Telegram digest");
   });
 
   it("skips grill markers", () => {
