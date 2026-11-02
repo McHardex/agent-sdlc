@@ -62,6 +62,7 @@ describe("coderMode helpers", () => {
     expect(needsYouChoices(ask).map((c) => c.label)).toEqual([
       "Implement",
       "Plan first",
+      "Type instead…",
       "Skip",
     ]);
     // Ticket body mentioning "implement now" must not steal grill options.
@@ -75,6 +76,7 @@ describe("coderMode helpers", () => {
     expect(needsYouChoices(grillish).map((c) => c.label)).toEqual([
       "blue",
       "green",
+      "Type instead…",
       "Skip",
     ]);
   });
