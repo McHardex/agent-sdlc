@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { recordPrSpend, recordTypesafeSpend } from "../src/budget.ts";
 import {
+  getSpendDigest,
   isValidSpendDigest,
   parseSpendDigest,
   safeParseSpendDigest,
+  spendBreakdownToDigest,
+  spendDigestHint,
   SpendDigestSchema,
+  SPEND_DIGEST_TOP_TICKETS,
 } from "../src/spendDigest.ts";
+import { withIsolatedData } from "./helpers.ts";
 
 const validDigest = {
   dayUsd: 1.25,
@@ -169,5 +175,92 @@ describe("SpendDigest schema", () => {
 
   it("exposes SpendDigestSchema for compose/reuse", () => {
     expect(SpendDigestSchema.safeParse(validDigest).success).toBe(true);
+  });
+});
+
+describe("spendDigestHint", () => {
+  it("describes empty, under, approaching, and capped spend", () => {
+    expect(spendDigestHint(0, 5)).toBe("No spend recorded today.");
+    expect(spendDigestHint(1, 5)).toBe("Under daily cap.");
+    expect(spendDigestHint(4, 5)).toBe("Approaching daily cap.");
+    expect(spendDigestHint(5, 5)).toBe("Daily cap reached.");
+    expect(spendDigestHint(6, 5)).toBe("Daily cap reached.");
+  });
+});
+
+describe("spendBreakdownToDigest", () => {
+  it("maps Cursor day spend and ranks today's tickets", () => {
+    const digest = spendBreakdownToDigest({
+      cursorDayUsd: 1.25,
+      tickets: [
+        { ticketId: "GH-47", dayCursorUsd: 0.45 },
+        { ticketId: "GH-59", dayCursorUsd: 0.8 },
+        { ticketId: "GH-0", dayCursorUsd: 0 },
+      ],
+    });
+    expect(digest).toEqual({
+      dayUsd: 1.25,
+      topTickets: [
+        { ticketId: "GH-59", usd: 0.8 },
+        { ticketId: "GH-47", usd: 0.45 },
+      ],
+      hint: "Under daily cap.",
+    });
+    expect(isValidSpendDigest(digest)).toBe(true);
+  });
+
+  it("caps topTickets and ignores empty spend", () => {
+    const tickets = Array.from({ length: SPEND_DIGEST_TOP_TICKETS + 2 }, (_, i) => ({
+      ticketId: `GH-${i + 1}`,
+      dayCursorUsd: SPEND_DIGEST_TOP_TICKETS + 2 - i,
+    }));
+    const digest = spendBreakdownToDigest({
+      cursorDayUsd: 100,
+      tickets,
+    });
+    expect(digest.topTickets).toHaveLength(SPEND_DIGEST_TOP_TICKETS);
+    expect(digest.topTickets[0]?.ticketId).toBe("GH-1");
+    expect(digest.hint).toBe("Daily cap reached.");
+  });
+});
+
+describe("getSpendDigest", () => {
+  it("returns an empty valid digest when the ledger is fresh", async () => {
+    await withIsolatedData(async () => {
+      const digest = await getSpendDigest();
+      expect(digest).toEqual({
+        dayUsd: 0,
+        topTickets: [],
+        hint: "No spend recorded today.",
+      });
+      expect(isValidSpendDigest(digest)).toBe(true);
+    });
+  });
+
+  it("reads current budget paths into a valid SpendDigest", async () => {
+    await withIsolatedData(async () => {
+      await recordPrSpend({
+        cost: { chargedCents: 80 },
+        ticketId: "GH-59",
+      });
+      await recordPrSpend({
+        cost: { chargedCents: 45 },
+        ticketId: "GH-47",
+      });
+      // TypeSafe day spend must not inflate Cursor dayUsd / topTickets.
+      await recordTypesafeSpend({
+        inputTokens: 1_000_000,
+        ticketId: "GH-47",
+      });
+
+      const digest = await getSpendDigest();
+      expect(digest.dayUsd).toBeCloseTo(1.25, 4);
+      expect(digest.topTickets).toEqual([
+        { ticketId: "GH-59", usd: 0.8 },
+        { ticketId: "GH-47", usd: 0.45 },
+      ]);
+      expect(digest.hint).toBe("Under daily cap.");
+      expect(isValidSpendDigest(digest)).toBe(true);
+    });
   });
 });
