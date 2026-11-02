@@ -5,7 +5,7 @@
 import { inngest } from "./client.ts";
 import type { CoderPort, JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
 import type { HumanReplyJudgment, JevPort, OpenNeedsYou } from "./jev.ts";
-import { latestByTicketId } from "./jobState.ts";
+import { isStaleJob, latestByTicketId } from "./jobState.ts";
 import {
   appendThreadTurn,
   composeHumanQuestionReply,
@@ -19,8 +19,17 @@ import {
   buildFactoryStatusBody,
   looksLikeStatusAsk,
 } from "./factoryStatus.ts";
-import { answerBriefQuestion } from "./briefAnswer.ts";
-import { composeBriefClarify } from "./briefFollowUpCompose.ts";
+import {
+  answerBriefOverview,
+  answerBriefQuestion,
+  wantsBriefOverview,
+} from "./briefAnswer.ts";
+import { understandBriefChat } from "./briefChatUnderstand.ts";
+import {
+  composeBriefClarifyHtml,
+  composeBriefContinueAckHtml,
+  formatBriefReplyHtml,
+} from "./briefFollowUpCompose.ts";
 import {
   appendBriefThread,
   loadBriefThread,
@@ -30,8 +39,10 @@ import {
   resolveBriefItem,
   type LastBriefItem,
 } from "./lastBrief.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { log } from "./log.ts";
+import { bold, blocks, labeledUrl } from "./telegramFormat.ts";
 
 export type ProcessHumanReplyInput = {
   text: string;
@@ -187,7 +198,6 @@ export async function processHumanReply(
         text,
         jobs,
         memory: input.memory,
-        jev: input.jev,
         notifier: input.notifier,
         coder: input.coder,
         modelId: input.modelId,
@@ -238,7 +248,6 @@ export async function processHumanReply(
       text,
       jobs,
       memory: input.memory,
-      jev: input.jev,
       notifier: input.notifier,
       coder: input.coder,
       modelId: input.modelId,
@@ -470,7 +479,6 @@ async function handleBriefFollowUp(input: {
   text: string;
   jobs: JobRecord[];
   memory: MemoryPort;
-  jev: JevPort;
   notifier: NotifierPort;
   coder?: CoderPort;
   modelId?: string;
@@ -497,29 +505,24 @@ async function handleBriefFollowUp(input: {
       ? brief.items.find((i) => i.ticketId === thread.focusTicketId)
       : undefined);
   const hintTicketId = bound?.ticketId ?? thread.focusTicketId;
+  const factoryLive = summarizeFactoryLive(input.jobs, hintTicketId);
 
-  const judged = await withJevSpendTicket(hintTicketId, () =>
-    input.jev.judgeBriefFollowUp({
-      text: input.text,
-      items: brief.items.map((item) => ({
-        ticketId: item.ticketId,
-        status: item.status,
-        section: item.section,
-        ...(item.rank != null ? { rank: item.rank } : {}),
-        ...(item.summary ? { summary: item.summary } : {}),
-        hasPr: Boolean(item.prUrl),
-      })),
-      ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
-    }),
-  );
-
-  log.info("human-reply", "Brief follow-up judged", {
-    action: judged.action,
-    ticket: judged.ticketId ?? hintTicketId ?? null,
-    reason: judged.reason,
+  // Understand the open-ended ask first (cheap LLM) — not a fixed Jev menu.
+  const understood = await understandBriefChat({
+    text: input.text,
+    items: brief.items,
+    priorTurns: thread.turns,
+    factoryLive,
+    ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
   });
 
-  if (judged.action === "ignore") {
+  log.info("human-reply", "Brief chat understood", {
+    intent: understood.intent,
+    ticket: understood.ticketId ?? hintTicketId ?? null,
+    understanding: understood.understanding.slice(0, 160),
+  });
+
+  if (understood.intent === "ignore") {
     const status = await buildFactoryStatusBody(input.memory);
     await input.notifier.notify({
       title: status.title,
@@ -529,27 +532,51 @@ async function handleBriefFollowUp(input: {
         status.body,
       ].join("\n"),
     });
-    return { status: "status", detail: judged.reason };
+    return { status: "status", detail: "understood:ignore" };
   }
 
-  // Prefer focused ticket over a bare clarify when the chat already has context.
-  let action = judged.action;
-  if (action === "clarify" && hintTicketId) {
-    action = "answer";
+  if (understood.intent === "status") {
+    const status = await buildFactoryStatusBody(input.memory);
+    await input.notifier.notify(status);
+    return { status: "status", detail: understood.understanding };
   }
 
-  if (action === "clarify") {
+  let intent = understood.intent;
+  if (intent === "clarify" && hintTicketId) {
+    intent = "answer";
+  }
+
+  // "Explain the tickets / the brief" → overview of all cards, not one focus ticket.
+  if (
+    (intent === "answer" || intent === "clarify") &&
+    wantsBriefOverview(input.text)
+  ) {
+    const body = await answerBriefOverview({
+      humanText: input.text,
+      items: brief.items,
+      factoryLive,
+    });
+    await input.notifier.notify({
+      title: "Brief tickets",
+      body: formatBriefReplyHtml(body),
+      bodyIsHtml: true,
+    });
+    return { status: "brief_overview", detail: `${brief.items.length}` };
+  }
+
+  if (intent === "clarify") {
     await input.notifier.notify({
       title: "Which brief item?",
-      body: composeBriefClarify({
+      body: composeBriefClarifyHtml({
         humanText: input.text,
         items: brief.items,
       }),
+      bodyIsHtml: true,
     });
     return { status: "brief_clarify" };
   }
 
-  const ticketId = judged.ticketId || hintTicketId;
+  const ticketId = understood.ticketId || hintTicketId;
   const item: LastBriefItem | undefined =
     (ticketId
       ? brief.items.find((i) => i.ticketId === ticketId)
@@ -558,19 +585,110 @@ async function handleBriefFollowUp(input: {
   if (!item || !ticketId) {
     await input.notifier.notify({
       title: "Which brief item?",
-      body: composeBriefClarify({
+      body: composeBriefClarifyHtml({
         humanText: input.text,
         items: brief.items,
       }),
+      bodyIsHtml: true,
     });
     return { status: "brief_clarify" };
   }
 
-  const body = await answerBriefQuestion({
-    humanText: input.text,
-    item,
-    priorTurns: thread.turns,
-  });
+  if (intent === "continue_pr") {
+    return continueBriefPr({
+      text: input.text,
+      note: understood.coderInstruction ?? input.text,
+      ticketId,
+      item,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      coder: input.coder,
+      modelId: input.modelId,
+      source: input.source,
+    });
+  }
+
+  const live = latestJob(input.jobs, ticketId);
+  const itemWithAgent: LastBriefItem = {
+    ...item,
+    ...(live?.agentId && !item.agentId ? { agentId: live.agentId } : {}),
+    ...(resolveCloudAgentUrl({
+      agentUrl: item.agentUrl ?? live?.agentUrl,
+      agentId: item.agentId ?? live?.agentId,
+    })
+      ? {
+          agentUrl: resolveCloudAgentUrl({
+            agentUrl: item.agentUrl ?? live?.agentUrl,
+            agentId: item.agentId ?? live?.agentId,
+          }),
+        }
+      : {}),
+  };
+
+  // Direct ask for the Cloud Agent / coder URL — answer with the link first.
+  if (wantsCloudAgentUrl(input.text)) {
+    const agentUrl = resolveCloudAgentUrl(itemWithAgent);
+    const body = agentUrl
+      ? [
+          `${ticketId} — Cloud Agent`,
+          "",
+          agentUrl,
+          "",
+          "That’s the coding run for this ticket. Open it to ask follow-ups there.",
+          itemWithAgent.prUrl ? `\nPR: ${itemWithAgent.prUrl}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : [
+          `${ticketId} — Cloud Agent`,
+          "",
+          "No Cloud Agent id is on file for this ticket yet (coder may not have started, or the id was lost).",
+          itemWithAgent.prUrl ? `\nPR: ${itemWithAgent.prUrl}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+    await appendBriefThread({
+      focusTicketId: ticketId,
+      human: input.text,
+      assistant: body,
+    });
+    await input.notifier.notify({
+      title: `About ${ticketId}`,
+      body: agentUrl
+        ? blocks(
+            bold(`${ticketId} — Cloud Agent`),
+            labeledUrl(agentUrl),
+            "That’s the coding run for this ticket. Open it to ask follow-ups there.",
+            itemWithAgent.prUrl ? labeledUrl(itemWithAgent.prUrl) : null,
+          )
+        : formatBriefReplyHtml(body),
+      bodyIsHtml: true,
+    });
+    return {
+      status: agentUrl ? "brief_agent_url" : "brief_agent_url_missing",
+      detail: ticketId,
+    };
+  }
+
+  // Explanations need GitHub + structured prose — skip thin understand-step replies.
+  const needsDeepAnswer =
+    needsTicketExplanation(input.text) || !understood.reply?.trim();
+  let body = needsDeepAnswer
+    ? await answerBriefQuestion({
+        humanText: input.text,
+        item: itemWithAgent,
+        priorTurns: thread.turns,
+        factoryLive: summarizeFactoryLive(input.jobs, ticketId),
+      })
+    : understood.reply!.trim();
+
+  // Always append Cloud Agent link when we have one and the reply omitted it.
+  const agentUrl = resolveCloudAgentUrl(itemWithAgent);
+  if (agentUrl && !body.includes(agentUrl) && !/cursor\.com\/agents\//i.test(body)) {
+    body = `${body.trim()}\n\nCloud Agent: ${agentUrl}`;
+  }
+
   await appendBriefThread({
     focusTicketId: ticketId,
     human: input.text,
@@ -578,9 +696,164 @@ async function handleBriefFollowUp(input: {
   });
   await input.notifier.notify({
     title: `About ${ticketId}`,
-    body,
+    body: formatBriefReplyHtml(body),
+    bodyIsHtml: true,
   });
   return { status: "brief_answer", detail: ticketId };
+}
+
+function needsTicketExplanation(text: string): boolean {
+  return /\b(explain|summar(?:y|ize)|further|tell me more|walk me|what(?:'s| is) (?:this|the|it)|go deeper|details?)\b/i.test(
+    text,
+  );
+}
+
+function wantsCloudAgentUrl(text: string): boolean {
+  return /\b(cloud\s*agent|coder\s*(?:url|link)|agent\s*(?:url|link)|open\s+(?:the\s+)?(?:agent|coder)|agent\s+ui|coding\s+agent)\b/i.test(
+    text,
+  );
+}
+
+function summarizeFactoryLive(jobs: JobRecord[], focusTicketId?: string): string {
+  const latest = [...latestByTicketId(jobs).values()];
+  const running = latest.filter(
+    (j) => j.status === "running" && !isStaleJob(j) && j.ticketId,
+  );
+  const queued = latest.filter(
+    (j) => j.status === "queued" && !isStaleJob(j) && j.ticketId,
+  );
+  const focus = focusTicketId
+    ? latest.find((j) => j.ticketId === focusTicketId)
+    : undefined;
+  const lines = [
+    `Running now: ${
+      running.length
+        ? running
+            .map(
+              (j) =>
+                `${j.ticketId}${j.agentId ? " (coder live)" : " (starting)"}`,
+            )
+            .join(", ")
+        : "none"
+    }`,
+    `Queued: ${
+      queued.length ? queued.map((j) => j.ticketId).join(", ") : "none"
+    }`,
+  ];
+  if (focus) {
+    lines.push(
+      `Focus ticket ${focus.ticketId}: status=${focus.status}` +
+        (focus.detail?.startsWith("http") ? ` detail=${focus.detail}` : ""),
+    );
+  }
+  return lines.join("\n");
+}
+
+async function continueBriefPr(input: {
+  text: string;
+  note?: string;
+  ticketId: string;
+  item: LastBriefItem;
+  jobs: JobRecord[];
+  memory: MemoryPort;
+  notifier: NotifierPort;
+  coder?: CoderPort;
+  modelId?: string;
+  source: string;
+}): Promise<{ status: string; detail?: string }> {
+  const { ticketId, item } = input;
+  if (!input.coder) {
+    await input.notifier.notify({
+      title: "Coder unavailable",
+      body: `${ticketId}\nI understood you want more work, but no coder plug is configured.`,
+    });
+    return { status: "missing_coder", detail: ticketId };
+  }
+
+  const live = latestJob(input.jobs, ticketId);
+  const repoUrl =
+    live?.repoUrl || item.repoUrl || repoForTicket(input.jobs, ticketId);
+  const branch = live?.branch || item.branch;
+  const agentId = live?.agentId || item.agentId;
+  const agentUrl = resolveCloudAgentUrl({
+    agentUrl: live?.agentUrl ?? item.agentUrl,
+    agentId,
+  });
+  const prUrl =
+    (live?.status === "pr_opened" || live?.status === "pr_paused") &&
+    live.detail.startsWith("http")
+      ? live.detail
+      : item.prUrl;
+  const instruction = (input.note?.trim() || input.text).slice(0, 800);
+
+  if (!repoUrl || !branch) {
+    await input.notifier.notify({
+      title: "Need PR context",
+      body: [
+        `I want to continue ${ticketId}, but I’m missing the branch/repo from memory.`,
+        prUrl
+          ? `Open the PR and comment there, or reply after the next sync:\n${prUrl}`
+          : "Open the PR on GitHub and leave a review comment.",
+      ].join("\n"),
+    });
+    return { status: "brief_continue_missing_context", detail: ticketId };
+  }
+
+  try {
+    await input.coder.followUp({
+      repoUrl,
+      branch,
+      comment: [
+        "Human follow-up from brief chat:",
+        instruction,
+        "",
+        "Continue on this PR branch. Do not open a second PR.",
+      ].join("\n"),
+      ...(agentId ? { agentId } : {}),
+      ...(prUrl ? { prUrl } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+    });
+
+    if (prUrl) {
+      await input.memory.saveJob({
+        eventId: `${input.source}-brief-continue-${ticketId}-${Date.now()}`,
+        status: "pr_opened",
+        detail: prUrl,
+        createdAt: new Date().toISOString(),
+        ticketId,
+        ...carryBrief(live),
+        repoUrl,
+        branch,
+        ...(agentId ? { agentId } : {}),
+        ...(agentUrl ? { agentUrl } : {}),
+      });
+    }
+
+    await appendBriefThread({
+      focusTicketId: ticketId,
+      human: input.text,
+      assistant: `Continuing on ${ticketId}: ${instruction}`,
+    });
+
+    await input.notifier.notify({
+      title: "Continuing on the PR",
+      body: composeBriefContinueAckHtml({
+        ticketId,
+        instruction,
+        ...(prUrl ? { prUrl } : {}),
+        ...(agentUrl ? { agentUrl } : {}),
+      }),
+      bodyIsHtml: true,
+    });
+    return { status: "brief_continued", detail: ticketId };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await input.notifier.notify({
+      title: "Could not continue",
+      body: `${ticketId}\n${message.slice(0, 300)}`,
+    });
+    return { status: "brief_continue_failed", detail: message };
+  }
 }
 
 async function steerRunning(input: {

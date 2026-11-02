@@ -1,7 +1,8 @@
 /**
- * Real brief Q&A — cheap Gemini + GitHub PR/issue facts (not a template dump).
+ * Real brief Q&A — cheap Gemini + GitHub PR/issue facts + live factory pulse.
  */
 import { cheapChat, canUseCheapLlm } from "./cheapLlm.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
 import { fetchIssueMeta, fetchPullRequestMeta } from "./githubTitles.ts";
@@ -11,22 +12,35 @@ const SYSTEM = [
   "You are the Software Factory operator assistant in Telegram.",
   "The human is following up on a morning briefing item (usually a PR).",
   "Answer their actual question using the facts provided — show you understood the ask.",
-  "Be concrete and honest: if a detail is missing (e.g. brand name), say what is known and what is not.",
+  "",
+  "If they ask to explain / summarize / go further on a ticket or PR, write a real explanation:",
+  "1) What the ticket is asking for (one short paragraph)",
+  "2) What the PR/issue actually does or proposes (concrete; skip agent checklist boilerplate)",
+  "3) Current status (open/draft/review, running/idle if Factory live says so)",
+  "4) One optional next step",
+  "",
+  "Be concrete and honest: if a detail is missing, say what is known and what is not.",
   "Do not invent product/brand/design facts that are not in the context.",
-  "Capabilities from this chat: explain brief/PR/issue context; you cannot close, merge, approve, or delete PRs; you cannot push commits or run the coder from this Q&A path.",
-  "If they ask you to close/merge/approve a PR: say clearly that you cannot do that from chat, they should do it on GitHub (use the PR link), and answer any related question.",
-  "If they ask you to keep coding / change the PR: say this chat is Q&A-only right now — they can leave a GitHub review comment if they want the coder to pick it up.",
+  "Do not paste raw PR templates, HTML comments, or unchecked agent verification lists.",
+  "Use Factory live facts when they ask whether something is running, queued, or whether a review was picked up.",
+  "You cannot close, merge, approve, or delete PRs from chat — say so clearly and point at the PR link.",
+  "Never pretend you already shipped a change unless Factory live facts show a new follow-up/running job.",
   "Never reply with vague acknowledgements like “understood, leaving it alone” when they asked a real question.",
-  "Keep the reply short and scannable for a phone:",
-  "- 2–5 short paragraphs or tight bullets",
-  "- No HTML, no markdown headings, no code fences",
-  "- Lead with the direct answer, then 1–2 supporting points, then optional next step",
-].join(" ");
+  "",
+  "Phone formatting (critical):",
+  "- Short paragraphs separated by a blank line",
+  "- Or tight bullets with a blank line before the list",
+  "- No wall of text, no HTML tags, no markdown headings, no code fences",
+  "- Lead with the direct answer",
+  "- Always include the Cloud Agent URL when provided — it is the reference to that coding run",
+].join("\n");
 
 export async function answerBriefQuestion(input: {
   humanText: string;
   item: LastBriefItem;
   priorTurns?: BriefThreadTurn[];
+  /** Compact live factory pulse (running/queued/recent). */
+  factoryLive?: string;
 }): Promise<string> {
   const context = await gatherItemContext(input.item);
   const thread =
@@ -39,7 +53,7 @@ export async function answerBriefQuestion(input: {
 
   if (!canUseCheapLlm()) {
     log.warn("brief-answer", "No GOOGLE_GENERATIVE_AI_API_KEY — fallback summary");
-    return fallbackAnswer(input.humanText, input.item, context);
+    return fallbackAnswer(input.humanText, input.item, context, input.factoryLive);
   }
 
   try {
@@ -51,13 +65,19 @@ export async function answerBriefQuestion(input: {
         input.item.priority ? `Priority: ${input.item.priority}` : "",
         input.item.prUrl ? `PR: ${input.item.prUrl}` : "",
         input.item.issueUrl ? `Issue: ${input.item.issueUrl}` : "",
+        resolveCloudAgentUrl(input.item)
+          ? `Cloud Agent: ${resolveCloudAgentUrl(input.item)}`
+          : "Cloud Agent: (none on file)",
         "",
         "Brief card:",
         input.item.summary ? `Title/summary: ${input.item.summary}` : "",
         input.item.blurb ? `Blurb: ${input.item.blurb}` : "",
         "",
-        "GitHub facts:",
+        "GitHub facts (already cleaned — explain in your own words, do not dump):",
         context,
+        "",
+        "Factory live:",
+        input.factoryLive?.trim() || "(no live snapshot)",
         "",
         "Recent chat on this brief:",
         thread,
@@ -71,8 +91,80 @@ export async function answerBriefQuestion(input: {
     log.warn("brief-answer", "LLM answer failed — using fallback", {
       err: error instanceof Error ? error.message : String(error),
     });
-    return fallbackAnswer(input.humanText, input.item, context);
+    return fallbackAnswer(
+      input.humanText,
+      input.item,
+      context,
+      input.factoryLive,
+    );
   }
+}
+
+/** Overview of several brief items (explain the tickets / the brief). */
+export async function answerBriefOverview(input: {
+  humanText: string;
+  items: LastBriefItem[];
+  factoryLive?: string;
+}): Promise<string> {
+  const items = input.items.slice(0, 12);
+  if (!canUseCheapLlm()) {
+    return fallbackOverview(input.humanText, items, input.factoryLive);
+  }
+  try {
+    return await cheapChat({
+      system: [
+        "You are the Software Factory operator assistant in Telegram.",
+        "The human wants an explanation of the briefing tickets / open PRs — not one wall of text.",
+        "Write a short overview: one blank line between tickets.",
+        "For each ticket: ticket id, one sentence what it is, status, and PR number if known.",
+        "No HTML, no markdown headings, no code fences, no raw PR bodies.",
+        "End with: reply with a ticket id (e.g. GH-23) for a deeper explanation.",
+      ].join("\n"),
+      user: [
+        `Human ask: ${input.humanText.trim()}`,
+        "",
+        "Brief items:",
+        ...items.map((item) => {
+          const bits = [
+            item.ticketId,
+            item.rank != null ? `#${item.rank}` : null,
+            item.section,
+            item.status,
+            item.summary || item.blurb,
+            item.prUrl,
+          ].filter(Boolean);
+          return `- ${bits.join(" · ")}`;
+        }),
+        "",
+        "Factory live:",
+        input.factoryLive?.trim() || "(none)",
+      ].join("\n"),
+      maxOutputTokens: 900,
+    });
+  } catch (error) {
+    log.warn("brief-answer", "Overview LLM failed — fallback", {
+      err: error instanceof Error ? error.message : String(error),
+    });
+    return fallbackOverview(input.humanText, items, input.factoryLive);
+  }
+}
+
+export function wantsBriefOverview(text: string): boolean {
+  const t = text.toLowerCase();
+  if (
+    /\b(gh-\d+|pr\s*#?\s*\d+|#\d+)\b/i.test(t) &&
+    !/\b(all|every|these|the)\s+(tickets|items|prs|pull requests)\b/i.test(t)
+  ) {
+    // Specific ticket/PR — single-item path.
+    return false;
+  }
+  return (
+    /\b(explain|summar(?:y|ize)|overview|walk\s*me\s*through|what\s+are)\b[\s\S]{0,48}\b(tickets|items|brief|prs|pull requests)\b/i.test(
+      t,
+    ) ||
+    /\b(all|these|the)\s+(tickets|brief\s+items|open\s+prs)\b/i.test(t) ||
+    /\bexplain\s+(the\s+)?brief\b/i.test(t)
+  );
 }
 
 async function gatherItemContext(item: LastBriefItem): Promise<string> {
@@ -80,38 +172,207 @@ async function gatherItemContext(item: LastBriefItem): Promise<string> {
   if (item.prUrl) {
     const pr = await fetchPullRequestMeta(item.prUrl);
     if (pr?.title) chunks.push(`PR title: ${pr.title}`);
-    if (pr?.body) chunks.push(`PR body:\n${softClip(pr.body, 3500)}`);
+    if (pr?.body) chunks.push(`PR substance:\n${extractPrSubstance(pr.body)}`);
   }
   if (item.repoUrl && item.ticketId) {
     const issue = await fetchIssueMeta(item.repoUrl, item.ticketId);
     if (issue?.title) chunks.push(`Issue title: ${issue.title}`);
-    if (issue?.body) chunks.push(`Issue body:\n${softClip(issue.body, 2500)}`);
+    if (issue?.body) {
+      chunks.push(`Issue substance:\n${extractPrSubstance(issue.body)}`);
+    }
   }
   return chunks.length > 0 ? chunks.join("\n\n") : "(no GitHub body fetched)";
 }
 
-function softClip(s: string, max: number): string {
-  const t = s.replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  return `${t.slice(0, max).trimEnd()}…`;
+/**
+ * Keep paragraph structure for the LLM; strip agent boilerplate / HTML comments.
+ * Prefer Summary / Human answer over raw task checklists.
+ */
+function extractPrSubstance(raw: string): string {
+  let s = raw
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/##\s*Agent verification[\s\S]*?(?=##|$)/gi, "")
+    .replace(/GH-\d+\s+STATUS verification[\s\S]*/gi, "")
+    .replace(/To show artifacts inline[\s\S]*/gi, "")
+    .replace(/^\s*[-*]\s*\[[ xX]\]\s*.*$/gm, "")
+    .trim();
+
+  const summary = sectionBody(s, "Summary");
+  const human = sectionBody(s, "Human answer");
+  const task = sectionBody(s, "Task");
+  // Prefer the product decision + summary only — not Notes / agent instructions.
+  const decisionLine = human
+    ?.split("\n")
+    .map((l) => l.trim())
+    .find((l) => l && !/^if the brief/i.test(l) && !/^do not invent/i.test(l));
+  const preferred = [
+    decisionLine ? `Product decision: ${decisionLine}` : "",
+    summary ? firstSentences(summary, 2) : "",
+    !summary && task ? firstSentences(task, 2) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  s = cleanMarkdown(preferred || s);
+  s = s
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (s.length <= 900) return s || "(empty after cleanup)";
+  return `${s.slice(0, 900).trimEnd()}…`;
+}
+
+function firstSentences(text: string, n: number): string {
+  const cleaned = cleanMarkdown(text).replace(/\s+/g, " ").trim();
+  const parts = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  return parts.slice(0, n).join(" ");
+}
+
+function sectionBody(md: string, heading: string): string | undefined {
+  const re = new RegExp(
+    `##\\s*${heading}\\s*\\n([\\s\\S]*?)(?=\\n##\\s|$)`,
+    "i",
+  );
+  const m = md.match(re);
+  const body = m?.[1]?.trim();
+  return body ? cleanMarkdown(body) : undefined;
+}
+
+function cleanMarkdown(s: string): string {
+  return s
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function fallbackAnswer(
   humanText: string,
   item: LastBriefItem,
   context: string,
+  factoryLive?: string,
 ): string {
-  const lines = [
-    `On ${item.ticketId}:`,
-    item.summary?.trim() || "(no summary on the brief)",
-    item.blurb?.trim() ? `\n${item.blurb.trim()}` : "",
-    context.includes("PR title:") || context.includes("Issue title:")
-      ? `\nFrom GitHub:\n${softClip(context, 900)}`
-      : "",
-    item.prUrl ? `\n${item.prUrl}` : "",
+  const what =
+    item.blurb?.trim() ||
+    item.summary?.trim() ||
+    "No short description was saved on the last briefing card.";
+  const title = pickLine(context, /^PR title:\s*(.+)$/m);
+  const substance = clipParagraphs(
+    stripLabel(context, "PR substance:") ||
+      stripLabel(context, "Issue substance:") ||
+      "",
+    650,
+  );
+
+  const story = [
+    title && title !== what ? title : null,
+    substance || null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const parts = [
+    `${item.ticketId} — what it is`,
+    "",
+    what,
+    "",
+    "What happened",
+    "",
+    story ||
+      "Open the PR for the full write-up — the brief only has the short card above.",
+    "",
+    "Status",
+    "",
+    [
+      `• ${item.status}`,
+      item.section
+        ? `• Brief: ${item.section}${item.rank != null ? ` #${item.rank}` : ""}`
+        : "",
+      factoryLive?.includes("Running now: none")
+        ? "• Factory: idle on this ticket right now"
+        : factoryLive
+          ? `• Factory:\n${factoryLive}`
+          : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    "",
+    "Links",
+    "",
+    [
+      resolveCloudAgentUrl(item) ? `• Cloud Agent: ${resolveCloudAgentUrl(item)}` : "",
+      item.prUrl ? `• PR: ${item.prUrl}` : "",
+      item.issueUrl ? `• Issue: ${item.issueUrl}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n") || "• (no links on file)",
     "",
     `You asked: ${humanText.trim()}`,
-    "I only have the brief + GitHub text above — if a brand/name isn’t named there, it isn’t specified yet.",
+    "",
+    "Ask a follow-up (or name another ticket) if you want more detail.",
   ];
-  return lines.filter(Boolean).join("\n");
+  return parts
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function fallbackOverview(
+  humanText: string,
+  items: LastBriefItem[],
+  factoryLive?: string,
+): string {
+  const cards = items.map((item) => {
+    const line =
+      item.summary?.trim() || item.blurb?.trim() || "(no summary)";
+    const pr = item.prUrl?.match(/\/pull\/(\d+)/)?.[1];
+    return [
+      `${item.ticketId}${item.rank != null ? ` (#${item.rank})` : ""} — ${item.status}`,
+      line,
+      pr ? `PR #${pr}` : item.prUrl || "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  });
+  return [
+    "Here’s what the last brief had on the tickets:",
+    "",
+    cards.join("\n\n"),
+    "",
+    factoryLive ? `Factory live:\n${factoryLive}` : "",
+    "",
+    `You asked: ${humanText.trim()}`,
+    "",
+    "Reply with a ticket id (e.g. GH-23) for a deeper explanation.",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function pickLine(text: string, re: RegExp): string | undefined {
+  const m = text.match(re);
+  return m?.[1]?.trim();
+}
+
+function stripLabel(text: string, label: string): string {
+  const idx = text.indexOf(label);
+  if (idx < 0) return "";
+  let rest = text.slice(idx + label.length).trim();
+  const next = rest.search(/\n(?:PR|Issue) (?:title|substance):/);
+  if (next >= 0) rest = rest.slice(0, next).trim();
+  return rest;
+}
+
+function clipParagraphs(s: string, max: number): string {
+  const t = s.trim();
+  if (!t) return "";
+  if (t.length <= max) return t;
+  return `${t.slice(0, max).trimEnd()}…`;
 }

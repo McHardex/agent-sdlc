@@ -130,7 +130,7 @@ Open PRs reused: #24, #29, #33–#36, #39, #41 (no new tickets).
 | ID | Scenario | Status | Notes |
 |----|----------|--------|-------|
 | R2-S21 | Morning briefing | pass | `send-briefing` → Telegram 2 parts; 8 review cards; Cursor $6.23 + live Jev micro-spend |
-| R2-Brief | Brief Q&A (text) | pass | “Summarize PR 39…” → Jev `answer` + Gemini reply on GH-38 |
+| R2-Brief | Brief Q&A (text) | pass | “Summarize PR 39…” → Gemini reply on GH-38 (then evolved to understand-first) |
 | R2-Voice | Brief Q&A (voice) | pass | Earlier live: voice → transcript → fast answer on GH-23 (user-confirmed) |
 | R2-Status | Status / what’s next | pass | Factory status HTML with spend + 8 ready |
 | R2-S15 | Review LGTM | pass | PR #34 LGTM → Jev noise → `ignored_noise` / silent (no coder) |
@@ -140,5 +140,22 @@ Open PRs reused: #24, #29, #33–#36, #39, #41 (no new tickets).
 
 ### Round 2 notes
 - Inngest must be up on `:8288` or `reviewIntake` ECONNREFUSED (hit once, then recovered).
-- Brief chat remains **Q&A only** (no close/merge/continue from Telegram) — Jev routes `answer|clarify|ignore`.
+- **Brief chat (post-R2):** Gemini **understand first** (`briefChatUnderstand`) — not Jev. Intents: status / answer / `continue_pr` / clarify. Close/merge still cannot be done from chat (answer says so); coding follow-ups from chat use `continue_pr` → `coder.followUp`.
 - Restore day-to-day: restart plane **without** `DAILY_CAP_USD=40` (defaults to $5).
+
+---
+
+## Round 2b — NL understand-first spring (2026-11-02)
+
+Removed unused Jev `judgeBriefFollowUp` (no duplicate path). Live Gemini → `processHumanReply` against `lastBrief` (8 items); coder stubbed (no Cloud Agent spend).
+
+| ID | Ask | Result |
+|----|-----|--------|
+| NL-status | Anything running now? | `status` — factory pulse |
+| NL-answer | What is PR 24 changing about the checkout CTA? | `brief_answer` GH-23 — Buy now + brand blue |
+| NL-close | Can you close the PR for GH-23? | `brief_answer` — refuses close/merge; no followUp |
+| NL-clarify | tell me more about that one | `brief_clarify` — lists brief items |
+| NL-continue | On GH-23… use mocks instead of real API calls | `brief_continued` — followUp recorded |
+| NL-thanks | thanks | `status` / understood:ignore |
+
+**6/6 pass.** Re-run: `npx tsx src/smoke-nl-brief-stress.ts`

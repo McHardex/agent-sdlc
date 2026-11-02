@@ -3,6 +3,7 @@
  * Telegram has no font-size control: title = bold, summary = blockquote (quieter).
  */
 import { getSpendBreakdown } from "./budget.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { JobRecord, Priority } from "./ports.ts";
 import { githubIssueNumber } from "./githubIssueComment.ts";
 import { parseOwnerRepo } from "./githubTracker.ts";
@@ -397,7 +398,8 @@ export function collectJobLinks(job: JobRecord): BriefLink[] {
     add(linkLabelForUrl(url), url);
   }
 
-  if (job.agentUrl) add(linkLabelForUrl(job.agentUrl), job.agentUrl);
+  const agentUrl = resolveCloudAgentUrl(job);
+  if (agentUrl) add(linkLabelForUrl(agentUrl), agentUrl);
   return out;
 }
 

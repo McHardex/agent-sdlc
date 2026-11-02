@@ -3,6 +3,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { Priority } from "./ports.ts";
 import { getActive, workspaceDir } from "./workspace.ts";
 
@@ -22,6 +23,8 @@ export type LastBriefItem = {
   repoUrl?: string;
   branch?: string;
   agentId?: string;
+  /** Cursor Cloud Agent UI — primary reference to the coding run. */
+  agentUrl?: string;
 };
 
 export type LastBrief = {
@@ -48,7 +51,13 @@ export async function loadLastBrief(): Promise<LastBrief | null> {
     const raw = await readFile(briefPath(workspaceId), "utf8");
     const parsed = JSON.parse(raw) as LastBrief;
     if (!parsed?.sentAt || !Array.isArray(parsed.items)) return null;
-    return parsed;
+    return {
+      ...parsed,
+      items: parsed.items.map((item) => {
+        const agentUrl = resolveCloudAgentUrl(item);
+        return agentUrl ? { ...item, agentUrl } : item;
+      }),
+    };
   } catch {
     return null;
   }

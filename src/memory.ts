@@ -4,6 +4,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { JobRecord, MemoryPort } from "./ports.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { getActive, workspaceJobsPath } from "./workspace.ts";
 import { latestByTicketId } from "./jobState.ts";
 import { log } from "./log.ts";
@@ -80,6 +81,8 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
         enriched.blurb = row.detail.replace(/\s+/g, " ").trim().slice(0, 220);
       }
     }
+    const agentUrl = resolveCloudAgentUrl(enriched);
+    if (agentUrl) enriched.agentUrl = agentUrl;
     compacted.push(enriched);
   }
 
@@ -97,8 +100,12 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
 
 export const memory: MemoryPort = {
   async saveJob(job) {
+    const agentUrl = resolveCloudAgentUrl(job);
+    const normalized: JobRecord = agentUrl
+      ? { ...job, agentUrl }
+      : job;
     const jobs = await load();
-    jobs.push(job);
+    jobs.push(normalized);
     await saveAll(jobs);
   },
   async listJobs() {

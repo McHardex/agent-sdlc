@@ -14,6 +14,22 @@ import {
 } from "./helpers.ts";
 
 vi.mock("../src/briefAnswer.ts", () => ({
+  wantsBriefOverview: (text: string) =>
+    /\b(explain|summar(?:y|ize))\b[\s\S]{0,48}\b(tickets|items|brief)\b/i.test(
+      text,
+    ),
+  answerBriefOverview: async ({
+    humanText,
+    items,
+  }: {
+    humanText: string;
+    items: Array<{ ticketId: string; summary?: string }>;
+  }) =>
+    [
+      "Overview of brief tickets:",
+      ...items.map((i) => `${i.ticketId} — ${i.summary ?? ""}`),
+      `You asked: ${humanText}`,
+    ].join("\n\n"),
   answerBriefQuestion: async ({
     humanText,
     item,
@@ -22,12 +38,75 @@ vi.mock("../src/briefAnswer.ts", () => ({
     item: { ticketId: string; summary?: string };
   }) =>
     [
-      `Direct answer for ${item.ticketId}.`,
-      item.summary ? `Context: ${item.summary}` : "",
+      `${item.ticketId} — what it is`,
+      "",
+      item.summary ? item.summary : "No summary",
+      "",
+      "Status",
+      "",
+      "• pr_opened",
+      "",
       `You asked: ${humanText}`,
     ]
       .filter(Boolean)
       .join("\n"),
+}));
+
+vi.mock("../src/briefChatUnderstand.ts", () => ({
+  understandBriefChat: async ({
+    text,
+    items,
+    hintedTicketId,
+  }: {
+    text: string;
+    items: Array<{ ticketId: string }>;
+    hintedTicketId?: string;
+  }) => {
+    const t = text.toLowerCase();
+    if (
+      /\b(keep working|continue|mock|refactor|implement|add tests|fix)\b/.test(
+        t,
+      )
+    ) {
+      const ticketId =
+        hintedTicketId ??
+        items.find((i) => t.includes(i.ticketId.toLowerCase()))?.ticketId;
+      return {
+        understanding: "Wants coding changes",
+        intent: "continue_pr",
+        ticketId,
+        coderInstruction: text,
+      };
+    }
+    if (/close the pr|merge/.test(t)) {
+      return {
+        understanding: "Asked to close/merge",
+        intent: "answer",
+        ticketId: hintedTicketId,
+        reply: `Close the PR? I cannot close PRs from chat. You asked: ${text}`,
+      };
+    }
+    if (
+      !hintedTicketId &&
+      items.length > 1 &&
+      !items.some((i) => t.includes(i.ticketId.toLowerCase()))
+    ) {
+      return { understanding: "Ambiguous item", intent: "clarify" };
+    }
+    const ticketId =
+      hintedTicketId ??
+      items.find((i) => t.includes(i.ticketId.toLowerCase()))?.ticketId ??
+      items[0]?.ticketId;
+    return {
+      understanding: "Question about a brief item",
+      intent: "answer",
+      ticketId,
+      reply: [
+        `Direct answer for ${ticketId}.`,
+        `You asked: ${text}`,
+      ].join("\n"),
+    };
+  },
 }));
 
 async function seedBrief() {
@@ -78,7 +157,7 @@ describe("brief follow-up", () => {
       expect(result.detail).toBe("GH-30");
       expect(notifier.titles.at(-1)).toMatch(/GH-30/);
       expect(notifier.bodies.at(-1)).toMatch(/Direct answer for GH-30/);
-      expect(notifier.bodies.at(-1)).toMatch(/Wire spend display/);
+      expect(notifier.bodies.at(-1)).toMatch(/What's GH-30 about/);
     });
   });
 
@@ -200,6 +279,65 @@ describe("brief follow-up", () => {
       expect(followUp).not.toHaveBeenCalled();
       expect(notifier.bodies.at(-1)).toMatch(/Close the PR/i);
       expect(notifier.bodies.at(-1)).not.toMatch(/leaving .* alone/i);
+    });
+  });
+
+  it("continues coding from chat when asked for a mock-based approach", async () => {
+    await withIsolatedData(async () => {
+      await seedBrief();
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "pr-30",
+        status: "pr_opened",
+        detail: "https://github.com/a/b/pull/40",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-30",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "cursor/gh-30-spend",
+        agentId: "agent-30",
+      });
+      const followUp = vi.fn(async () => ({ pushed: true as const }));
+      const result = await processHumanReply({
+        text: "From this chat, change GH-30 to use a mock-based approach instead of real API calls",
+        source: "telegram",
+        memory,
+        jev: scriptedJev(),
+        notifier: notifierStub(),
+        coder: {
+          startTask: vi.fn(),
+          followUp,
+          steer: vi.fn(),
+        },
+      });
+      expect(result.status).toBe("brief_continued");
+      expect(followUp).toHaveBeenCalledOnce();
+      expect(followUp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          branch: "cursor/gh-30-spend",
+          comment: expect.stringMatching(/mock/i),
+        }),
+      );
+    });
+  });
+
+  it("routes factory pulse questions to status, not the focused brief item", async () => {
+    await withIsolatedData(async () => {
+      await seedBrief();
+      await saveBriefThread({
+        focusTicketId: "GH-30",
+        turns: [],
+        updatedAt: "2026-11-02T12:00:00.000Z",
+      });
+      const notifier = notifierStub();
+      const result = await processHumanReply({
+        text: "Anything running now?",
+        source: "telegram",
+        memory: memoryStub(),
+        jev: scriptedJev(),
+        notifier,
+      });
+      expect(result.status).toBe("status");
+      expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
     });
   });
 

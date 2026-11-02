@@ -22,8 +22,8 @@ import {
 } from "./workspace.ts";
 import { canUseJevAi } from "./jevAi.ts";
 import { describePlugs, loadPlugs } from "./plugs.ts";
-import { memory } from "./memory.ts";
-import { latestByTicketId } from "./jobState.ts";
+import { compactJobRecords, memory } from "./memory.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
 
 function sendError(res: Response, status: number, error: string) {
@@ -36,26 +36,31 @@ async function statusPayload() {
   const workspace = await getActiveWorkspace();
   const plugs = await describePlugs();
   const settings = await getEffectiveSettings();
-  const jobs = await memory.listJobs();
-  const latest = [...latestByTicketId(jobs).values()].sort((a, b) =>
+  const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
-  const recentJobs = latest.slice(0, 12).map((job) => ({
-    ticketId: job.ticketId ?? null,
-    status: job.status,
-    detail: (job.detail ?? "").slice(0, 160),
-    createdAt: job.createdAt,
-    prUrl: /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
+  const recentJobs = jobs.slice(0, 12).map((job) => {
+    const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
       ? job.detail
-      : null,
-  }));
+      : null;
+    const agentUrl = resolveCloudAgentUrl(job) ?? null;
+    return {
+      ticketId: job.ticketId ?? null,
+      status: job.status,
+      detail: (job.detail ?? "").slice(0, 160),
+      createdAt: job.createdAt,
+      prUrl,
+      agentId: job.agentId ?? null,
+      agentUrl,
+    };
+  });
   return {
     ok: true,
     active,
     workspace: publicWorkspace(workspace),
     plugs,
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
-    jobCount: latest.length,
+    jobCount: jobs.length,
     recentJobs,
   };
 }
@@ -496,6 +501,12 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     padding-top: 0.15rem;
   }
   .jobs .ticket { font-weight: 650; }
+  .jobs .detail a.agent {
+    font-weight: 650;
+    color: var(--ink, #111);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .jobs .detail {
     grid-column: 2;
     color: var(--muted);
@@ -883,11 +894,26 @@ function renderStatus(data) {
     list.innerHTML = jobs.map((job) => {
       const who = job.ticketId || "untitled";
       const status = String(job.status || "").replace(/_/g, " ");
-      let detail = "";
+      const links = [];
+      if (job.agentUrl) {
+        links.push(
+          '<a class="agent" href="' +
+            escapeHtml(job.agentUrl) +
+            '" target="_blank" rel="noopener">Cloud Agent</a>',
+        );
+      }
       if (job.prUrl) {
-        detail = '<a href="' + job.prUrl + '" target="_blank" rel="noopener">' + job.prUrl + "</a>";
-      } else if (job.detail) {
-        detail = escapeHtml(String(job.detail).slice(0, 140));
+        links.push(
+          '<a href="' +
+            escapeHtml(job.prUrl) +
+            '" target="_blank" rel="noopener">PR</a>',
+        );
+      } else if (job.detail && !job.agentUrl) {
+        links.push(
+          '<span class="detail">' +
+            escapeHtml(String(job.detail).slice(0, 140)) +
+            "</span>",
+        );
       }
       return (
         "<li><span class=\\"status\\">" +
@@ -895,7 +921,9 @@ function renderStatus(data) {
         "</span><span class=\\"ticket\\">" +
         escapeHtml(who) +
         "</span>" +
-        (detail ? '<span class="detail">' + detail + "</span>" : "") +
+        (links.length
+          ? '<span class="detail">' + links.join(" · ") + "</span>"
+          : "") +
         "</li>"
       );
     }).join("");

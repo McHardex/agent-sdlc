@@ -83,6 +83,10 @@ After a fresh PR open, the job loop also checks mergeable state and asks the cod
 npx tsx src/send-briefing.ts
 ```
 
+Writes `lastBrief.json` for the active workspace. After that, Telegram idle chat (text or voice) is **understood first** by Gemini (`src/briefChatUnderstand.ts`), then the manager answers or kicks a PR follow-up. Jev is **not** on that path (it still judges `needs_you` replies, classify, grill, attention, PR watch, CI).
+
+Needs `GOOGLE_GENERATIVE_AI_API_KEY` for brief Q&A / voice transcription.
+
 ## GitHub webhooks (local via tunnel — no permanent host)
 
 GitHub cannot hit `localhost`. Use a temporary public tunnel while you develop.

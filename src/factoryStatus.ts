@@ -244,10 +244,15 @@ export async function buildFactoryStatusBody(
 export function looksLikeStatusAsk(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
+  // Factory pulse — must not fall through to brief-item Q&A (stuck focus ticket).
   if (
-    /\b(what(?:'s| is)?\s+next|what(?:'s| is)?\s+running|any\s+update|status|progress|where\s+are\s+we|still\s+running|what(?:'s| is)?\s+going\s+on)\b/i.test(
+    /\b(?:what(?:'s| is)?\s+next|any\s+update|status|progress|where\s+are\s+we|what(?:'s| is)?\s+going\s+on)\b/i.test(
       t,
-    )
+    ) ||
+    /\b(?:what(?:'s| is)?\s+(?:currently\s+)?running|anything\s+running|any(?:thing)?\s+running|nothing\s+(?:is\s+)?running|still\s+running|is\s+(?:anything|something|nothing)\s+running)\b/i.test(
+      t,
+    ) ||
+    /\bwhat(?:'s| is)?\s+the\s+(?:factory\s+)?(?:doing|status)\b/i.test(t)
   ) {
     return true;
   }

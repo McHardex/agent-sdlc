@@ -38,7 +38,8 @@ On weekdays at 08:00 UTC the app also sends a short morning note: what is ready,
 | Tracker | Finds tickets | GitHub Issues. Jira if you set `JIRA_*`. |
 | Intake | Sends new tickets to the worker | Runs every 15 minutes |
 | Worker | Runs one ticket at a time | Budget, queue, and duplicate checks |
-| Jev | Decides: code, ask you, ignore; model/mode; human replies | TypeSafe Jev (`JEV_API_KEY` required) |
+| Jev | Decides: code, ask you, ignore; model/mode; `needs_you` replies; attention / PR / CI | TypeSafe Jev (`JEV_API_KEY` required) |
+| Brief chat | Understand open-ended Telegram text/voice after a briefing, then answer or continue a PR | Gemini Flash Lite (`GOOGLE_GENERATIVE_AI_API_KEY`) — **not Jev** |
 | Coder | Writes code and opens the pull request | Cursor Cloud Agents (`CURSOR_API_KEY`) |
 | CI | Reads check results | GitHub Checks |
 | Notifier | Tells you what happened | Your terminal, or a webhook |

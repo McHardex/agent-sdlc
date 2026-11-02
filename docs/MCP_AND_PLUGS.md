@@ -18,10 +18,11 @@ Jev cuts *wasted* coder turns; it does not chop one job into many tiny agent run
 |---|---|
 | Before coding | Jev classify — skip noise / ask human / then one `startTask` |
 | Between existing turns | Reviews / soft CI / PR watch — skip noise & paused PRs |
-| Human replies | Natural language on Telegram (Slack later) → `processHumanReply` → Jev → resume / dismiss / ask again |
+| Human replies (`needs_you`) | Telegram/Slack NL or buttons → `processHumanReply` → **Jev** `judgeHumanReply` → resume / dismiss / ask again |
+| Brief / idle chat | Open-ended NL or voice → **Gemini understand first** (`briefChatUnderstand`) → answer / `continue_pr` / clarify / status. **Not Jev** — asks are dynamic, not a fixed choice menu |
 | Inside one Cloud Agent run | Not owned here yet (needs Cursor/runtime hooks) |
 
-Hard facts stay outside Jev (merged PR, hard-red CI). Soft calls go to Jev.
+Hard facts stay outside Jev (merged PR, hard-red CI). Soft ticket/CI/PR calls go to Jev. Free-form briefing follow-up is a separate cheap-LLM path.
 
 ## Ports
 

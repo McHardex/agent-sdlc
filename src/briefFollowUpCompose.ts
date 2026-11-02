@@ -1,7 +1,8 @@
 /**
- * Manager-authored prose for brief follow-up (Jev chooses the route only).
+ * Manager-authored prose for brief follow-up.
  */
 import type { LastBriefItem } from "./lastBrief.ts";
+import { bold, blocks, bullet, esc, labeledUrl } from "./telegramFormat.ts";
 
 export function composeBriefAnswer(input: {
   humanText: string;
@@ -41,6 +42,62 @@ export function composeBriefAnswer(input: {
   return lines.join("\n");
 }
 
+/**
+ * Turn a plain brief answer into scannable Telegram HTML.
+ * Keeps blank lines; bolds short section headers; linkifies URLs.
+ */
+export function formatBriefReplyHtml(plain: string): string {
+  const paragraphs = plain
+    .replace(/\r\n/g, "\n")
+    .trim()
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const htmlParts = paragraphs.map((para) => {
+    const lines = para.split("\n").map((line) => line.trimEnd());
+    const first = lines[0] ?? "";
+    const isHeader =
+      /^GH-\d+\s*[—–-]/i.test(first) ||
+      /^(what it is|what happened|status|next|summary|overview|links|you asked)\b/i.test(
+        first,
+      );
+
+    const bodyLines = isHeader ? lines.slice(1) : lines;
+    const rendered = bodyLines
+      .map((line) => {
+        if (!line.trim()) return "";
+        if (/^[-•*]\s+/.test(line)) {
+          return bullet(linkifyLine(line.replace(/^[-•*]\s+/, "")));
+        }
+        return linkifyLine(line);
+      })
+      .filter(Boolean)
+      .join("\n");
+
+    if (isHeader) {
+      return blocks(bold(first), rendered || null);
+    }
+    return rendered;
+  });
+
+  return htmlParts.filter(Boolean).join("\n\n");
+}
+
+function linkifyLine(line: string): string {
+  const parts: string[] = [];
+  const re = /https?:\/\/[^\s<]+/gi;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) parts.push(esc(line.slice(last, m.index)));
+    parts.push(labeledUrl(m[0]!));
+    last = m.index + m[0]!.length;
+  }
+  if (last < line.length) parts.push(esc(line.slice(last)));
+  return parts.join("");
+}
+
 export function composeBriefClarify(input: {
   humanText: string;
   items: LastBriefItem[];
@@ -63,6 +120,13 @@ export function composeBriefClarify(input: {
     .join("\n");
 }
 
+export function composeBriefClarifyHtml(input: {
+  humanText: string;
+  items: LastBriefItem[];
+}): string {
+  return formatBriefReplyHtml(composeBriefClarify(input));
+}
+
 export function composeBriefContinueAck(input: {
   ticketId: string;
   instruction: string;
@@ -76,6 +140,20 @@ export function composeBriefContinueAck(input: {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function composeBriefContinueAckHtml(input: {
+  ticketId: string;
+  instruction: string;
+  prUrl?: string;
+  agentUrl?: string;
+}): string {
+  return blocks(
+    bold(`Continuing on ${input.ticketId}`),
+    esc(input.instruction.trim()),
+    input.agentUrl ? labeledUrl(input.agentUrl) : null,
+    input.prUrl ? labeledUrl(input.prUrl) : null,
+  );
 }
 
 export function composeBriefDismissAck(ticketId: string): string {

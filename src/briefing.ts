@@ -1,5 +1,6 @@
-import type { MemoryPort, NotifierPort } from "./ports.ts";
+import type { JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
 import { getSpendBreakdown } from "./budget.ts";
+import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import {
   listPendingDigests,
   markDigestsDelivered,
@@ -36,6 +37,16 @@ import {
 function isOurPullRequest(detail: string): boolean {
   if (/github\.com\/example\//i.test(detail)) return false;
   return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(detail);
+}
+
+function agentFields(
+  job: JobRecord,
+): Pick<LastBriefItem, "agentId" | "agentUrl"> {
+  const agentUrl = resolveCloudAgentUrl(job);
+  return {
+    ...(job.agentId ? { agentId: job.agentId } : {}),
+    ...(agentUrl ? { agentUrl } : {}),
+  };
 }
 
 function spendForTicket(
@@ -169,7 +180,7 @@ export async function sendMorningBriefing({
             : {}),
           ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
           ...(job.branch ? { branch: job.branch } : {}),
-          ...(job.agentId ? { agentId: job.agentId } : {}),
+          ...agentFields(job),
         });
         return actionableCard({
           ticket: ticketLabel(job),
@@ -236,7 +247,7 @@ export async function sendMorningBriefing({
           : {}),
         ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
         ...(job.branch ? { branch: job.branch } : {}),
-        ...(job.agentId ? { agentId: job.agentId } : {}),
+        ...agentFields(job),
       });
       return actionableCard({
         ticket: ticketLabel(job),
@@ -266,7 +277,7 @@ export async function sendMorningBriefing({
       ...(job.priority ? { priority: job.priority } : {}),
       ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
       ...(job.branch ? { branch: job.branch } : {}),
-      ...(job.agentId ? { agentId: job.agentId } : {}),
+      ...agentFields(job),
     });
     laterCards.push(
       actionableCard({

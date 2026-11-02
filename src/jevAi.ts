@@ -7,8 +7,6 @@ import { getJevSpendTicketId } from "./jevSpendContext.ts";
 import { log } from "./log.ts";
 import type { Classification, Priority } from "./ports.ts";
 import type {
-  BriefFollowUpAction,
-  BriefFollowUpJudgment,
   CiJudgeAction,
   CiJudgment,
   CoderModeAction,
@@ -107,15 +105,6 @@ const GRILL_CRITERIA = {
     "Enough product fact is present to code or plan without inventing preferences (copy, color, behavior, scope).",
   ask:
     "A material product decision is missing or ambiguous — ask the human one question before spending a Cloud Agent run.",
-} as const;
-
-const BRIEF_FOLLOW_UP_CRITERIA = {
-  answer:
-    "Anything about a briefing item: questions, close/merge/approve asks, skip, keep working, what brand, summarize. Not the same as ignore. Manager answers in chat (Q&A only).",
-  clarify:
-    "They refer to the brief but which item is unclear (no ticket id / PR / rank, no hintedTicketId, multiple items).",
-  ignore:
-    "Unrelated chatter / emoji / thanks with no brief intent.",
 } as const;
 
 type ChoiceQuestion = {
@@ -228,7 +217,6 @@ const VALID_HUMAN_REPLY = new Set([
 const VALID_CODER_MODEL = new Set(["cheap", "standard", "strong"]);
 const VALID_CODER_MODE = new Set(["plan", "agent", "needs_you"]);
 const VALID_GRILL = new Set(["clear", "ask"]);
-const VALID_BRIEF_FOLLOW_UP = new Set(["answer", "clarify", "ignore"]);
 
 export function createJevAi({
   apiKey,
@@ -502,69 +490,6 @@ export function createJevAi({
         ticketId,
         // Jev cannot author prose — manager uses human text only as the coding brief on resume.
         note: action === "resume_coding" ? text.slice(0, 500) : undefined,
-        reason: `jev:${action}`,
-      };
-    },
-
-    async judgeBriefFollowUp({
-      text,
-      items,
-      hintedTicketId,
-    }): Promise<BriefFollowUpJudgment> {
-      if (items.length === 0) {
-        return { action: "ignore", reason: "jev:no-brief-items" };
-      }
-
-      const result = await callSystemOne({
-        model,
-        state: {
-          role: "manager_brief_follow_up",
-          text,
-          hintedTicketId: hintedTicketId ?? null,
-          items: items.slice(0, 40),
-          guidance: [
-            "The human is following up on the last morning briefing in Telegram.",
-            "You only choose the route — you do not write the reply.",
-            "Prefer answer for almost everything about a brief item (questions, close PR, merge, skip, continue coding).",
-            "clarify only when the target item is ambiguous among several and there is no hintedTicketId.",
-            "ignore for noise unrelated to the brief.",
-            "Prefer the hintedTicketId when set.",
-          ].join(" "),
-        },
-        questions: {
-          action: {
-            type: "choice",
-            instructions: "How should the manager handle this brief follow-up?",
-            criteria: { ...BRIEF_FOLLOW_UP_CRITERIA },
-          },
-        },
-      });
-
-      const actionAnswer = result.answers.action;
-      if (!actionAnswer) {
-        throw new Error("TypeSafe Jev response missing brief-follow-up action");
-      }
-      const action = actionAnswer.choice as BriefFollowUpAction;
-      if (!VALID_BRIEF_FOLLOW_UP.has(action)) {
-        throw new Error(
-          `TypeSafe Jev returned invalid brief-follow-up action: ${action}`,
-        );
-      }
-
-      let ticketId = hintedTicketId;
-      if (!ticketId) {
-        const mentioned = items.find((item) =>
-          text.toLowerCase().includes(item.ticketId.toLowerCase()),
-        );
-        ticketId = mentioned?.ticketId;
-      }
-      if (!ticketId && items.length === 1) {
-        ticketId = items[0]!.ticketId;
-      }
-
-      return {
-        action,
-        ticketId,
         reason: `jev:${action}`,
       };
     },
