@@ -76,6 +76,8 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ## Wave log
 
+- S37b slot-lock retest — GH-100 docs-only Wave-log bullet; **single PR** (not stacked)
+
 ### Preflight
 - [x] `.github/workflows/ci.yml` added + pushed to `main`
 - [x] `DAILY_CAP_USD` → 40
