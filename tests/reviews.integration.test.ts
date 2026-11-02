@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 import { findJobByPrUrl, latestJobByPrUrl } from "../src/jobState.ts";
 import { processReview } from "../src/processReview.ts";
 import type { CoderPort, JobRecord } from "../src/ports.ts";
-import type { PrMergeState } from "../src/githubPrMerge.ts";
+import type {
+  PrMergeState,
+  PullRequestMergeLookup,
+} from "../src/githubPrMerge.ts";
 import {
   fakeCoder,
   jevWithNotify,
@@ -17,7 +20,11 @@ import {
 
 const PR = "https://github.com/a/b/pull/7";
 
-function openMerge(): PrMergeState {
+function openMergeLookup(): PullRequestMergeLookup {
+  return { kind: "found", state: openMergeState() };
+}
+
+function openMergeState(): PrMergeState {
   return {
     prUrl: PR,
     number: 7,
@@ -86,7 +93,7 @@ describe("processReview", () => {
         coder,
         memory: memoryStub(),
         notifier: notifierStub(),
-        getMergeState: async () => openMerge(),
+        getMergeState: async () => openMergeLookup(),
       });
       expect(result.status).toBe("ignored_noise");
       expect(followUps()).toBe(0);
@@ -118,7 +125,7 @@ describe("processReview", () => {
         coder,
         memory,
         notifier,
-        getMergeState: async () => openMerge(),
+        getMergeState: async () => openMergeLookup(),
       });
       expect(result.status).toBe("needs_you");
       expect(followUps()).toBe(0);
@@ -154,7 +161,7 @@ describe("processReview", () => {
         coder,
         memory,
         notifier: notifierStub(),
-        getMergeState: async () => openMerge(),
+        getMergeState: async () => openMergeLookup(),
       });
       expect(result.status).toBe("followed_up");
       expect(followUps()).toBe(1);
@@ -184,7 +191,7 @@ describe("processReview", () => {
         coder,
         memory,
         notifier: notifierStub(),
-        getMergeState: async () => openMerge(),
+        getMergeState: async () => openMergeLookup(),
       });
       expect(result.status).toBe("skipped_pr_paused");
       expect(followUps()).toBe(0);

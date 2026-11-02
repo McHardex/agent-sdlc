@@ -85,9 +85,9 @@ export async function reconcilePullRequests({
   const candidates = watchCandidates(await memory.listJobs());
 
   for (const job of candidates) {
-    let merge: PrMergeState | null = null;
+    let lookup: Awaited<ReturnType<typeof getMergeState>>;
     try {
-      merge = await getMergeState({ prUrl: job.detail });
+      lookup = await getMergeState({ prUrl: job.detail });
     } catch (error) {
       log.warn("memory", "Could not reconcile pull request state", {
         prUrl: job.detail,
@@ -96,20 +96,38 @@ export async function reconcilePullRequests({
       continue;
     }
 
-    // Hard facts — no judgment needed.
-    if (!merge || merge.state === "closed" || merge.merged) {
+    // Hard facts — no judgment needed (only explicit not_found or closed on GitHub).
+    if (lookup.kind === "not_found") {
       await appendStatus(
         memory,
         job,
         "pr_closed",
         job.detail,
-        `pr-closed:${merge?.number ?? job.detail}`,
+        `pr-closed:${job.detail}`,
       );
       result.closed.push(job);
       log.info("memory", "PR no longer open — cleared from active memory", {
         prUrl: job.detail,
         ticket: job.ticketId ?? null,
-        reason: merge ? (merge.merged ? "merged" : "closed") : "missing",
+        reason: "missing",
+      });
+      continue;
+    }
+
+    const merge = lookup.state;
+    if (merge.state === "closed" || merge.merged) {
+      await appendStatus(
+        memory,
+        job,
+        "pr_closed",
+        job.detail,
+        `pr-closed:${merge.number}`,
+      );
+      result.closed.push(job);
+      log.info("memory", "PR no longer open — cleared from active memory", {
+        prUrl: job.detail,
+        ticket: job.ticketId ?? null,
+        reason: merge.merged ? "merged" : "closed",
       });
       continue;
     }

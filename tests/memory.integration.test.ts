@@ -7,6 +7,7 @@ import {
   compactMemory,
 } from "../src/memory.ts";
 import { findJobByPrUrl, latestByTicketId } from "../src/jobState.ts";
+import type { PullRequestMergeLookup } from "../src/githubPrMerge.ts";
 import { reconcilePullRequests } from "../src/reconcilePrs.ts";
 import {
   getMonthSpendUsd,
@@ -43,6 +44,12 @@ function openState(overrides: {
     baseRef: "main",
     conflicting: false,
   };
+}
+
+function foundLookup(
+  overrides: Parameters<typeof openState>[0],
+): PullRequestMergeLookup {
+  return { kind: "found", state: openState(overrides) };
 }
 
 describe("compactJobRecords", () => {
@@ -109,7 +116,7 @@ describe("reconcilePullRequests", () => {
       memory,
       jev,
       getMergeState: async () =>
-        openState({ state: "closed", merged: true }),
+        foundLookup({ state: "closed", merged: true }),
     });
 
     expect(jevCalled).toBe(false);
@@ -139,7 +146,11 @@ describe("reconcilePullRequests", () => {
       memory,
       jev: scriptedJev(),
       getMergeState: async () =>
-        openState({ draft: true, prUrl: "https://github.com/a/b/pull/8", number: 8 }),
+        foundLookup({
+          draft: true,
+          prUrl: "https://github.com/a/b/pull/8",
+          number: 8,
+        }),
     });
 
     expect(result.paused).toHaveLength(1);
@@ -168,7 +179,11 @@ describe("reconcilePullRequests", () => {
       memory,
       jev: scriptedJev(),
       getMergeState: async () =>
-        openState({ draft: false, prUrl: "https://github.com/a/b/pull/9", number: 9 }),
+        foundLookup({
+          draft: false,
+          prUrl: "https://github.com/a/b/pull/9",
+          number: 9,
+        }),
     });
 
     expect(result.resumed).toHaveLength(1);
@@ -188,12 +203,36 @@ describe("reconcilePullRequests", () => {
     await reconcilePullRequests({
       memory,
       jev: scriptedJev(),
-      getMergeState: async () => null,
+      getMergeState: async () => ({ kind: "not_found" }),
     });
 
     expect(latestByTicketId(memory.rows).get("GH-404")?.status).toBe(
       "pr_closed",
     );
+  });
+
+  it("keeps watched PRs when merge lookup fails (e.g. missing GitHub auth)", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/55",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-55",
+    });
+
+    const result = await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () => {
+        throw new Error(
+          "No GitHub auth: run `gh auth login` or set GITHUB_TOKEN",
+        );
+      },
+    });
+
+    expect(result.closed).toHaveLength(0);
+    expect(latestByTicketId(memory.rows).get("GH-55")?.status).toBe("pr_opened");
   });
 });
 

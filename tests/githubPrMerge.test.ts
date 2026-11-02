@@ -26,7 +26,7 @@ describe("getPullRequestMergeState", () => {
       fetchImpl,
     });
 
-    expect(state).toBeNull();
+    expect(state).toEqual({ kind: "not_found" });
     expect(fetchImpl).toHaveBeenCalledOnce();
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(String(url)).toContain("/repos/example/test/pulls/1");

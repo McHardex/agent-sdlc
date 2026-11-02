@@ -5,6 +5,11 @@
 import { resolveGithubToken } from "./githubAuth.ts";
 import { parsePullRequestUrl } from "./githubCi.ts";
 
+/** Distinguishes a real 404 from auth/API failures (which throw). */
+export type PullRequestMergeLookup =
+  | { kind: "found"; state: PrMergeState }
+  | { kind: "not_found" };
+
 export type PrMergeState = {
   prUrl: string;
   number: number;
@@ -35,9 +40,9 @@ export async function getPullRequestMergeState({
   prUrl: string;
   token?: string;
   fetchImpl?: typeof fetch;
-}): Promise<PrMergeState | null> {
+}): Promise<PullRequestMergeLookup> {
   const parsed = parsePullRequestUrl(prUrl);
-  if (!parsed) return null;
+  if (!parsed) return { kind: "not_found" };
 
   const auth = token ?? resolveGithubToken();
   const { owner, repo, number } = parsed;
@@ -51,7 +56,7 @@ export async function getPullRequestMergeState({
       },
     },
   );
-  if (res.status === 404) return null;
+  if (res.status === 404) return { kind: "not_found" };
   if (!res.ok) {
     throw new Error(`GitHub PR merge API ${res.status}: ${await res.text()}`);
   }
@@ -78,19 +83,28 @@ export async function getPullRequestMergeState({
     (mergeable === false || mergeableState === "dirty");
 
   return {
-    prUrl,
-    number,
-    state,
-    draft: Boolean(pr.draft),
-    merged,
-    title: pr.title?.trim() || "",
-    mergeable,
-    mergeableState,
-    headSha: pr.head?.sha ?? "",
-    baseSha: pr.base?.sha ?? "",
-    baseRef: pr.base?.ref ?? "main",
-    conflicting,
+    kind: "found",
+    state: {
+      prUrl,
+      number,
+      state,
+      draft: Boolean(pr.draft),
+      merged,
+      title: pr.title?.trim() || "",
+      mergeable,
+      mergeableState,
+      headSha: pr.head?.sha ?? "",
+      baseSha: pr.base?.sha ?? "",
+      baseRef: pr.base?.ref ?? "main",
+      conflicting,
+    },
   };
+}
+
+export function mergeStateFromLookup(
+  lookup: PullRequestMergeLookup,
+): PrMergeState | null {
+  return lookup.kind === "found" ? lookup.state : null;
 }
 
 /** Wait out GitHub's mergeable=null window, then return the best state we got. */
@@ -109,8 +123,9 @@ export async function waitForPullRequestMergeState({
 }): Promise<PrMergeState | null> {
   let last: PrMergeState | null = null;
   for (let i = 0; i < attempts; i++) {
-    last = await getPullRequestMergeState({ prUrl, token, fetchImpl });
-    if (!last) return null;
+    const lookup = await getPullRequestMergeState({ prUrl, token, fetchImpl });
+    if (lookup.kind === "not_found") return null;
+    last = lookup.state;
     if (last.mergeable !== null) return last;
     if (i < attempts - 1) await sleep(delayMs);
   }

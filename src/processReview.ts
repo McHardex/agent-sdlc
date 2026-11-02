@@ -152,13 +152,24 @@ async function processReviewBody(
   }
 
   if (prUrl) {
-    const merge = await getMergeState({ prUrl });
-    if (!merge || merge.state !== "open") {
-      log.warn("review", "Skipping follow-up — pull request is not open", {
+    try {
+      const lookup = await getMergeState({ prUrl });
+      if (lookup.kind === "not_found" || lookup.state.state !== "open") {
+        log.warn("review", "Skipping follow-up — pull request is not open", {
+          prUrl,
+          state: lookup.kind === "not_found" ? "missing" : lookup.state.state,
+        });
+        return { status: "skipped_closed_pr", detail: prUrl };
+      }
+    } catch (error) {
+      log.warn("review", "Skipping follow-up — could not read pull request state", {
         prUrl,
-        state: merge?.state ?? "missing",
+        error: error instanceof Error ? error.message : String(error),
       });
-      return { status: "skipped_closed_pr", detail: prUrl };
+      return {
+        status: "skipped_merge_lookup_failed",
+        detail: prUrl,
+      };
     }
   }
 

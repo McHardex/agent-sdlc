@@ -129,7 +129,8 @@ export async function pollAndSendReviews({
   for (const job of jobs) {
     let merge: PrMergeState | null = null;
     try {
-      merge = await getMergeState({ prUrl: job.detail });
+      const lookup = await getMergeState({ prUrl: job.detail });
+      merge = lookup.kind === "found" ? lookup.state : null;
     } catch (error) {
       log.warn("reviews", "Could not read merge state on this pull request", {
         prUrl: job.detail,
