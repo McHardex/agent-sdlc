@@ -39,6 +39,9 @@ export async function getPullRequestMergeState({
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
 
+  // Auth miss must throw — returning null looks like a 404/missing PR and
+  // reconcilePullRequests would hard-close every watched row (pr_closed).
+  // Callers that want a soft skip (e.g. hermetic runJob conflict probe) catch.
   const auth = token ?? resolveGithubToken();
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(

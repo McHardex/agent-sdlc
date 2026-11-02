@@ -152,7 +152,17 @@ async function processReviewBody(
   }
 
   if (prUrl) {
-    const merge = await getMergeState({ prUrl });
+    let merge: Awaited<ReturnType<typeof getMergeState>>;
+    try {
+      merge = await getMergeState({ prUrl });
+    } catch (error) {
+      // Auth / API failure ≠ closed PR (null from getMergeState means 404).
+      log.warn("review", "Could not verify PR open state — skipping follow-up", {
+        prUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { status: "skipped_github_unavailable", detail: prUrl };
+    }
     if (!merge || merge.state !== "open") {
       log.warn("review", "Skipping follow-up — pull request is not open", {
         prUrl,
