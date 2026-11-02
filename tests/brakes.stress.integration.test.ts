@@ -3,11 +3,11 @@
  * Live Cloud Agents stress is operator-driven (see CONTINUITY).
  */
 import { describe, expect, it } from "vitest";
-import { runJob } from "../src/runJob.ts";
 import type { CoderPort, StartTaskResult } from "../src/ports.ts";
 import type { CoderModeChoice, JevPort } from "../src/jev.ts";
 import {
   fakeCoder,
+  hermeticRunJob,
   jevWithNotify,
   memoryStub,
   notifierStub,
@@ -59,7 +59,7 @@ describe("brakes stress (hermetic)", () => {
     await withIsolatedData(async () => {
       const { coder, calls } = countingPlanCoder();
       const notifier = notifierStub();
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "brake-1",
         ticketId: "GH-BRAKE",
         text: [

@@ -41,7 +41,7 @@ const seen = new Set<string>();
 /** Hard cap so a flaky coder cannot burn the daily budget. */
 const MAX_CODER_ATTEMPTS = 3;
 
-type RunJobInput = {
+export type RunJobInput = {
   eventId: string;
   text: string;
   repoUrl: string;
@@ -58,6 +58,10 @@ type RunJobInput = {
   ticketId?: string;
   /** When true, do not chain another drain (prevents deep recursion). */
   isDrain?: boolean;
+  /** Override GitHub merge-state probe (hermetic tests). */
+  getMergeState?: typeof waitForPullRequestMergeState;
+  /** Override Cloud Agents model discovery (hermetic tests). */
+  discoverCoderModels?: typeof discoverCoderModelAllowlist;
 };
 
 /**
@@ -85,6 +89,8 @@ export async function runJob(input: RunJobInput): Promise<{
     notifier,
     ticketId,
     isDrain = false,
+    getMergeState = waitForPullRequestMergeState,
+    discoverCoderModels = discoverCoderModelAllowlist,
   } = input;
 
   const who = ticketId ?? eventId;
@@ -372,7 +378,7 @@ export async function runJob(input: RunJobInput): Promise<{
   }
 
   // Prefer live Cloud Agents catalog; optional profile overrides still win per band.
-  const discovered = await discoverCoderModelAllowlist({
+  const discovered = await discoverCoderModels({
     apiKey: settings.cursorApiKey,
   });
   const allowlist: Partial<Record<CoderModelBand, string>> = {
@@ -580,7 +586,7 @@ export async function runJob(input: RunJobInput): Promise<{
 
       // Conflicts often appear right after open (or when main moves). Wait out
       // GitHub's mergeable=null window, then ask the coder to rebase if dirty.
-      const merge = await waitForPullRequestMergeState({
+      const merge = await getMergeState({
         prUrl: opened.prUrl!,
       });
       if (merge?.conflicting) {

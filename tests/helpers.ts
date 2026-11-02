@@ -17,6 +17,11 @@ import {
   deriveAcceptanceCriteria,
   formatCriteriaFallbackSection,
 } from "../src/acceptance.ts";
+import { discoverCoderModelAllowlist } from "../src/coderModels.ts";
+import { parsePullRequestUrl } from "../src/githubCi.ts";
+import type { PrMergeState } from "../src/githubPrMerge.ts";
+import type { waitForPullRequestMergeState } from "../src/githubPrMerge.ts";
+import { runJob, type RunJobInput } from "../src/runJob.ts";
 import { ensureDefaultWorkspace } from "../src/workspace.ts";
 import type { CoderPort } from "../src/ports.ts";
 import { createScriptedCi, permissiveCi } from "../src/ci.ts";
@@ -45,6 +50,50 @@ export function fakeStartTaskResult({
     prBody: fakePrBody(task),
     branch,
   };
+}
+
+/** Non-conflicting merge state for fake PR URLs — no GitHub HTTP. */
+export function hermeticMergeState(prUrl: string): PrMergeState {
+  const parsed = parsePullRequestUrl(prUrl);
+  return {
+    prUrl,
+    number: parsed?.number ?? 1,
+    state: "open",
+    draft: false,
+    merged: false,
+    title: "hermetic",
+    mergeable: true,
+    mergeableState: "clean",
+    headSha: "c".repeat(40),
+    baseSha: "d".repeat(40),
+    baseRef: "main",
+    conflicting: false,
+  };
+}
+
+export const hermeticGetMergeState: typeof waitForPullRequestMergeState = async ({
+  prUrl,
+}) => hermeticMergeState(prUrl);
+
+export const hermeticDiscoverCoderModels: typeof discoverCoderModelAllowlist =
+  async () => ({
+    allowlist: { standard: "composer-2" },
+    models: [],
+  });
+
+const hermeticRunJobInjections = {
+  getMergeState: hermeticGetMergeState,
+  discoverCoderModels: hermeticDiscoverCoderModels,
+} as const;
+
+/** Defaults for runJob in integration tests (mock GitHub merge + model list). */
+export function hermeticRunJobDefaults(): typeof hermeticRunJobInjections {
+  return hermeticRunJobInjections;
+}
+
+/** runJob wired for hermetic integration tests — no outbound network. */
+export function hermeticRunJob(input: RunJobInput) {
+  return runJob({ ...hermeticRunJobInjections, ...input });
 }
 
 /** Isolate `.data` for one integration test. */

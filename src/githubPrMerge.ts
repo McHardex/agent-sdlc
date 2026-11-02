@@ -2,7 +2,7 @@
  * Read whether an open PR has merge conflicts with its base branch.
  * GitHub often returns mergeable=null while computing — callers may retry.
  */
-import { tryResolveGithubToken } from "./githubAuth.ts";
+import { resolveGithubToken } from "./githubAuth.ts";
 import { parsePullRequestUrl } from "./githubCi.ts";
 
 export type PrMergeState = {
@@ -39,8 +39,7 @@ export async function getPullRequestMergeState({
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
 
-  const auth = token ?? tryResolveGithubToken();
-  if (!auth) return null;
+  const auth = token ?? resolveGithubToken();
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,

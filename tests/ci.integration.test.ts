@@ -4,7 +4,6 @@
 import { describe, expect, it } from "vitest";
 import { createJudgingCi, createScriptedCi } from "../src/ci.ts";
 import { describePlugs, loadPlugs } from "../src/plugs.ts";
-import { runJob } from "../src/runJob.ts";
 import {
   getActiveWorkspace,
   updateWorkspace,
@@ -13,6 +12,8 @@ import type { CoderPort } from "../src/ports.ts";
 import {
   fakeCoder,
   fakeStartTaskResult,
+  hermeticRunJob,
+  hermeticRunJobDefaults,
   jevWithCiJudge,
   jevWithNotify,
   memoryStub,
@@ -65,6 +66,7 @@ function baseJob(overrides: {
     jev: jevWithNotify(jev, () => "silent"),
     memory,
     notifier: notifierStub(),
+    ...hermeticRunJobDefaults(),
   };
 }
 
@@ -72,7 +74,7 @@ describe("createScriptedCi + runJob", () => {
   it("recovers after hard red CI via followUp", async () => {
     await withIsolatedData(async () => {
       const { coder, counts } = countingCoder();
-      const result = await runJob(
+      const result = await hermeticRunJob(
         baseJob({
           coder,
           ci: createScriptedCi(["fail", "pass"]),
@@ -86,7 +88,7 @@ describe("createScriptedCi + runJob", () => {
   it("does not followUp while CI is pending", async () => {
     await withIsolatedData(async () => {
       const { coder, counts } = countingCoder();
-      const result = await runJob(
+      const result = await hermeticRunJob(
         baseJob({
           coder,
           ci: createScriptedCi(["pending", "pass"]),
@@ -100,7 +102,7 @@ describe("createScriptedCi + runJob", () => {
   it("exhausts retries on always-red CI", async () => {
     await withIsolatedData(async () => {
       const { coder, counts } = countingCoder();
-      const result = await runJob(
+      const result = await hermeticRunJob(
         baseJob({
           coder,
           ci: createScriptedCi(["fail", "fail", "fail"]),
@@ -148,7 +150,7 @@ describe("createJudgingCi", () => {
         reason: "test:ask",
       }));
       const { coder, counts } = countingCoder();
-      const result = await runJob(
+      const result = await hermeticRunJob(
         baseJob({
           coder,
           ci: createJudgingCi({
@@ -193,7 +195,7 @@ describe("workspace ciMode", () => {
 describe("fakeCoder smoke", () => {
   it("permissive path opens a PR", async () => {
     await withIsolatedData(async () => {
-      const result = await runJob(
+      const result = await hermeticRunJob(
         baseJob({
           coder: fakeCoder(),
           ci: createScriptedCi(["pass"]),

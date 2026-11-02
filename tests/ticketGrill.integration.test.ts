@@ -2,7 +2,6 @@
  * Layer 1 — ticket grill before the coder.
  */
 import { describe, expect, it } from "vitest";
-import { runJob } from "../src/runJob.ts";
 import {
   extractGrillQuestion,
   formatGrillAsk,
@@ -10,6 +9,7 @@ import {
 } from "../src/ticketGrill.ts";
 import {
   fakeCoder,
+  hermeticRunJob,
   jevWithNotify,
   memoryStub,
   notifierStub,
@@ -35,7 +35,7 @@ describe("runJob ticket grill", () => {
   it("asks before coding when Jev grill says ask", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "grill-1",
         ticketId: "GH-G1",
         text: "Update the checkout CTA to match the brand",
@@ -58,7 +58,7 @@ describe("runJob ticket grill", () => {
 
   it("skips grill after a human answer and codes", async () => {
     await withIsolatedData(async () => {
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "grill-2",
         ticketId: "GH-G2",
         text: [

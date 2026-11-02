@@ -6,7 +6,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { canUseJevAi, createJevAi } from "../src/jevAi.ts";
 import { loadPlugs } from "../src/plugs.ts";
-import { runJob } from "../src/runJob.ts";
 import { sendMorningBriefing } from "../src/briefing.ts";
 import {
   enqueueDigest,
@@ -14,6 +13,7 @@ import {
 } from "../src/digest.ts";
 import {
   fakeCoder,
+  hermeticRunJob,
   jevWithNotify,
   memoryStub,
   notifierStub,
@@ -108,7 +108,7 @@ describe("runJob + Jev", () => {
         outcome === "needs_you" ? "now" : "silent",
       );
 
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "evt-ask",
         text: "Which color?",
         repoUrl: "https://github.com/example/test",
@@ -134,7 +134,7 @@ describe("runJob + Jev", () => {
       const memory = memoryStub();
       const notifier = notifierStub();
 
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "evt-noise",
         text: "lgtm thanks",
         repoUrl: "https://github.com/example/test",
@@ -162,7 +162,7 @@ describe("runJob + Jev", () => {
       const notifier = notifierStub();
       const jev = jevWithNotify(scriptedJev(), () => "digest");
 
-      await runJob({
+      await hermeticRunJob({
         eventId: "evt-digest-ask",
         text: "Which logo?",
         repoUrl: "https://github.com/example/test",
@@ -198,7 +198,7 @@ describe("runJob + Jev", () => {
       const notifier = notifierStub();
       const jev = jevWithNotify(scriptedJev(), () => "silent");
 
-      const result = await runJob({
+      const result = await hermeticRunJob({
         eventId: "evt-ready",
         text: "Change the homepage title to Hello",
         repoUrl: "https://github.com/example/test",
