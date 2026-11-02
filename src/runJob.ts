@@ -623,9 +623,21 @@ async function runJobBody(input: RunJobInput): Promise<{
 
       // Conflicts often appear right after open (or when main moves). Wait out
       // GitHub's mergeable=null window, then ask the coder to rebase if dirty.
-      const merge = await waitForPullRequestMergeState({
-        prUrl: opened.prUrl!,
-      });
+      // Soft-skip when GitHub auth is unavailable (hermetic CI) — do not treat
+      // that as a missing PR (null from getPullRequestMergeState means 404).
+      let merge: Awaited<ReturnType<typeof waitForPullRequestMergeState>> =
+        null;
+      try {
+        merge = await waitForPullRequestMergeState({
+          prUrl: opened.prUrl!,
+        });
+      } catch (error) {
+        log.warn("job", "Could not observe merge state — continuing", {
+          ticket: who,
+          prUrl: opened.prUrl,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
       if (merge?.conflicting) {
         lastError = conflictFollowUpComment(merge);
         log.warn("job", "Pull request has merge conflicts", {

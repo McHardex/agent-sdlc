@@ -190,4 +190,45 @@ describe("processReview", () => {
       expect(followUps()).toBe(0);
     });
   });
+
+  it("does not treat GitHub auth failure as a closed PR", async () => {
+    await withIsolatedData(async () => {
+      const { coder, followUps } = countingCoder();
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "1",
+        status: "pr_opened",
+        detail: PR,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        agentId: "bc-7",
+      });
+
+      const result = await processReview({
+        comment: "Please rename the button label",
+        commentId: "issue:5",
+        prUrl: PR,
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        coder,
+        memory,
+        notifier: notifierStub(),
+        getMergeState: async () => {
+          throw new Error(
+            "No GitHub auth: run `gh auth login` or set GITHUB_TOKEN",
+          );
+        },
+      });
+      expect(result.status).toBe("skipped_github_unavailable");
+      expect(followUps()).toBe(0);
+      expect(
+        (await memory.listJobs()).find((j) => j.status === "pr_closed"),
+      ).toBeUndefined();
+      expect(
+        latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl: PR })?.status,
+      ).toBe("pr_opened");
+    });
+  });
 });
