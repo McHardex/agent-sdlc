@@ -95,6 +95,10 @@ export function workspaceBudgetPath(id: string) {
   return path.join(workspaceDir(id), "budget.json");
 }
 
+export function workspaceSignupPrefsPath(id: string) {
+  return path.join(workspaceDir(id), "signup-prefs.json");
+}
+
 function emptyConfig(
   partial: Partial<WorkspaceConfig> & { name: string },
 ): WorkspaceConfig {

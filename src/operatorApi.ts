@@ -25,6 +25,7 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
+import { formatSignupPrefsLine, getSignupPrefs } from "./signupPrefs.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -39,6 +40,7 @@ async function statusPayload() {
   const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
+  const signupPrefs = await getSignupPrefs();
   const recentJobs = jobs.slice(0, 12).map((job) => {
     const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
       ? job.detail
@@ -62,6 +64,9 @@ async function statusPayload() {
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
     recentJobs,
+    signupPrefsLine: signupPrefs
+      ? formatSignupPrefsLine(signupPrefs)
+      : null,
   };
 }
 
@@ -632,6 +637,7 @@ const OPERATOR_HTML = `<!DOCTYPE html>
       </div>
     </div>
     <p class="hint">Start accepts new tickets and review follow-ups. Pause or Stop blocks new work; anything already coding can finish.</p>
+    <p id="signupPrefs" class="hint" hidden></p>
     <div id="runMsg" class="msg"></div>
   </div>
 
@@ -855,6 +861,14 @@ function renderStatus(data) {
   badge.textContent = st;
   badge.className = "state " + st;
   document.getElementById("wsName").textContent = data.workspace.name;
+  const signupEl = document.getElementById("signupPrefs");
+  if (data.signupPrefsLine) {
+    signupEl.textContent = data.signupPrefsLine;
+    signupEl.hidden = false;
+  } else {
+    signupEl.textContent = "";
+    signupEl.hidden = true;
+  }
   const p = data.plugs;
   const rows = [
     ["Profile", p.workspace, "Which settings bundle is active right now."],

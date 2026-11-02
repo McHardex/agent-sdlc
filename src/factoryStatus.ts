@@ -27,6 +27,7 @@ import {
   labeledUrl,
   section,
 } from "./telegramFormat.ts";
+import { formatSignupPrefsLine, getSignupPrefs } from "./signupPrefs.ts";
 
 function isOurPullRequest(detail: string): boolean {
   if (/github\.com\/example\//i.test(detail)) return false;
@@ -78,6 +79,7 @@ export async function buildFactoryStatusBody(
 
   const digests = await listPendingDigests();
   const spend = await getSpendBreakdown();
+  const signupPrefs = await getSignupPrefs();
 
   const contexts = await enrichJobContexts([
     ...needsYou,
@@ -92,6 +94,9 @@ export async function buildFactoryStatusBody(
   const glance = [
     section("At a glance"),
     bullet(`Factory: ${code(runState)}`),
+    ...(signupPrefs
+      ? [bullet(esc(formatSignupPrefsLine(signupPrefs)))]
+      : []),
     bullet(`Do now: ${bold(String(doNowCount))}`),
     bullet(`Review when ready: ${bold(String(ready.length))}`),
     bullet(

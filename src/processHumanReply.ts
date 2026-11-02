@@ -15,6 +15,7 @@ import {
 import { needsYouChoices } from "./needsYouChoices.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
+import { applySignupPrefsIfRelevant } from "./signupPrefs.ts";
 import {
   buildFactoryStatusBody,
   looksLikeStatusAsk,
@@ -340,6 +341,17 @@ export async function processHumanReply(
   }
 
   // resume_coding
+  const answerForPrefs = judged.note?.trim() || text;
+  const taskForPrefs = taskTextForTicket(
+    jobs,
+    ticketId,
+    decisionOnly(prior?.detail ?? text),
+  );
+  await applySignupPrefsIfRelevant({
+    taskText: taskForPrefs,
+    humanAnswer: answerForPrefs,
+  });
+
   const agentId = job?.agentId || prior?.agentId;
   const repoUrl =
     repoForTicket(jobs, ticketId) ||
