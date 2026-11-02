@@ -14,6 +14,7 @@ import {
   recordSpendUsd,
 } from "../src/budget.ts";
 import type { JobRecord } from "../src/ports.ts";
+import { GithubAuthError } from "../src/githubAuth.ts";
 import {
   jevWithPrJudge,
   memoryStub,
@@ -193,6 +194,29 @@ describe("reconcilePullRequests", () => {
 
     expect(latestByTicketId(memory.rows).get("GH-404")?.status).toBe(
       "pr_closed",
+    );
+  });
+
+  it("leaves PRs unchanged when GitHub auth is unavailable", async () => {
+    const memory = memoryStub();
+    await memory.saveJob({
+      eventId: "1",
+      status: "pr_opened",
+      detail: "https://github.com/a/b/pull/99",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ticketId: "GH-99",
+    });
+
+    await reconcilePullRequests({
+      memory,
+      jev: scriptedJev(),
+      getMergeState: async () => {
+        throw new GithubAuthError();
+      },
+    });
+
+    expect(latestByTicketId(memory.rows).get("GH-99")?.status).toBe(
+      "pr_opened",
     );
   });
 });

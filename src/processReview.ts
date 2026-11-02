@@ -6,6 +6,7 @@ import { routeAttention } from "./attentionRouter.ts";
 import type { CoderPort, MemoryPort, NotifierPort } from "./ports.ts";
 import type { JevPort } from "./jev.ts";
 import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
+import { isGithubAuthError } from "./githubAuth.ts";
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
 import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
@@ -152,8 +153,20 @@ async function processReviewBody(
   }
 
   if (prUrl) {
-    const merge = await getMergeState({ prUrl });
-    if (!merge || merge.state !== "open") {
+    let merge: Awaited<ReturnType<typeof getMergeState>> | undefined;
+    try {
+      merge = await getMergeState({ prUrl });
+    } catch (error) {
+      if (isGithubAuthError(error)) {
+        log.warn("review", "Skipping merge gate — GitHub auth unavailable", {
+          prUrl,
+        });
+        merge = undefined;
+      } else {
+        throw error;
+      }
+    }
+    if (merge !== undefined && (!merge || merge.state !== "open")) {
       log.warn("review", "Skipping follow-up — pull request is not open", {
         prUrl,
         state: merge?.state ?? "missing",

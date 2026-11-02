@@ -2,7 +2,10 @@
  * Read whether an open PR has merge conflicts with its base branch.
  * GitHub often returns mergeable=null while computing — callers may retry.
  */
-import { resolveGithubToken } from "./githubAuth.ts";
+import {
+  isGithubAuthError,
+  resolveGithubToken,
+} from "./githubAuth.ts";
 import { parsePullRequestUrl } from "./githubCi.ts";
 
 export type PrMergeState = {
@@ -39,15 +42,7 @@ export async function getPullRequestMergeState({
   const parsed = parsePullRequestUrl(prUrl);
   if (!parsed) return null;
 
-  let auth = token?.trim();
-  if (!auth) {
-    try {
-      auth = resolveGithubToken();
-    } catch {
-      // CI / local tests without `gh` login — skip conflict detection.
-      return null;
-    }
-  }
+  const auth = token?.trim() || resolveGithubToken();
   const { owner, repo, number } = parsed;
   const res = await fetchImpl(
     `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
@@ -117,7 +112,13 @@ export async function waitForPullRequestMergeState({
 }): Promise<PrMergeState | null> {
   let last: PrMergeState | null = null;
   for (let i = 0; i < attempts; i++) {
-    last = await getPullRequestMergeState({ prUrl, token, fetchImpl });
+    try {
+      last = await getPullRequestMergeState({ prUrl, token, fetchImpl });
+    } catch (error) {
+      // runJob only: skip conflict detection when GitHub auth is unavailable.
+      if (isGithubAuthError(error)) return null;
+      throw error;
+    }
     if (!last) return null;
     if (last.mergeable !== null) return last;
     if (i < attempts - 1) await sleep(delayMs);
