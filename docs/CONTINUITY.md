@@ -60,7 +60,7 @@ UC1 harden from Software-Factory “brakes” ideas (attention as scarce resourc
 - (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
-- 2026-11-02: Brief/idle Telegram chat — **Gemini understand first** (`briefChatUnderstand` + voice transcription); Jev **off** that path. Jev still owns classify / grill / attention / PR / CI / `needs_you` replies.
+- 2026-11-02 (**S36b**): Brief/idle Telegram chat — **Gemini understand first** (`briefChatUnderstand` + voice transcription); Jev **off** that path. Jev still owns classify / grill / attention / PR / CI / `needs_you` replies.
 - 2026-11-01: Stripped Figma/design special-casing (`designFileKey`, Design context brief, parseDesignRefs) — MCPs stay on Cloud Agents only.
 - 2026-10-31: Removed legacy `src/demo-*.ts` + `demoHelpers` (Vitest helpers own hermetic doubles). Stress plan = real-data E2E only (tomorrow).
 - 2026-10-31: Live stress GH-23 → PR #24 — classify ask → resume → grill skip → agent → attention digest+why.
