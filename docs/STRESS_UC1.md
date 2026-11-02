@@ -120,6 +120,9 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 1. Stress done — fix findings (start Critical).
 2. Optional: keep GUI running on $5 cap for day-to-day.
 
+### Wave S37 concurrency
+- S37 concurrency probe tickets opened.
+
 ---
 
 ## Round 2 — regression on existing PRs (2026-11-02)
