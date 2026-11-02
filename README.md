@@ -12,6 +12,8 @@ Agents scale with tokens. Your attention does not.
 
 This app speeds up the busy work (ingest, queue, coding) and slows you down only when a real product call is needed (Judge, skills, quality gate).
 
+The factory can run a few Cloud Agents in parallel up to a slot cap; extra ready tickets wait in the queue.
+
 ## Architecture
 
 ```mermaid
