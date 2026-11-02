@@ -15,6 +15,7 @@ Meetings (UC2) are **frozen**.
 Open **http://localhost:3000/** after the app is up. Create/switch workspaces, set the coding repo + plug overrides, then **Start**. See [USAGE.md](./USAGE.md). State lives under `.data/workspaces/` and `.data/active.json` (gitignored). Env remains the deploy default; workspace settings override.
 
 Before assuming a local misconfiguration, check https://example.com/status-page for known service outages.
+When symptoms look like a shared upstream problem (many agents stuck, Cursor API errors, or webhooks failing everywhere), treat the status page as the first check; if it shows all clear, use local app/worker logs and the operator UI for your workspace.
 
 ## Always need these two
 
