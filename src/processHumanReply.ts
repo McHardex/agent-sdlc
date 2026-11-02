@@ -15,6 +15,22 @@ import {
 import { needsYouChoices } from "./needsYouChoices.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
+import {
+  buildFactoryStatusBody,
+  looksLikeStatusAsk,
+} from "./factoryStatus.ts";
+import { answerBriefQuestion } from "./briefAnswer.ts";
+import { composeBriefClarify } from "./briefFollowUpCompose.ts";
+import {
+  appendBriefThread,
+  loadBriefThread,
+} from "./briefThread.ts";
+import {
+  loadLastBrief,
+  resolveBriefItem,
+  type LastBriefItem,
+} from "./lastBrief.ts";
+import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { log } from "./log.ts";
 
 export type ProcessHumanReplyInput = {
@@ -43,9 +59,17 @@ function openNeedsYouJobs(jobs: JobRecord[]): OpenNeedsYou[] {
     }));
 }
 
-function runningJobs(jobs: JobRecord[]): JobRecord[] {
+/** Running jobs that can receive a Cloud Agents steer. */
+function steerableJobs(jobs: JobRecord[]): JobRecord[] {
   return [...latestByTicketId(jobs).values()].filter(
     (job) => job.status === "running" && job.ticketId && job.agentId,
+  );
+}
+
+/** Any non-stale running claim (may still be waiting for agentId — F13). */
+function claimedRunningJobs(jobs: JobRecord[]): JobRecord[] {
+  return [...latestByTicketId(jobs).values()].filter(
+    (job) => job.status === "running" && job.ticketId,
   );
 }
 
@@ -76,6 +100,17 @@ function repoForTicket(jobs: JobRecord[], ticketId: string): string | undefined 
   return undefined;
 }
 
+/** Keep skim fields across resume / steer rows. */
+function carryBrief(
+  job?: JobRecord,
+): Pick<JobRecord, "summary" | "blurb" | "priority"> {
+  return {
+    ...(job?.summary ? { summary: job.summary } : {}),
+    ...(job?.blurb ? { blurb: job.blurb } : {}),
+    ...(job?.priority ? { priority: job.priority } : {}),
+  };
+}
+
 function latestJob(
   jobs: JobRecord[],
   ticketId: string,
@@ -92,48 +127,126 @@ export async function processHumanReply(
   }
 
   const jobs = await input.memory.listJobs();
-  const open = openNeedsYouJobs(jobs);
-  const running = runningJobs(jobs);
+  let open = openNeedsYouJobs(jobs);
+  const steerable = steerableJobs(jobs);
+  const claimed = claimedRunningJobs(jobs);
 
   log.info("human-reply", "Got a natural-language reply", {
     source: input.source,
     openNeedsYou: open.length,
-    running: running.length,
+    running: claimed.length,
+    steerable: steerable.length,
     preview: text.slice(0, 120),
-  });
-
-  // Mid-run steer: nothing waiting on a decision, but a coder is live.
-  if (open.length === 0 && running.length > 0) {
-    return steerRunning({
-      text,
-      running,
-      jobs,
-      memory: input.memory,
-      notifier: input.notifier,
-      coder: input.coder,
-      source: input.source,
-    });
-  }
-
-  const judgment =
-    input.judgmentOverride ??
-    (await input.jev.judgeHumanReply({ text, openNeedsYou: open }));
-  const ticketId =
-    judgment.ticketId ||
-    (open.length === 1 ? open[0]!.ticketId : undefined);
-
-  log.info("human-reply", "Jev judged the reply", {
-    action: judgment.action,
-    ticket: ticketId ?? null,
-    reason: judgment.reason,
     via: input.judgmentOverride ? "button" : "nl",
   });
 
-  if (open.length === 0) {
-    return { status: "ignored", detail: judgment.reason };
+  // Button taps skip status/steer routing — honor the structured choice (F8).
+  const judgment =
+    input.judgmentOverride ??
+    null;
+
+  if (!judgment) {
+    // Status / "what's next?" — always answer in the notifier (F6), never silence.
+    if (looksLikeStatusAsk(text)) {
+      const status = await buildFactoryStatusBody(input.memory);
+      await input.notifier.notify(status);
+      return { status: "status", detail: status.title };
+    }
+
+    // Mid-run steer: nothing waiting on a decision, but a coder is live.
+    if (open.length === 0 && steerable.length > 0) {
+      return steerRunning({
+        text,
+        running: steerable,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        coder: input.coder,
+        source: input.source,
+      });
+    }
+
+    // Claimed but agentId not saved yet — tell the human instead of ignoring (F13).
+    if (open.length === 0 && claimed.length > 0 && steerable.length === 0) {
+      await input.notifier.notify({
+        title: "Coder is starting",
+        body: [
+          "A job is claimed but the cloud agent id is not ready yet — steer in a moment.",
+          "",
+          ...claimed.map((job) => `• ${job.ticketId}`),
+          "",
+          "Ask “what's running?” for a full status.",
+        ].join("\n"),
+      });
+      return { status: "starting", detail: claimed[0]?.ticketId };
+    }
+
+    // Idle NL → brief Q&A / continue_pr (needs_you path below stays first when open).
+    if (open.length === 0) {
+      return handleBriefFollowUp({
+        text,
+        jobs,
+        memory: input.memory,
+        jev: input.jev,
+        notifier: input.notifier,
+        coder: input.coder,
+        modelId: input.modelId,
+        source: input.source,
+      });
+    }
   }
-  if (judgment.action === "ignore") {
-    return { status: "ignored", detail: judgment.reason };
+
+  const judged =
+    judgment ??
+    (await withJevSpendTicket(
+      open.length === 1 ? open[0]!.ticketId : undefined,
+      () => input.jev.judgeHumanReply({ text, openNeedsYou: open }),
+    ));
+  const ticketId =
+    judged.ticketId ||
+    (open.length === 1 ? open[0]!.ticketId : undefined);
+
+  // Button with ticketId but needs_you row missing — still act on that ticket.
+  if (
+    open.length === 0 &&
+    ticketId &&
+    input.judgmentOverride &&
+    (judged.action === "resume_coding" || judged.action === "dismiss")
+  ) {
+    const job = latestJob(jobs, ticketId);
+    open = [
+      {
+        ticketId,
+        detail: job?.detail ?? text,
+        ...(job?.repoUrl ? { repoUrl: job.repoUrl } : {}),
+        ...(job?.agentId ? { agentId: job.agentId } : {}),
+        ...(job?.agentUrl ? { agentUrl: job.agentUrl } : {}),
+      },
+    ];
+  }
+
+  log.info("human-reply", "Jev judged the reply", {
+    action: judged.action,
+    ticket: ticketId ?? null,
+    reason: judged.reason,
+    via: input.judgmentOverride ? "button" : "nl",
+  });
+
+  // Button override with no open needs_you already rebuilt `open` above when possible.
+  if (open.length === 0) {
+    return handleBriefFollowUp({
+      text,
+      jobs,
+      memory: input.memory,
+      jev: input.jev,
+      notifier: input.notifier,
+      coder: input.coder,
+      modelId: input.modelId,
+      source: input.source,
+    });
+  }
+  if (judged.action === "ignore") {
+    return { status: "ignored", detail: judged.reason };
   }
 
   if (!ticketId) {
@@ -152,7 +265,7 @@ export async function processHumanReply(
   const prior = open.find((item) => item.ticketId === ticketId);
   const job = latestJob(jobs, ticketId);
 
-  if (judgment.action === "dismiss") {
+  if (judged.action === "dismiss") {
     await input.memory.saveJob({
       eventId,
       status: "ignored_noise",
@@ -162,22 +275,22 @@ export async function processHumanReply(
     });
     await input.notifier.notify({
       title: "Got it — stopped",
-      body: `${ticketId}\n${judgment.note || text}`.slice(0, 500),
+      body: `${ticketId}\n${judged.note || text}`.slice(0, 500),
     });
     return { status: "dismissed", detail: ticketId };
   }
 
   if (
-    judgment.action === "still_needs_you" ||
-    judgment.action === "human_question"
+    judged.action === "still_needs_you" ||
+    judged.action === "human_question"
   ) {
     const priorDetail = prior?.detail ?? text.slice(0, 240);
     const managerText =
-      judgment.action === "human_question"
+      judged.action === "human_question"
         ? composeHumanQuestionReply({ humanText: text, detail: priorDetail })
         : composeStillNeedsYouReply(priorDetail);
     const nextDetail =
-      judgment.action === "human_question"
+      judged.action === "human_question"
         ? appendThreadTurn(priorDetail, text, managerText)
         : priorDetail;
 
@@ -187,6 +300,7 @@ export async function processHumanReply(
       detail: nextDetail,
       createdAt: new Date().toISOString(),
       ticketId,
+      ...carryBrief(prior ?? job),
       ...(prior?.repoUrl ? { repoUrl: prior.repoUrl } : {}),
       ...(job?.agentId ? { agentId: job.agentId } : {}),
       ...(job?.agentUrl ? { agentUrl: job.agentUrl } : {}),
@@ -203,17 +317,17 @@ export async function processHumanReply(
     });
     await input.notifier.notify({
       title:
-        judgment.action === "human_question"
+        judged.action === "human_question"
           ? "Here’s what I know"
           : ping.title,
       body:
-        judgment.action === "human_question"
+        judged.action === "human_question"
           ? [ticketId, "", managerText].join("\n")
           : ping.body,
       ticketId,
       choices: needsYouChoices(decisionOnly(nextDetail)),
     });
-    return { status: judgment.action, detail: ticketId };
+    return { status: judged.action, detail: ticketId };
   }
 
   // resume_coding
@@ -224,7 +338,7 @@ export async function processHumanReply(
     job?.repoUrl;
 
   if (agentId && input.coder) {
-    const answer = judgment.note?.trim() || text;
+    const answer = judged.note?.trim() || text;
     const steerText = [
       "Human decision for the open question:",
       decisionOnly(prior?.detail ?? ""),
@@ -247,6 +361,7 @@ export async function processHumanReply(
         ),
         createdAt: new Date().toISOString(),
         ticketId,
+        ...carryBrief(prior ?? job),
         ...(repoUrl ? { repoUrl } : {}),
         agentId,
         ...(job?.agentUrl ? { agentUrl: job.agentUrl } : {}),
@@ -278,6 +393,7 @@ export async function processHumanReply(
           ),
           createdAt: new Date().toISOString(),
           ticketId,
+          ...carryBrief(prior ?? job),
           repoUrl,
           agentId,
           branch: job.branch,
@@ -317,7 +433,7 @@ export async function processHumanReply(
       : "",
     "",
     "## Human answer",
-    judgment.note?.trim() || text,
+    judged.note?.trim() || text,
     priorWasGrill ? grillSettledMarker() : "",
   ]
     .filter(Boolean)
@@ -326,7 +442,7 @@ export async function processHumanReply(
   await input.memory.saveJob({
     eventId: `${eventId}-clear`,
     status: "abandoned",
-    detail: `human replied — resuming (${judgment.reason})`,
+    detail: `human replied — resuming (${judged.reason})`,
     createdAt: new Date().toISOString(),
     ticketId,
     repoUrl,
@@ -348,6 +464,123 @@ export async function processHumanReply(
   });
 
   return { status: "resumed", detail: ticketId };
+}
+
+async function handleBriefFollowUp(input: {
+  text: string;
+  jobs: JobRecord[];
+  memory: MemoryPort;
+  jev: JevPort;
+  notifier: NotifierPort;
+  coder?: CoderPort;
+  modelId?: string;
+  source: string;
+}): Promise<{ status: string; detail?: string }> {
+  const brief = await loadLastBrief();
+  if (!brief || brief.items.length === 0) {
+    const status = await buildFactoryStatusBody(input.memory);
+    await input.notifier.notify({
+      title: status.title,
+      body: [
+        "Nothing is waiting on a decision right now.",
+        "",
+        status.body,
+      ].join("\n"),
+    });
+    return { status: "status", detail: "no-brief" };
+  }
+
+  const thread = await loadBriefThread();
+  const bound =
+    resolveBriefItem(input.text, brief.items) ??
+    (thread.focusTicketId
+      ? brief.items.find((i) => i.ticketId === thread.focusTicketId)
+      : undefined);
+  const hintTicketId = bound?.ticketId ?? thread.focusTicketId;
+
+  const judged = await withJevSpendTicket(hintTicketId, () =>
+    input.jev.judgeBriefFollowUp({
+      text: input.text,
+      items: brief.items.map((item) => ({
+        ticketId: item.ticketId,
+        status: item.status,
+        section: item.section,
+        ...(item.rank != null ? { rank: item.rank } : {}),
+        ...(item.summary ? { summary: item.summary } : {}),
+        hasPr: Boolean(item.prUrl),
+      })),
+      ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
+    }),
+  );
+
+  log.info("human-reply", "Brief follow-up judged", {
+    action: judged.action,
+    ticket: judged.ticketId ?? hintTicketId ?? null,
+    reason: judged.reason,
+  });
+
+  if (judged.action === "ignore") {
+    const status = await buildFactoryStatusBody(input.memory);
+    await input.notifier.notify({
+      title: status.title,
+      body: [
+        "Nothing is waiting on a decision right now.",
+        "",
+        status.body,
+      ].join("\n"),
+    });
+    return { status: "status", detail: judged.reason };
+  }
+
+  // Prefer focused ticket over a bare clarify when the chat already has context.
+  let action = judged.action;
+  if (action === "clarify" && hintTicketId) {
+    action = "answer";
+  }
+
+  if (action === "clarify") {
+    await input.notifier.notify({
+      title: "Which brief item?",
+      body: composeBriefClarify({
+        humanText: input.text,
+        items: brief.items,
+      }),
+    });
+    return { status: "brief_clarify" };
+  }
+
+  const ticketId = judged.ticketId || hintTicketId;
+  const item: LastBriefItem | undefined =
+    (ticketId
+      ? brief.items.find((i) => i.ticketId === ticketId)
+      : undefined) ?? bound;
+
+  if (!item || !ticketId) {
+    await input.notifier.notify({
+      title: "Which brief item?",
+      body: composeBriefClarify({
+        humanText: input.text,
+        items: brief.items,
+      }),
+    });
+    return { status: "brief_clarify" };
+  }
+
+  const body = await answerBriefQuestion({
+    humanText: input.text,
+    item,
+    priorTurns: thread.turns,
+  });
+  await appendBriefThread({
+    focusTicketId: ticketId,
+    human: input.text,
+    assistant: body,
+  });
+  await input.notifier.notify({
+    title: `About ${ticketId}`,
+    body,
+  });
+  return { status: "brief_answer", detail: ticketId };
 }
 
 async function steerRunning(input: {
@@ -398,6 +631,7 @@ async function steerRunning(input: {
       detail: target.detail,
       createdAt: new Date().toISOString(),
       ticketId,
+      ...carryBrief(target),
       ...(target.repoUrl ? { repoUrl: target.repoUrl } : {}),
       agentId,
       ...(target.agentUrl ? { agentUrl: target.agentUrl } : {}),

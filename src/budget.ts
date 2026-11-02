@@ -26,9 +26,17 @@ export const COST_PER_MILLION_OUTPUT_USD = Number(
   process.env.COST_PER_MILLION_OUTPUT_USD ?? 2.5,
 );
 
-/** Locked product caps. (DAILY temporarily $40 for UC1 life stress — restore to 5 after.) */
-export const DAILY_CAP_USD = 40;
-export const MONTHLY_CAP_USD = 100;
+/**
+ * TypeSafe Jev list price — billed on input tokens only; output is free.
+ * https://docs.typesafe.ai/models
+ */
+export const TYPESAFE_COST_PER_MILLION_INPUT_USD = Number(
+  process.env.TYPESAFE_COST_PER_MILLION_INPUT_USD ?? 0.042,
+);
+
+/** Product caps — override with DAILY_CAP_USD / MONTHLY_CAP_USD for stress waves. */
+export const DAILY_CAP_USD = Number(process.env.DAILY_CAP_USD ?? 5);
+export const MONTHLY_CAP_USD = Number(process.env.MONTHLY_CAP_USD ?? 100);
 
 export type TokenUsage = {
   totalTokens?: number;
@@ -48,11 +56,32 @@ export type UsageCost = {
 
 export type SpendSource = "billed" | "list_price" | "token_estimate";
 
+export type SpendVendor = "cursor" | "typesafe";
+
+type VendorBucket = {
+  daySpendUsd: number;
+  monthSpendUsd: number;
+};
+
+type TicketSpendRow = {
+  cursorUsd: number;
+  typesafeUsd: number;
+  dayCursorUsd: number;
+  dayTypesafeUsd: number;
+  day: string;
+  updatedAt: string;
+};
+
 type BudgetFile = {
   day: string;
   daySpendUsd: number;
   month: string;
   monthSpendUsd: number;
+  byVendor: {
+    cursor: VendorBucket;
+    typesafe: VendorBucket;
+  };
+  byTicket: Record<string, TicketSpendRow>;
 };
 
 function today() {
@@ -63,13 +92,80 @@ function thisMonth() {
   return new Date().toISOString().slice(0, 7);
 }
 
+function emptyVendor(): VendorBucket {
+  return { daySpendUsd: 0, monthSpendUsd: 0 };
+}
+
 function emptyBudget(): BudgetFile {
   return {
     day: today(),
     daySpendUsd: 0,
     month: thisMonth(),
     monthSpendUsd: 0,
+    byVendor: { cursor: emptyVendor(), typesafe: emptyVendor() },
+    byTicket: {},
   };
+}
+
+function normalizeBudget(
+  parsed: Partial<BudgetFile> & { spendUsd?: number },
+): BudgetFile {
+  const sameMonth = parsed.month === thisMonth();
+  const sameDay = parsed.day === today();
+
+  const daySpendUsd = sameDay
+    ? (parsed.daySpendUsd ?? parsed.spendUsd ?? 0)
+    : 0;
+  const monthSpendUsd = sameMonth ? (parsed.monthSpendUsd ?? 0) : 0;
+
+  const cursorDay = sameDay
+    ? (parsed.byVendor?.cursor?.daySpendUsd ?? daySpendUsd)
+    : 0;
+  const cursorMonth = sameMonth
+    ? (parsed.byVendor?.cursor?.monthSpendUsd ?? monthSpendUsd)
+    : 0;
+  const typesafeDay = sameDay
+    ? (parsed.byVendor?.typesafe?.daySpendUsd ?? 0)
+    : 0;
+  const typesafeMonth = sameMonth
+    ? (parsed.byVendor?.typesafe?.monthSpendUsd ?? 0)
+    : 0;
+
+  const byTicket: Record<string, TicketSpendRow> = {};
+  if (sameMonth && parsed.byTicket) {
+    for (const [id, row] of Object.entries(parsed.byTicket)) {
+      const dayMatch = row.day === today();
+      byTicket[id] = {
+        cursorUsd: row.cursorUsd ?? 0,
+        typesafeUsd: row.typesafeUsd ?? 0,
+        dayCursorUsd: dayMatch ? (row.dayCursorUsd ?? 0) : 0,
+        dayTypesafeUsd: dayMatch ? (row.dayTypesafeUsd ?? 0) : 0,
+        day: today(),
+        updatedAt: row.updatedAt ?? new Date().toISOString(),
+      };
+    }
+  }
+
+  // Keep ledger precision as stored (≤6 dp) — do not round vendors to 4 dp
+  // or tiny TypeSafe/Jev spend collapses to 0 in digests.
+  const data: BudgetFile = {
+    day: today(),
+    daySpendUsd: cursorDay + typesafeDay,
+    month: thisMonth(),
+    monthSpendUsd: cursorMonth + typesafeMonth,
+    byVendor: {
+      cursor: {
+        daySpendUsd: cursorDay,
+        monthSpendUsd: cursorMonth,
+      },
+      typesafe: {
+        daySpendUsd: typesafeDay,
+        monthSpendUsd: typesafeMonth,
+      },
+    },
+    byTicket,
+  };
+  return data;
 }
 
 async function migrateLegacyBudgetOnce(target: string) {
@@ -94,21 +190,9 @@ async function load(): Promise<BudgetFile> {
   try {
     const raw = await readFile(file, "utf8");
     const parsed = JSON.parse(raw) as Partial<BudgetFile> & {
-      /** Legacy single-day field from earlier budget.json shape. */
       spendUsd?: number;
     };
-
-    const sameMonth = parsed.month === thisMonth();
-    const sameDay = parsed.day === today();
-
-    return {
-      day: today(),
-      daySpendUsd: sameDay
-        ? (parsed.daySpendUsd ?? parsed.spendUsd ?? 0)
-        : 0,
-      month: thisMonth(),
-      monthSpendUsd: sameMonth ? (parsed.monthSpendUsd ?? 0) : 0,
-    };
+    return normalizeBudget(parsed);
   } catch {
     return emptyBudget();
   }
@@ -120,19 +204,88 @@ async function save(data: BudgetFile) {
   await writeFile(file, JSON.stringify(data, null, 2));
 }
 
-/** Today's recorded spend in USD (active workspace). */
+/** Today's recorded spend in USD (active workspace) — all vendors. */
 export async function getTodaySpendUsd() {
   return (await load()).daySpendUsd;
 }
 
-/** This UTC month's recorded spend in USD (active workspace). */
+/** This UTC month's recorded spend in USD (active workspace) — all vendors. */
 export async function getMonthSpendUsd() {
   return (await load()).monthSpendUsd;
+}
+
+/**
+ * Human-facing spend breakdown (Cursor coding + TypeSafe Jev judgments).
+ */
+export async function getSpendBreakdown(): Promise<{
+  daySpendUsd: number;
+  monthSpendUsd: number;
+  cursorDayUsd: number;
+  cursorMonthUsd: number;
+  typesafeDayUsd: number;
+  typesafeMonthUsd: number;
+  /** Tickets with any spend this month, highest total first. */
+  tickets: Array<{
+    ticketId: string;
+    cursorUsd: number;
+    typesafeUsd: number;
+    dayCursorUsd: number;
+    dayTypesafeUsd: number;
+  }>;
+}> {
+  const data = await load();
+  const tickets = Object.entries(data.byTicket)
+    .map(([ticketId, row]) => ({
+      ticketId,
+      cursorUsd: row.cursorUsd,
+      typesafeUsd: row.typesafeUsd,
+      dayCursorUsd: row.dayCursorUsd,
+      dayTypesafeUsd: row.dayTypesafeUsd,
+    }))
+    .sort(
+      (a, b) =>
+        b.cursorUsd + b.typesafeUsd - (a.cursorUsd + a.typesafeUsd),
+    );
+  return {
+    daySpendUsd: data.daySpendUsd,
+    monthSpendUsd: data.monthSpendUsd,
+    cursorDayUsd: data.byVendor.cursor.daySpendUsd,
+    cursorMonthUsd: data.byVendor.cursor.monthSpendUsd,
+    typesafeDayUsd: data.byVendor.typesafe.daySpendUsd,
+    typesafeMonthUsd: data.byVendor.typesafe.monthSpendUsd,
+    tickets,
+  };
+}
+
+export async function getTicketSpend(ticketId: string): Promise<{
+  cursorUsd: number;
+  typesafeUsd: number;
+  dayCursorUsd: number;
+  dayTypesafeUsd: number;
+} | null> {
+  const row = (await load()).byTicket[ticketId];
+  if (!row) return null;
+  return {
+    cursorUsd: row.cursorUsd,
+    typesafeUsd: row.typesafeUsd,
+    dayCursorUsd: row.dayCursorUsd,
+    dayTypesafeUsd: row.dayTypesafeUsd,
+  };
 }
 
 /** Convert cents → USD (4 decimal places). */
 export function centsToUsd(cents: number): number {
   return Number((cents / 100).toFixed(4));
+}
+
+/** TypeSafe Jev USD from billable input tokens. */
+export function estimateTypesafeUsd(inputTokens: number): number {
+  if (inputTokens <= 0) return 0;
+  return Number(
+    ((inputTokens / 1_000_000) * TYPESAFE_COST_PER_MILLION_INPUT_USD).toFixed(
+      6,
+    ),
+  );
 }
 
 /**
@@ -189,17 +342,83 @@ export function resolveSpendUsd({
   return null;
 }
 
-/** Add an explicit USD amount to day + month spend. */
-export async function recordSpendUsd(amountUsd: number) {
-  const add = Math.max(0, Number(amountUsd.toFixed(4)));
+/** Add spend for a vendor (and optional ticket). Updates day/month totals. */
+export async function recordVendorSpend({
+  vendor,
+  amountUsd,
+  ticketId,
+}: {
+  vendor: SpendVendor;
+  amountUsd: number;
+  ticketId?: string;
+}) {
+  const add = Math.max(0, Number(amountUsd.toFixed(6)));
+  if (add <= 0) {
+    const data = await load();
+    return {
+      addedUsd: 0,
+      daySpendUsd: data.daySpendUsd,
+      monthSpendUsd: data.monthSpendUsd,
+      vendor,
+    };
+  }
+
   const data = await load();
-  data.daySpendUsd = Number((data.daySpendUsd + add).toFixed(4));
-  data.monthSpendUsd = Number((data.monthSpendUsd + add).toFixed(4));
+  const bucket = data.byVendor[vendor];
+  bucket.daySpendUsd = Number((bucket.daySpendUsd + add).toFixed(6));
+  bucket.monthSpendUsd = Number((bucket.monthSpendUsd + add).toFixed(6));
+  data.daySpendUsd = Number(
+    (
+      data.byVendor.cursor.daySpendUsd + data.byVendor.typesafe.daySpendUsd
+    ).toFixed(6),
+  );
+  data.monthSpendUsd = Number(
+    (
+      data.byVendor.cursor.monthSpendUsd +
+      data.byVendor.typesafe.monthSpendUsd
+    ).toFixed(6),
+  );
+
+  if (ticketId) {
+    const prev = data.byTicket[ticketId] ?? {
+      cursorUsd: 0,
+      typesafeUsd: 0,
+      dayCursorUsd: 0,
+      dayTypesafeUsd: 0,
+      day: today(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (vendor === "cursor") {
+      prev.cursorUsd = Number((prev.cursorUsd + add).toFixed(6));
+      prev.dayCursorUsd = Number((prev.dayCursorUsd + add).toFixed(6));
+    } else {
+      prev.typesafeUsd = Number((prev.typesafeUsd + add).toFixed(6));
+      prev.dayTypesafeUsd = Number((prev.dayTypesafeUsd + add).toFixed(6));
+    }
+    prev.day = today();
+    prev.updatedAt = new Date().toISOString();
+    data.byTicket[ticketId] = prev;
+  }
+
   await save(data);
   return {
     addedUsd: add,
     daySpendUsd: data.daySpendUsd,
     monthSpendUsd: data.monthSpendUsd,
+    vendor,
+  };
+}
+
+/** @deprecated Prefer recordVendorSpend — treats amount as Cursor. */
+export async function recordSpendUsd(amountUsd: number) {
+  const recorded = await recordVendorSpend({
+    vendor: "cursor",
+    amountUsd,
+  });
+  return {
+    addedUsd: recorded.addedUsd,
+    daySpendUsd: recorded.daySpendUsd,
+    monthSpendUsd: recorded.monthSpendUsd,
   };
 }
 
@@ -210,9 +429,11 @@ export async function recordSpendUsd(amountUsd: number) {
 export async function recordPrSpend({
   cost,
   usage,
+  ticketId,
 }: {
   cost?: UsageCost;
   usage?: TokenUsage;
+  ticketId?: string;
 } = {}) {
   const resolved = resolveSpendUsd({ cost, usage });
   if (!resolved) {
@@ -225,10 +446,45 @@ export async function recordPrSpend({
       skipped: true as const,
     };
   }
-  const recorded = await recordSpendUsd(resolved.amountUsd);
+  const recorded = await recordVendorSpend({
+    vendor: "cursor",
+    amountUsd: resolved.amountUsd,
+    ...(ticketId ? { ticketId } : {}),
+  });
+  return {
+    addedUsd: recorded.addedUsd,
+    daySpendUsd: recorded.daySpendUsd,
+    monthSpendUsd: recorded.monthSpendUsd,
+    source: resolved.source,
+    skipped: false as const,
+  };
+}
+
+/** Record TypeSafe Jev spend from response usage.input_tokens. */
+export async function recordTypesafeSpend({
+  inputTokens,
+  ticketId,
+}: {
+  inputTokens: number;
+  ticketId?: string;
+}) {
+  const amountUsd = estimateTypesafeUsd(inputTokens);
+  if (amountUsd <= 0) {
+    const data = await load();
+    return {
+      addedUsd: 0,
+      daySpendUsd: data.daySpendUsd,
+      monthSpendUsd: data.monthSpendUsd,
+      skipped: true as const,
+    };
+  }
+  const recorded = await recordVendorSpend({
+    vendor: "typesafe",
+    amountUsd,
+    ...(ticketId ? { ticketId } : {}),
+  });
   return {
     ...recorded,
-    source: resolved.source,
     skipped: false as const,
   };
 }

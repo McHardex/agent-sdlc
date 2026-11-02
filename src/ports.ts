@@ -156,6 +156,12 @@ export type JobRecord = {
   agentUrl?: string;
   /** Model id used for this coding run (cost / audit). */
   modelId?: string;
+  /** Short human skim line (survives compaction when detail becomes a PR URL). */
+  summary?: string;
+  /** 1–2 sentence context for digests (what this ticket/PR is about). */
+  blurb?: string;
+  /** Jev priority at classify time — used in morning digest / status. */
+  priority?: Priority;
 };
 
 /**
@@ -178,7 +184,8 @@ export type NotifyChoice = {
   label: string;
   /** Short stable value (Telegram callback_data budget is tight). */
   value: string;
-  kind: "answer" | "dismiss";
+  /** answer = resume with value; dismiss = skip; type_more = keep asking, type in chat. */
+  kind: "answer" | "dismiss" | "type_more";
 };
 
 /**
@@ -189,6 +196,11 @@ export type NotifierPort = {
   notify: (input: {
     title: string;
     body: string;
+    /**
+     * When true, `body` is Telegram HTML (bold/code/links). Telegram sends as-is;
+     * other adapters strip tags to plain text.
+     */
+    bodyIsHtml?: boolean;
     /** When set, adapters that support it attach quick-reply controls. */
     choices?: NotifyChoice[];
     /** Ticket these choices belong to (required for button callbacks). */

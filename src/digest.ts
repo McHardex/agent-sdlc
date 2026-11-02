@@ -14,6 +14,8 @@ export type DigestItem = {
   outcome: string;
   /** Why Jev held this for digest (attention router). */
   reason?: string;
+  /** Jev priority when known — surfaces in morning briefing. */
+  priority?: "P0" | "P1" | "P2";
   createdAt: string;
   deliveredAt?: string;
 };
@@ -45,6 +47,7 @@ export async function enqueueDigest(input: {
   body: string;
   outcome: string;
   reason?: string;
+  priority?: "P0" | "P1" | "P2";
 }): Promise<DigestItem> {
   const { workspaceId } = await getActive();
   const items = await load(workspaceId);
@@ -54,6 +57,7 @@ export async function enqueueDigest(input: {
     body: input.body,
     outcome: input.outcome,
     ...(input.reason ? { reason: input.reason } : {}),
+    ...(input.priority ? { priority: input.priority } : {}),
     createdAt: new Date().toISOString(),
   };
   items.push(item);

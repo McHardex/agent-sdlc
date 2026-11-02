@@ -25,6 +25,8 @@ import {
 } from "./githubPrMerge.ts";
 import { type CoderModelBand, type JevPort, type OutcomeKind } from "./jev.ts";
 import { discoverCoderModelAllowlist } from "./coderModels.ts";
+import { completeTaskSummary, shortSummary } from "./humanBrief.ts";
+import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
@@ -33,7 +35,7 @@ import {
   formatGrillAsk,
   shouldSkipGrill,
 } from "./ticketGrill.ts";
-import { getEffectiveSettings } from "./workspace.ts";
+import { getEffectiveSettings, setRunState } from "./workspace.ts";
 
 /** In-process guard against the same Inngest event id being handled twice. */
 const seen = new Set<string>();
@@ -74,6 +76,13 @@ export async function runJob(input: RunJobInput): Promise<{
   status: string;
   detail: string;
 }> {
+  return withJevSpendTicket(input.ticketId, () => runJobBody(input));
+}
+
+async function runJobBody(input: RunJobInput): Promise<{
+  status: string;
+  detail: string;
+}> {
   const {
     eventId,
     text,
@@ -94,6 +103,8 @@ export async function runJob(input: RunJobInput): Promise<{
   } = input;
 
   const who = ticketId ?? eventId;
+  const ticketSummary = shortSummary(text);
+  const ticketBlurb = completeTaskSummary(text);
   log.info("job", "Starting", {
     ticket: who,
     fromQueue: isDrain,
@@ -174,6 +185,9 @@ export async function runJob(input: RunJobInput): Promise<{
       detail,
       createdAt: new Date().toISOString(),
       ...(ticketId ? { ticketId } : {}),
+      ...(ticketSummary ? { summary: ticketSummary } : {}),
+      ...(ticketBlurb ? { blurb: ticketBlurb } : {}),
+      ...(notifyPriority ? { priority: notifyPriority } : {}),
       ...(status === "queued" ||
       status === "running" ||
       status === "needs_you"
@@ -247,6 +261,35 @@ export async function runJob(input: RunJobInput): Promise<{
         title: ping.title,
         body: ping.body,
         choices: ping.choices,
+        ...(ticketId ? { notifyTicketId: ticketId } : {}),
+      });
+    }
+
+    // F9/F11: budget pause must ping + flip GUI off "running".
+    if (status === "paused_budget") {
+      try {
+        await setRunState("paused");
+        log.info("job", "Operator runState → paused (budget)", {
+          ticket: who,
+          detail: detail.slice(0, 120),
+        });
+      } catch (error) {
+        log.warn("job", "Could not pause operator runState after budget", {
+          ticket: who,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      await maybeNotify({
+        outcome: "paused_budget",
+        title: "Paused — daily budget reached",
+        body: [
+          detail,
+          "",
+          "New tickets will not start until you raise the cap or wait for tomorrow, then Start again.",
+          ticketId ? `Blocked ticket: ${ticketId}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
         ...(ticketId ? { notifyTicketId: ticketId } : {}),
       });
     }
@@ -611,6 +654,7 @@ export async function runJob(input: RunJobInput): Promise<{
       const spend = await recordPrSpend({
         cost: opened.cost,
         usage: opened.usage,
+        ...(ticketId ? { ticketId } : {}),
       });
       if (spend.skipped) {
         log.warn(

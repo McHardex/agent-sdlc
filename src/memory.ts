@@ -55,6 +55,30 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
         enriched.activeRunId = row.activeRunId;
       }
       if (!enriched.modelId && row.modelId) enriched.modelId = row.modelId;
+      if (!enriched.summary && row.summary) enriched.summary = row.summary;
+      if (!enriched.blurb && row.blurb) enriched.blurb = row.blurb;
+      if (!enriched.priority && row.priority) enriched.priority = row.priority;
+      // Recover a summary from earlier task text before detail became a PR URL.
+      if (
+        !enriched.summary &&
+        (row.status === "running" ||
+          row.status === "queued" ||
+          row.status === "needs_you") &&
+        row.detail.trim() &&
+        !/^https?:\/\//i.test(row.detail.trim())
+      ) {
+        enriched.summary = row.detail.replace(/\s+/g, " ").trim().slice(0, 90);
+      }
+      if (
+        !enriched.blurb &&
+        (row.status === "running" ||
+          row.status === "queued" ||
+          row.status === "needs_you") &&
+        row.detail.trim() &&
+        !/^https?:\/\//i.test(row.detail.trim())
+      ) {
+        enriched.blurb = row.detail.replace(/\s+/g, " ").trim().slice(0, 220);
+      }
     }
     compacted.push(enriched);
   }

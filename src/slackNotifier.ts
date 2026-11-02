@@ -4,6 +4,7 @@
  */
 import type { NotifierPort } from "./ports.ts";
 import { log } from "./log.ts";
+import { htmlToPlain } from "./telegramFormat.ts";
 
 export function createSlackNotifier({
   webhookUrl,
@@ -17,14 +18,15 @@ export function createSlackNotifier({
   }
 
   return {
-    async notify({ title, body }) {
+    async notify({ title, body, bodyIsHtml }) {
+      const plain = bodyIsHtml ? htmlToPlain(body) : body;
       log.info("notify", "Sending Slack alert", {
         title,
-        preview: body.slice(0, 200),
+        preview: plain.slice(0, 200),
       });
-      console.log(`NOTIFY → ${title}\n${body}\n`);
+      console.log(`NOTIFY → ${title}\n${plain}\n`);
 
-      const text = `*${title}*\n${body}`;
+      const text = `*${title}*\n${plain}`;
       try {
         const res = await fetchImpl(webhookUrl, {
           method: "POST",
@@ -38,7 +40,7 @@ export function createSlackNotifier({
               },
               {
                 type: "section",
-                text: { type: "mrkdwn", text: body.slice(0, 3000) },
+                text: { type: "mrkdwn", text: plain.slice(0, 3000) },
               },
             ],
           }),

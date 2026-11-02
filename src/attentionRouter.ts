@@ -23,6 +23,16 @@ export type RouteAttentionInput = {
   who?: string;
 };
 
+/**
+ * Outcomes that must interrupt the human — never digest/silent.
+ * Stress F4/F5/F9: Jev soft-routed these to digest and operators saw nothing.
+ */
+const FORCE_NOTIFY_NOW = new Set<OutcomeKind>([
+  "needs_you",
+  "pr_opened",
+  "paused_budget",
+]);
+
 /** Ask Jev, then notify now, enqueue digest, or stay silent. Returns the judgment. */
 export async function routeAttention(
   input: RouteAttentionInput,
@@ -40,6 +50,30 @@ export async function routeAttention(
     who,
   } = input;
 
+  const ping = async (judgment: NotifyJudgment): Promise<NotifyJudgment> => {
+    await notifier.notify({
+      title,
+      body,
+      ...(choices?.length ? { choices } : {}),
+      ...(ticketId ? { ticketId } : {}),
+    });
+    return judgment;
+  };
+
+  if (FORCE_NOTIFY_NOW.has(outcome)) {
+    const judgment: NotifyJudgment = {
+      action: "now",
+      reason: `policy:force-now (${outcome})`,
+    };
+    log.info(scope, "Attention route", {
+      ...(who ? { ticket: who } : {}),
+      outcome,
+      action: judgment.action,
+      why: judgment.reason,
+    });
+    return ping(judgment);
+  }
+
   const judgment = await jev.shouldNotify({
     outcome,
     title,
@@ -55,13 +89,7 @@ export async function routeAttention(
   });
 
   if (judgment.action === "now") {
-    await notifier.notify({
-      title,
-      body,
-      ...(choices?.length ? { choices } : {}),
-      ...(ticketId ? { ticketId } : {}),
-    });
-    return judgment;
+    return ping(judgment);
   }
 
   if (judgment.action === "digest") {
@@ -70,6 +98,7 @@ export async function routeAttention(
       body,
       outcome,
       reason: judgment.reason,
+      ...(priority ? { priority } : {}),
     });
     return judgment;
   }

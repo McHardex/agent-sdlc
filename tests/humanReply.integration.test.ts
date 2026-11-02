@@ -74,16 +74,18 @@ describe("processHumanReply", () => {
     });
   });
 
-  it("ignores replies when nothing is waiting", async () => {
+  it("answers with factory status when nothing is waiting (F6)", async () => {
     await withIsolatedData(async () => {
+      const notifier = notifierStub();
       const result = await processHumanReply({
         text: "hello",
         source: "telegram",
         memory: memoryStub(),
         jev: scriptedJev(),
-        notifier: notifierStub(),
+        notifier,
       });
-      expect(result.status).toBe("ignored");
+      expect(result.status).toBe("status");
+      expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
     });
   });
 

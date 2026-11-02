@@ -2,8 +2,13 @@
  * Real Jev (TypeSafe) behind JevPort — required for production judgment.
  * Auth: JEV_API_KEY from the TypeSafe console → POST https://api.typesafe.ai/v1/systemone
  */
+import { recordTypesafeSpend } from "./budget.ts";
+import { getJevSpendTicketId } from "./jevSpendContext.ts";
+import { log } from "./log.ts";
 import type { Classification, Priority } from "./ports.ts";
 import type {
+  BriefFollowUpAction,
+  BriefFollowUpJudgment,
   CiJudgeAction,
   CiJudgment,
   CoderModeAction,
@@ -104,6 +109,15 @@ const GRILL_CRITERIA = {
     "A material product decision is missing or ambiguous — ask the human one question before spending a Cloud Agent run.",
 } as const;
 
+const BRIEF_FOLLOW_UP_CRITERIA = {
+  answer:
+    "Anything about a briefing item: questions, close/merge/approve asks, skip, keep working, what brand, summarize. Not the same as ignore. Manager answers in chat (Q&A only).",
+  clarify:
+    "They refer to the brief but which item is unclear (no ticket id / PR / rank, no hintedTicketId, multiple items).",
+  ignore:
+    "Unrelated chatter / emoji / thanks with no brief intent.",
+} as const;
+
 type ChoiceQuestion = {
   type: "choice";
   instructions: string;
@@ -117,9 +131,17 @@ type ChoiceAnswer = {
   probabilities?: Record<string, string | number>;
 };
 
+type SystemOneUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
+
 type SystemOneResponse = {
   model?: string;
   answers: Record<string, ChoiceAnswer>;
+  usage?: SystemOneUsage;
 };
 
 export type SystemOneFn = (input: {
@@ -127,6 +149,33 @@ export type SystemOneFn = (input: {
   questions: Record<string, ChoiceQuestion>;
   model?: string;
 }) => Promise<SystemOneResponse>;
+
+function usageInputTokens(usage?: SystemOneUsage): number {
+  if (!usage) return 0;
+  return Number(usage.input_tokens ?? usage.inputTokens ?? 0) || 0;
+}
+
+async function ledgerTypesafeUsage(usage?: SystemOneUsage): Promise<void> {
+  const inputTokens = usageInputTokens(usage);
+  if (inputTokens <= 0) return;
+  try {
+    const recorded = await recordTypesafeSpend({
+      inputTokens,
+      ticketId: getJevSpendTicketId(),
+    });
+    if (!recorded.skipped) {
+      log.info("jev", "Recorded TypeSafe spend", {
+        inputTokens,
+        addedUsd: recorded.addedUsd,
+        ticket: getJevSpendTicketId() ?? null,
+      });
+    }
+  } catch (err) {
+    log.warn("jev", "Could not record TypeSafe spend", {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 function resolveJevApiKey(override?: string): string {
   const key = override?.trim() || process.env.JEV_API_KEY?.trim();
@@ -179,6 +228,7 @@ const VALID_HUMAN_REPLY = new Set([
 const VALID_CODER_MODEL = new Set(["cheap", "standard", "strong"]);
 const VALID_CODER_MODE = new Set(["plan", "agent", "needs_you"]);
 const VALID_GRILL = new Set(["clear", "ask"]);
+const VALID_BRIEF_FOLLOW_UP = new Set(["answer", "clarify", "ignore"]);
 
 export function createJevAi({
   apiKey,
@@ -190,8 +240,14 @@ export function createJevAi({
   model?: string;
 } = {}): JevPort {
   // Hermetic tests may inject systemOne without a real key.
-  const callSystemOne =
+  const rawSystemOne =
     systemOne ?? makeTypeSafeSystemOne(resolveJevApiKey(apiKey));
+
+  const callSystemOne: SystemOneFn = async (input) => {
+    const result = await rawSystemOne(input);
+    await ledgerTypesafeUsage(result.usage);
+    return result;
+  };
 
   return {
     async classify({ text }): Promise<Classification> {
@@ -261,10 +317,11 @@ export function createJevAi({
           title: title ?? null,
           bodyPreview: body ? body.slice(0, 500) : null,
           policy: [
-            "pr_opened and needs_you → usually now (human must act).",
+            "pr_opened and needs_you → always now (human must act).",
+            "paused_budget → always now (factory stopped accepting work).",
             "review_addressed → now if the human asked for the fix; else digest.",
             "queued → digest (they will see it in the morning briefing).",
-            "paused_budget and ignored_noise → usually silent.",
+            "ignored_noise → usually silent.",
             "P0 nudges toward now; P2 nudges toward digest or silent.",
             "Never spam: if the body is empty or duplicate noise, prefer silent.",
           ].join(" "),
@@ -445,6 +502,69 @@ export function createJevAi({
         ticketId,
         // Jev cannot author prose — manager uses human text only as the coding brief on resume.
         note: action === "resume_coding" ? text.slice(0, 500) : undefined,
+        reason: `jev:${action}`,
+      };
+    },
+
+    async judgeBriefFollowUp({
+      text,
+      items,
+      hintedTicketId,
+    }): Promise<BriefFollowUpJudgment> {
+      if (items.length === 0) {
+        return { action: "ignore", reason: "jev:no-brief-items" };
+      }
+
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_brief_follow_up",
+          text,
+          hintedTicketId: hintedTicketId ?? null,
+          items: items.slice(0, 40),
+          guidance: [
+            "The human is following up on the last morning briefing in Telegram.",
+            "You only choose the route — you do not write the reply.",
+            "Prefer answer for almost everything about a brief item (questions, close PR, merge, skip, continue coding).",
+            "clarify only when the target item is ambiguous among several and there is no hintedTicketId.",
+            "ignore for noise unrelated to the brief.",
+            "Prefer the hintedTicketId when set.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions: "How should the manager handle this brief follow-up?",
+            criteria: { ...BRIEF_FOLLOW_UP_CRITERIA },
+          },
+        },
+      });
+
+      const actionAnswer = result.answers.action;
+      if (!actionAnswer) {
+        throw new Error("TypeSafe Jev response missing brief-follow-up action");
+      }
+      const action = actionAnswer.choice as BriefFollowUpAction;
+      if (!VALID_BRIEF_FOLLOW_UP.has(action)) {
+        throw new Error(
+          `TypeSafe Jev returned invalid brief-follow-up action: ${action}`,
+        );
+      }
+
+      let ticketId = hintedTicketId;
+      if (!ticketId) {
+        const mentioned = items.find((item) =>
+          text.toLowerCase().includes(item.ticketId.toLowerCase()),
+        );
+        ticketId = mentioned?.ticketId;
+      }
+      if (!ticketId && items.length === 1) {
+        ticketId = items[0]!.ticketId;
+      }
+
+      return {
+        action,
+        ticketId,
         reason: `jev:${action}`,
       };
     },

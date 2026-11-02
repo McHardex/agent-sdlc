@@ -97,6 +97,17 @@ describe("processReview", () => {
     await withIsolatedData(async () => {
       const { coder, followUps } = countingCoder();
       const notifier = notifierStub();
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "prior",
+        status: "pr_opened",
+        detail: PR,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-2",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        agentId: "bc-7",
+      });
       const result = await processReview({
         comment: "Which color should we use?",
         commentId: "issue:2",
@@ -105,13 +116,17 @@ describe("processReview", () => {
         branch: "agent/7",
         jev: jevWithNotify(scriptedJev(), () => "now"),
         coder,
-        memory: memoryStub(),
+        memory,
         notifier,
         getMergeState: async () => openMerge(),
       });
       expect(result.status).toBe("needs_you");
       expect(followUps()).toBe(0);
       expect(notifier.titles).toContain("I need a decision from you");
+      const latest = (await memory.listJobs()).at(-1);
+      expect(latest?.status).toBe("needs_you");
+      expect(latest?.ticketId).toBe("GH-2");
+      expect(latest?.agentId).toBe("bc-7");
     });
   });
 

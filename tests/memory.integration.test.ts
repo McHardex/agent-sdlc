@@ -55,6 +55,8 @@ describe("compactJobRecords", () => {
         createdAt: "2026-01-01T00:00:00.000Z",
         ticketId: "GH-1",
         repoUrl: "https://github.com/a/b.git",
+        summary: "Wire digest priorities",
+        priority: "P0",
       },
       {
         eventId: "2",
@@ -78,6 +80,8 @@ describe("compactJobRecords", () => {
     expect(out).toHaveLength(1);
     expect(out[0]?.agentId).toBe("bc-1");
     expect(out[0]?.repoUrl).toBe("https://github.com/a/b.git");
+    expect(out[0]?.summary).toBe("Wire digest priorities");
+    expect(out[0]?.priority).toBe("P0");
   });
 });
 
