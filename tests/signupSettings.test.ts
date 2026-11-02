@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   createMemorySignupSettingsStore,
   DEFAULT_SIGNUP_SETTINGS,
+  formatSignupSettingsLine,
   isValidSignupSettings,
   loadSignupSettings,
   parseSignupSettings,
   safeParseSignupSettings,
   saveSignupSettings,
+  SIGNUP_SETTINGS_LABEL,
   SignupSettingsSchema,
   tryParseSignupSettings,
 } from "../src/signupSettings.ts";
@@ -16,6 +18,20 @@ import { getActive, workspaceDir } from "../src/workspace.ts";
 import { withIsolatedData } from "./helpers.ts";
 
 describe("SignupSettings schema", () => {
+  it("formats operator/factory display with ticket field labels", () => {
+    expect(SIGNUP_SETTINGS_LABEL).toBe("signup settings");
+    expect(formatSignupSettingsLine(DEFAULT_SIGNUP_SETTINGS)).toBe(
+      "enabled=false requireEmailVerify=false defaultPlanId=—",
+    );
+    expect(
+      formatSignupSettingsLine({
+        enabled: true,
+        requireEmailVerify: true,
+        defaultPlanId: "pro",
+      }),
+    ).toBe("enabled=true requireEmailVerify=true defaultPlanId=pro");
+  });
+
   it("accepts the default persistence shape", () => {
     const settings = parseSignupSettings(DEFAULT_SIGNUP_SETTINGS);
     expect(settings).toEqual({

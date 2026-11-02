@@ -17,6 +17,11 @@ import {
   ticketLabel,
 } from "./humanBrief.ts";
 import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import {
+  formatSignupSettingsLine,
+  loadSignupSettings,
+  SIGNUP_SETTINGS_LABEL,
+} from "./signupSettings.ts";
 import { getActive } from "./workspace.ts";
 import {
   blocks,
@@ -78,6 +83,7 @@ export async function buildFactoryStatusBody(
 
   const digests = await listPendingDigests();
   const spend = await getSpendBreakdown();
+  const signupSettings = await loadSignupSettings();
 
   const contexts = await enrichJobContexts([
     ...needsYou,
@@ -96,6 +102,9 @@ export async function buildFactoryStatusBody(
     bullet(`Review when ready: ${bold(String(ready.length))}`),
     bullet(
       `Later / in flight: ${bold(String(running.length + queued.length + digests.length))}`,
+    ),
+    bullet(
+      `${esc(SIGNUP_SETTINGS_LABEL)}: ${code(formatSignupSettingsLine(signupSettings))}`,
     ),
   ].join("\n");
 

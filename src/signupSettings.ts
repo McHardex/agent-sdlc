@@ -1,6 +1,6 @@
 /**
- * Signup settings — typed shape + thin .data read/write (GH-42 layers 1–2).
- * Operator UI wiring lands in layer 3; plane boot does not call these helpers.
+ * Signup settings — typed shape, .data read/write, and operator/factory display
+ * helpers (GH-42). Plane boot does not call these helpers.
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -15,12 +15,24 @@ export const SignupSettingsSchema = z.object({
 
 export type SignupSettings = z.infer<typeof SignupSettingsSchema>;
 
+/** Ticket label for the operator / factory surface (GH-42). */
+export const SIGNUP_SETTINGS_LABEL = "signup settings";
+
 /** Safe defaults for an unset signup-settings document. */
 export const DEFAULT_SIGNUP_SETTINGS: SignupSettings = {
   enabled: false,
   requireEmailVerify: false,
   defaultPlanId: "",
 };
+
+/**
+ * One-line summary for operator GUI / factory status.
+ * Uses ticket field names only — no invented product copy.
+ */
+export function formatSignupSettingsLine(settings: SignupSettings): string {
+  const plan = settings.defaultPlanId.trim() || "—";
+  return `enabled=${settings.enabled} requireEmailVerify=${settings.requireEmailVerify} defaultPlanId=${plan}`;
+}
 
 /** Parse and validate signup settings; throws ZodError on invalid input. */
 export function parseSignupSettings(input: unknown): SignupSettings {
@@ -67,7 +79,7 @@ export async function loadSignupSettings(): Promise<SignupSettings> {
 /**
  * Validate and persist SignupSettings for the active workspace.
  * Throws ZodError when input is invalid. Atomic write under `.data/workspaces/…`.
- * Exported for the operator path (layer 3); unused by plane boot today.
+ * Operator PUT /api/operator/signup-settings calls this; unused by plane boot.
  */
 export async function saveSignupSettings(
   input: unknown,

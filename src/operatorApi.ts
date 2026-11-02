@@ -25,6 +25,12 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { log } from "./log.ts";
+import {
+  formatSignupSettingsLine,
+  loadSignupSettings,
+  saveSignupSettings,
+  SIGNUP_SETTINGS_LABEL,
+} from "./signupSettings.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -39,6 +45,7 @@ async function statusPayload() {
   const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
+  const signupSettings = await loadSignupSettings();
   const recentJobs = jobs.slice(0, 12).map((job) => {
     const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
       ? job.detail
@@ -62,6 +69,9 @@ async function statusPayload() {
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
     recentJobs,
+    signupSettings,
+    signupSettingsLine: formatSignupSettingsLine(signupSettings),
+    signupSettingsLabel: SIGNUP_SETTINGS_LABEL,
   };
 }
 
@@ -74,6 +84,47 @@ export function mountOperatorRoutes(app: Express) {
         error: error instanceof Error ? error.message : String(error),
       });
       sendError(res, 500, "status failed");
+    }
+  });
+
+  app.get("/api/operator/signup-settings", async (_req, res) => {
+    try {
+      await ensureDefaultWorkspace();
+      const signupSettings = await loadSignupSettings();
+      res.json({
+        ok: true,
+        signupSettings,
+        signupSettingsLine: formatSignupSettingsLine(signupSettings),
+        signupSettingsLabel: SIGNUP_SETTINGS_LABEL,
+      });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "signup settings load failed",
+      );
+    }
+  });
+
+  app.put("/api/operator/signup-settings", async (req, res) => {
+    try {
+      await ensureDefaultWorkspace();
+      const signupSettings = await saveSignupSettings(req.body ?? {});
+      log.info("operator", "Updated signup settings", {
+        enabled: signupSettings.enabled,
+        requireEmailVerify: signupSettings.requireEmailVerify,
+        defaultPlanId: signupSettings.defaultPlanId,
+      });
+      res.json({
+        ok: true,
+        signupSettings,
+        signupSettingsLine: formatSignupSettingsLine(signupSettings),
+        signupSettingsLabel: SIGNUP_SETTINGS_LABEL,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "signup settings save failed";
+      sendError(res, /invalid|expected|required/i.test(message) ? 400 : 500, message);
     }
   });
 
@@ -639,6 +690,31 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     <h2>Right now</h2>
     <p class="why">What this profile is using. Hover the ? next to each label for a plain-English explanation. Gaps usually mean something is missing in Settings below.</p>
     <ul id="plugs" class="status-list"><li><span class="k">Status</span><span class="v">Loading…</span></li></ul>
+    <div class="group" id="signupSettingsBlock" style="margin-top:1.25rem">
+      <h3>signup settings</h3>
+      <form id="signupSettingsForm">
+        <div class="grid">
+          <label>enabled
+            <select name="enabled">
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </label>
+          <label>requireEmailVerify
+            <select name="requireEmailVerify">
+              <option value="true">true</option>
+              <option value="false">false</option>
+            </select>
+          </label>
+          <label>defaultPlanId <input name="defaultPlanId" /></label>
+        </div>
+        <div class="row" style="margin-top:0.85rem">
+          <button type="submit" class="primary">Save settings</button>
+          <span id="signupSettingsLine" class="field-note" style="flex:1;min-width:12rem"></span>
+        </div>
+        <div id="signupSettingsMsg" class="msg"></div>
+      </form>
+    </div>
     <h3 style="font-size:1rem;font-weight:650;margin:1.35rem 0 0.35rem;letter-spacing:-0.01em">Remembered jobs</h3>
     <p class="why">Latest status per ticket on this profile — not just a count.</p>
     <ul id="jobsList" class="jobs"></ul>
@@ -849,6 +925,39 @@ function clsForPlug(key, value) {
   return "";
 }
 
+function fillSignupSettings(data) {
+  const form = document.getElementById("signupSettingsForm");
+  if (!form) return;
+  // Do not clobber in-progress field edits when the 15s status poll fires.
+  // Submit-button focus still allows refresh (Save just completed).
+  const active = document.activeElement;
+  const editingField =
+    Boolean(active) &&
+    form.contains(active) &&
+    (active.tagName === "INPUT" || active.tagName === "SELECT");
+  const ss = data.signupSettings || {
+    enabled: false,
+    requireEmailVerify: false,
+    defaultPlanId: "",
+  };
+  if (!editingField) {
+    form.enabled.value = String(Boolean(ss.enabled));
+    form.requireEmailVerify.value = String(Boolean(ss.requireEmailVerify));
+    form.defaultPlanId.value = ss.defaultPlanId || "";
+  }
+  const line = document.getElementById("signupSettingsLine");
+  if (line) {
+    line.textContent =
+      data.signupSettingsLine ||
+      ("enabled=" +
+        ss.enabled +
+        " requireEmailVerify=" +
+        ss.requireEmailVerify +
+        " defaultPlanId=" +
+        ((ss.defaultPlanId || "").trim() || "—"));
+  }
+}
+
 function renderStatus(data) {
   const st = data.active.runState;
   const badge = document.getElementById("runState");
@@ -856,7 +965,16 @@ function renderStatus(data) {
   badge.className = "state " + st;
   document.getElementById("wsName").textContent = data.workspace.name;
   const p = data.plugs;
+  const signupLabel = data.signupSettingsLabel || "signup settings";
+  const signupLine =
+    data.signupSettingsLine ||
+    "enabled=false requireEmailVerify=false defaultPlanId=—";
   const rows = [
+    [
+      signupLabel,
+      signupLine,
+      "enabled · requireEmailVerify · defaultPlanId",
+    ],
     ["Profile", p.workspace, "Which settings bundle is active right now."],
     ["Code repo", p.codingRepoUrl || "—", "The GitHub repository Cloud Agents open pull requests against."],
     ["Ticket source", p.tickets, "Where new work is listed — usually GitHub Issues on that repo, or Jira."],
@@ -878,10 +996,12 @@ function renderStatus(data) {
       '">?</button></span><span class="v' +
       (c ? " " + c : "") +
       '">' +
-      v +
+      escapeHtml(v) +
       "</span></li>"
     );
   }).join("");
+
+  fillSignupSettings(data);
 
   const jobs = Array.isArray(data.recentJobs) ? data.recentJobs : [];
   const list = document.getElementById("jobsList");
@@ -1006,6 +1126,26 @@ document.getElementById("btnCreate").onclick = async () => {
     await refreshWorkspaces();
     setMsg("wsMsg", "Added. Select it and click “Use this profile” when you want it active.", true);
   } catch (e) { setMsg("wsMsg", e.message, false); }
+};
+
+document.getElementById("signupSettingsForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    setMsg("signupSettingsMsg", "");
+    const form = ev.target;
+    const body = {
+      enabled: form.enabled.value === "true",
+      requireEmailVerify: form.requireEmailVerify.value === "true",
+      defaultPlanId: form.defaultPlanId.value,
+    };
+    const data = await api("/api/operator/signup-settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    fillSignupSettings(data);
+    await refresh();
+    setMsg("signupSettingsMsg", "Saved.", true);
+  } catch (e) { setMsg("signupSettingsMsg", e.message, false); }
 };
 
 document.getElementById("settingsForm").onsubmit = async (ev) => {
