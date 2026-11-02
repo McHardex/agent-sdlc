@@ -17,12 +17,15 @@ import { resolveCoder } from "./resolveCoder.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
-/** One coding job at a time — matches the $100/mo / unknown unit-cost guard. */
+/**
+ * Up to 10 concurrent Inngest runs; memory slot lease (maxConcurrentCoders)
+ * is the real attention ceiling (default 3, GUI 1–10).
+ */
 export const ticketWorker = inngest.createFunction(
   {
     id: "ticket-worker",
     retries: 2,
-    concurrency: 1,
+    concurrency: 10,
     triggers: [{ event: "worker/ticket.received" }],
   },
   async ({ event, step }) => {

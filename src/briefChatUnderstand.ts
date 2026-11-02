@@ -1,9 +1,9 @@
 /**
- * Understand free-form brief chat BEFORE any fixed router (Jev / regex lists).
- * Operator asks are dynamic — interpret intent, then the manager acts.
+ * Telegram / notifier chat — cheap Manager Ask with live factory context.
+ * One turn: understand the human, answer from facts. No regex routing.
  */
 import { z } from "zod";
-import { canUseCheapLlm, cheapObject } from "./cheapLlm.ts";
+import { managerAskObject } from "./managerAsk.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import { log } from "./log.ts";
@@ -11,40 +11,49 @@ import { log } from "./log.ts";
 export const BriefChatUnderstandingSchema = z.object({
   /** One-line paraphrase of what the human wants. */
   understanding: z.string(),
-  intent: z.enum([
-    "status",
-    "answer",
-    "continue_pr",
-    "clarify",
-    "ignore",
-  ]),
+  /**
+   * What to do after answering.
+   * - reply: just send the reply (default for Q&A, status, merge help, …)
+   * - continue_pr: also push work to the coding agent
+   * - ignore: noise / thanks — short ack ok
+   */
+  action: z.enum(["reply", "continue_pr", "ignore"]).default("reply"),
+  /** Ticket focus when clear from message or chat. */
   ticketId: z.string().optional(),
-  /** Ready-to-send Telegram reply when intent is answer. */
-  reply: z.string().optional(),
-  /** Coder follow-up instruction when intent is continue_pr. */
+  /** Message to send the human — always fill for reply / continue_pr. */
+  reply: z.string(),
+  /** Concrete coder instruction when action is continue_pr. */
   coderInstruction: z.string().optional(),
 });
 
 export type BriefChatUnderstanding = z.infer<typeof BriefChatUnderstandingSchema>;
 
+/** @deprecated Use `action` — kept so older tests/mocks still type-check via intent alias. */
+export type BriefChatIntent =
+  | "status"
+  | "answer"
+  | "continue_pr"
+  | "clarify"
+  | "ignore"
+  | "merge_guide";
+
 const SYSTEM = [
-  "You are the Software Factory operator assistant.",
-  "First understand the human's message in your own words, then choose an intent.",
-  "Asks are open-ended — do not assume a fixed menu of questions.",
+  "You are the Software Factory operator assistant chatting with the human on Telegram.",
+  "This is a normal chat: they ask or decide; you answer using the context below.",
+  "Understand their message in plain language — never match keywords or menus.",
   "",
-  "intents:",
-  "- status: factory pulse (anything running, what's next, progress) — manager will send live status; reply optional",
-  "- answer: explain / discuss a brief or PR item; write a clear phone-friendly reply",
-  "- continue_pr: they want the coder to change the PR from chat (mocks, fix tests, keep working, refactor) — set coderInstruction",
-  "- clarify: need which ticket/PR when several exist and it is ambiguous",
-  "- ignore: thanks/noise with no ask",
+  "You have saved context: brief cards, factory live (running/queued/needs_you), stack facts (layers, PRs, what is mergeable / left).",
+  "Use that context to answer. If something is missing, say what you know and what you do not.",
   "",
   "Rules:",
-  "- Prefer hintedTicketId / recent chat focus when they say “it/this/that/the PR”.",
-  "- Cannot close/merge/approve PRs — if they ask that, intent=answer and say so in reply.",
-  "- For answer: reply must address their actual ask using brief + GitHub + factory facts; short, scannable, no HTML/markdown headings.",
-  "- For continue_pr: coderInstruction is the concrete task for the coding agent.",
-  "- For status: still fill understanding; manager supplies live job list.",
+  "- Always write a phone-friendly reply that directly addresses what they asked.",
+  "- Short paragraphs or tight bullets; no HTML; no markdown headings; no code fences unless showing a CLI command they need.",
+  "- Prefer hintedTicketId / recent chat when they say it/this/that/the PR.",
+  "- You cannot close, merge, approve, or delete PRs for them. If they ask how to merge a stack, explain from stack facts (ready tip, Merge stack / gh stack merge) and say you will not merge for them.",
+  "- If they want the coder to keep working or change a PR, action=continue_pr, set ticketId + coderInstruction, and still write a short reply confirming what you will push.",
+  "- If the message is only thanks/noise with no ask, action=ignore and a one-line reply.",
+  "- Otherwise action=reply.",
+  "- Return JSON only matching the schema.",
 ].join("\n");
 
 export async function understandBriefChat(input: {
@@ -52,12 +61,9 @@ export async function understandBriefChat(input: {
   items: LastBriefItem[];
   priorTurns?: BriefThreadTurn[];
   factoryLive?: string;
+  stackFacts?: string;
   hintedTicketId?: string;
 }): Promise<BriefChatUnderstanding> {
-  if (!canUseCheapLlm()) {
-    return heuristicUnderstand(input);
-  }
-
   const thread =
     input.priorTurns && input.priorTurns.length > 0
       ? input.priorTurns
@@ -76,84 +82,45 @@ export async function understandBriefChat(input: {
         item.status,
         item.summary,
         item.prUrl,
+        item.agentUrl,
       ].filter(Boolean);
       return `- ${bits.join(" · ")}`;
     })
     .join("\n");
 
-  try {
-    const object = await cheapObject({
-      system: SYSTEM,
-      schema: BriefChatUnderstandingSchema,
-      user: [
-        `Human message: ${input.text.trim()}`,
-        input.hintedTicketId
-          ? `Hinted focus ticket: ${input.hintedTicketId}`
-          : "Hinted focus ticket: (none)",
-        "",
-        "Brief items:",
-        catalog || "(empty)",
-        "",
-        "Factory live:",
-        input.factoryLive?.trim() || "(none)",
-        "",
-        "Recent chat:",
-        thread,
-      ].join("\n"),
-    });
+  const object = await managerAskObject({
+    system: SYSTEM,
+    schema: BriefChatUnderstandingSchema,
+    user: [
+      `Human message: ${input.text.trim()}`,
+      input.hintedTicketId
+        ? `Hinted focus ticket: ${input.hintedTicketId}`
+        : "Hinted focus ticket: (none)",
+      "",
+      "Brief items:",
+      catalog || "(empty)",
+      "",
+      "Factory live:",
+      input.factoryLive?.trim() || "(none)",
+      "",
+      "Stack facts (merge readiness / layers left):",
+      input.stackFacts?.trim() || "(none)",
+      "",
+      "Recent chat:",
+      thread,
+    ].join("\n"),
+  });
 
-    log.info("brief-chat", "Understood free-form ask", {
-      intent: object.intent,
-      ticket: object.ticketId ?? input.hintedTicketId ?? null,
-      understanding: object.understanding.slice(0, 160),
-    });
-    return object;
-  } catch (error) {
-    log.warn("brief-chat", "Understand failed — heuristic fallback", {
-      err: error instanceof Error ? error.message : String(error),
-    });
-    return heuristicUnderstand(input);
-  }
-}
-
-/** Offline / no-key fallback — better than silent ignore. */
-function heuristicUnderstand(input: {
-  text: string;
-  items: LastBriefItem[];
-  hintedTicketId?: string;
-}): BriefChatUnderstanding {
-  const t = input.text.toLowerCase();
-  if (
-    /\b(?:running|status|what(?:'s| is)?\s+next|progress|update)\b/i.test(t)
-  ) {
-    return {
-      understanding: "Asking for factory status",
-      intent: "status",
-    };
-  }
-  if (
-    /\b(keep working|continue|mock|refactor|implement|add tests|fix)\b/i.test(
-      t,
-    )
-  ) {
-    return {
-      understanding: "Wants coding changes on a PR",
-      intent: "continue_pr",
-      ticketId: input.hintedTicketId,
-      coderInstruction: input.text.trim(),
-    };
-  }
-  if (input.hintedTicketId || input.items.length === 1) {
-    const ticketId = input.hintedTicketId ?? input.items[0]?.ticketId;
-    return {
-      understanding: "Question about a brief item",
-      intent: "answer",
-      ticketId,
-      reply: undefined,
-    };
-  }
-  return {
-    understanding: "Ambiguous which brief item",
-    intent: "clarify",
+  const normalized: BriefChatUnderstanding = {
+    ...object,
+    action: object.action ?? "reply",
+    reply: object.reply?.trim() || object.understanding,
   };
+
+  log.info("brief-chat", "Understood free-form ask", {
+    action: normalized.action,
+    ticket: normalized.ticketId ?? input.hintedTicketId ?? null,
+    understanding: normalized.understanding.slice(0, 160),
+  });
+  return normalized;
 }

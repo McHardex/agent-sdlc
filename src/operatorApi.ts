@@ -24,10 +24,29 @@ import { canUseJevAi } from "./jevAi.ts";
 import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
+import { listStacks, stackPositionLabel } from "./stack.ts";
+import { fetchIssueMeta } from "./githubTitles.ts";
+import { completeTaskSummary } from "./humanBrief.ts";
+import type { JobRecord } from "./ports.ts";
 import { log } from "./log.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
+}
+
+/** ≤2 short lines for the jobs panel — prefer stored blurb, never dump the ticket. */
+function compactJobBlurb(job: JobRecord): string | null {
+  const fromBlurb = job.blurb?.trim();
+  if (fromBlurb) {
+    return completeTaskSummary(fromBlurb, { maxChars: 160, maxSentences: 2 });
+  }
+  const fromSummary = job.summary?.trim();
+  if (fromSummary && fromSummary.length > 12) {
+    return completeTaskSummary(fromSummary, { maxChars: 160, maxSentences: 2 });
+  }
+  const detail = job.detail?.trim() ?? "";
+  if (!detail || /^https:\/\/github\.com\//i.test(detail)) return null;
+  return completeTaskSummary(detail, { maxChars: 160, maxSentences: 2 });
 }
 
 async function statusPayload() {
@@ -39,21 +58,53 @@ async function statusPayload() {
   const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
-  const recentJobs = jobs.slice(0, 12).map((job) => {
-    const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
-      ? job.detail
-      : null;
-    const agentUrl = resolveCloudAgentUrl(job) ?? null;
-    return {
-      ticketId: job.ticketId ?? null,
-      status: job.status,
-      detail: (job.detail ?? "").slice(0, 160),
-      createdAt: job.createdAt,
-      prUrl,
-      agentId: job.agentId ?? null,
-      agentUrl,
-    };
-  });
+  const stacks = await listStacks();
+  const stackByTicket = new Map(stacks.map((s) => [s.ticketId, s]));
+
+  const latestJobs = jobs.slice(0, 40);
+  const recentJobs = await Promise.all(
+    latestJobs.map(async (job) => {
+      const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
+        ? job.detail
+        : null;
+      const agentUrl = resolveCloudAgentUrl(job) ?? null;
+      const stack = job.ticketId ? stackByTicket.get(job.ticketId) : undefined;
+      const layerIndex = job.stackLayer;
+      const stackLabel =
+        stack && layerIndex != null
+          ? stackPositionLabel(stack, layerIndex)
+          : stack
+            ? `${stack.ticketId} · stack ${stack.layers.length} layers`
+            : null;
+      const blurb = compactJobBlurb(job);
+      let title: string | null = null;
+      if (job.ticketId && job.repoUrl) {
+        try {
+          const meta = await fetchIssueMeta(job.repoUrl, job.ticketId);
+          title = meta?.title?.trim() || null;
+        } catch {
+          title = null;
+        }
+      }
+      if (!title && job.summary?.trim()) title = job.summary.trim().slice(0, 120);
+      return {
+        ticketId: job.ticketId ?? null,
+        status: job.status,
+        detail: (job.detail ?? "").slice(0, 160),
+        summary: job.summary?.trim() || null,
+        blurb,
+        title,
+        priority: job.priority ?? null,
+        createdAt: job.createdAt,
+        prUrl,
+        agentId: job.agentId ?? null,
+        agentUrl,
+        stackLabel,
+        stackLayer: layerIndex ?? null,
+        stackLayers: stack?.layers.length ?? null,
+      };
+    }),
+  );
   return {
     ok: true,
     active,
@@ -61,7 +112,23 @@ async function statusPayload() {
     plugs,
     hasWebhookSecret: Boolean(settings.githubWebhookSecret),
     jobCount: jobs.length,
+    maxConcurrentCoders: settings.maxConcurrentCoders,
     recentJobs,
+    stacks: stacks.map((s) => ({
+      ticketId: s.ticketId,
+      githubStackNumber: s.githubStackNumber ?? null,
+      layerCount: s.layers.length,
+      layers: [...s.layers]
+        .sort((a, b) => a.index - b.index)
+        .map((l) => ({
+          index: l.index,
+          title: l.title,
+          status: l.status,
+          branch: l.branch ?? null,
+          prUrl: l.prUrl ?? null,
+          agentUrl: resolveCloudAgentUrl(l) ?? null,
+        })),
+    })),
   };
 }
 
@@ -239,6 +306,9 @@ export function mountOperatorRoutes(app: Express) {
           return;
         }
         patch.ciMode = c;
+      }
+      if (body.maxConcurrentCoders !== undefined) {
+        patch.maxConcurrentCoders = Number(body.maxConcurrentCoders);
       }
       const ws = await updateWorkspace(id, patch);
       log.info("operator", "Updated workspace", { name: ws.name, id: ws.id });
@@ -476,43 +546,185 @@ const OPERATOR_HTML = `<!DOCTYPE html>
   }
   .tip:hover::after, .tip:focus-visible::after { opacity: 1; }
 
+  .jobs-board {
+    margin: 1rem 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+  }
+  .jobs-group {
+    min-width: 0;
+  }
+  .jobs-group h4 {
+    margin: 0 0 0.5rem;
+    font-family: "IBM Plex Sans", "Source Sans 3", system-ui, sans-serif;
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: lowercase;
+    color: var(--muted);
+  }
+  .jobs-group h4 .n {
+    font-weight: 500;
+    opacity: 0.75;
+  }
   .jobs {
     list-style: none;
-    margin: 1rem 0 0;
+    margin: 0;
     padding: 0;
     display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
     gap: 0.55rem;
   }
   .jobs li {
     display: grid;
-    grid-template-columns: 6.5rem 1fr;
-    gap: 0.35rem 0.85rem;
-    padding: 0.65rem 0.75rem;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.65rem;
+    padding: 0.7rem 0.8rem;
     background: var(--panel);
     border: 1px solid var(--line);
+    border-left: 3px solid var(--line);
     font-size: 0.88rem;
+    min-width: 0;
   }
+  .jobs li.g-needs { border-left-color: var(--warn); }
+  .jobs li.g-active { border-left-color: var(--accent); }
+  .jobs li.g-review { border-left-color: var(--go); }
+  .jobs li.g-paused { border-left-color: #c4a35a; }
+  .jobs li.g-done { border-left-color: #9aa3ad; }
+  .jobs li.g-noise { border-left-color: #c9c2b8; opacity: 0.85; }
   .jobs .status {
     font-family: var(--mono);
-    font-size: 0.72rem;
+    font-size: 0.68rem;
     font-weight: 500;
     color: var(--muted);
     align-self: start;
-    padding-top: 0.15rem;
+    padding-top: 0.2rem;
+    white-space: nowrap;
   }
-  .jobs .ticket { font-weight: 650; }
+  .jobs .body { min-width: 0; }
+  .jobs .ticket {
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.55rem;
+    align-items: baseline;
+  }
+  .jobs .ticket .id { color: var(--ink); }
+  .jobs .ticket .title {
+    font-weight: 550;
+    color: var(--ink);
+    opacity: 0.92;
+  }
+  .jobs .blurb {
+    margin: 0.28rem 0 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .jobs .detail {
+    margin-top: 0.35rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+    line-height: 1.35;
+    word-break: break-word;
+  }
   .jobs .detail a.agent {
     font-weight: 650;
     color: var(--ink, #111);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .jobs .detail {
-    grid-column: 2;
+  .jobs .detail .stack {
+    font-weight: 650;
+    color: var(--ink, #111);
+  }
+  .jobs li.stack-card {
+    grid-column: 1 / -1;
+    grid-template-columns: auto 1fr;
+  }
+  .jobs .stack-meta {
+    margin: 0.2rem 0 0;
+    font-size: 0.75rem;
     color: var(--muted);
+    font-family: var(--mono);
+  }
+  .stack-tree {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+  }
+  .stack-tree > li {
+    position: relative;
+    margin: 0;
+    padding: 0.4rem 0.5rem 0.4rem calc(0.85rem + var(--depth, 0) * 0.95rem);
+    background: transparent;
+    border: none;
+    border-left: none;
+    display: block;
     font-size: 0.82rem;
-    line-height: 1.35;
-    word-break: break-word;
+    min-width: 0;
+  }
+  .stack-tree > li::before {
+    content: "";
+    position: absolute;
+    left: calc(0.2rem + var(--depth, 0) * 0.95rem);
+    top: 0;
+    width: 0.55rem;
+    height: 50%;
+    border-left: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .stack-tree > li::after {
+    content: "";
+    position: absolute;
+    left: calc(0.2rem + var(--depth, 0) * 0.95rem);
+    top: 50%;
+    bottom: 0;
+    border-left: 1px solid var(--line);
+  }
+  .stack-tree > li:first-child::before {
+    border-left: none;
+    width: 0;
+  }
+  .stack-tree > li:last-child::after { display: none; }
+  .stack-tree .layer-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.55rem;
+    align-items: baseline;
+  }
+  .stack-tree .layer-idx {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 650;
+    color: var(--muted);
+  }
+  .stack-tree .layer-title {
+    font-weight: 550;
+    color: var(--ink);
+  }
+  .stack-tree .layer-status {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--muted);
+  }
+  .stack-tree .layer-links {
+    width: 100%;
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+  .stack-tree .layer-links a.agent {
+    font-weight: 650;
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .jobs a { color: var(--accent); }
   .jobs-empty {
@@ -520,9 +732,9 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     font-size: 0.9rem;
     color: var(--muted);
   }
-  @media (max-width: 640px) {
+  @media (max-width: 520px) {
+    .jobs { grid-template-columns: 1fr; }
     .jobs li { grid-template-columns: 1fr; }
-    .jobs .detail { grid-column: 1; }
   }
 
   .row { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
@@ -640,8 +852,8 @@ const OPERATOR_HTML = `<!DOCTYPE html>
     <p class="why">What this profile is using. Hover the ? next to each label for a plain-English explanation. Gaps usually mean something is missing in Settings below.</p>
     <ul id="plugs" class="status-list"><li><span class="k">Status</span><span class="v">Loading…</span></li></ul>
     <h3 style="font-size:1rem;font-weight:650;margin:1.35rem 0 0.35rem;letter-spacing:-0.01em">Remembered jobs</h3>
-    <p class="why">Latest status per ticket on this profile — not just a count.</p>
-    <ul id="jobsList" class="jobs"></ul>
+    <p class="why">Grouped by status — title and a short summary so you can scan what is live.</p>
+    <div id="jobsList" class="jobs-board"></div>
     <p id="jobsEmpty" class="jobs-empty" hidden>Jobs list is empty — Start the manager to fill it.</p>
   </section>
 
@@ -670,6 +882,10 @@ const OPERATOR_HTML = `<!DOCTYPE html>
         <div class="grid">
           <label>Name <input name="name" required /></label>
           <label>Git repo to code in <input name="codingRepoUrl" placeholder="https://github.com/you/repo.git" /></label>
+          <label>Concurrent coding slots
+            <input name="maxConcurrentCoders" type="number" min="1" max="10" step="1" value="3" />
+            <span class="field-note">How many Cloud Agents may code at once (1–10). Default 3. Priority and dependencies still decide which tickets fill the slots.</span>
+          </label>
         </div>
       </div>
 
@@ -815,6 +1031,10 @@ function fillSettings(ws) {
   for (const key of ["name","codingRepoUrl","tracker","trackerLabel","jiraBaseUrl","jiraEmail","jiraJql","notifier","ciMode"]) {
     if (form[key]) form[key].value = ws[key] ?? "";
   }
+  if (form.maxConcurrentCoders) {
+    const n = Number(ws.maxConcurrentCoders);
+    form.maxConcurrentCoders.value = Number.isFinite(n) ? String(n) : "3";
+  }
   if (form.telegramChatId) form.telegramChatId.value = ws.telegramChatIdPublic || "";
   for (const flag of form.querySelectorAll("[data-flag]")) {
     const k = flag.getAttribute("data-flag");
@@ -884,47 +1104,159 @@ function renderStatus(data) {
   }).join("");
 
   const jobs = Array.isArray(data.recentJobs) ? data.recentJobs : [];
+  const stacks = Array.isArray(data.stacks) ? data.stacks : [];
+  const stackByTicket = {};
+  for (const s of stacks) {
+    if (s && s.ticketId) stackByTicket[s.ticketId] = s;
+  }
   const list = document.getElementById("jobsList");
   const empty = document.getElementById("jobsEmpty");
-  if (jobs.length === 0) {
+  if (jobs.length === 0 && stacks.length === 0) {
     list.innerHTML = "";
     empty.hidden = false;
   } else {
     empty.hidden = true;
-    list.innerHTML = jobs.map((job) => {
+    const groups = [
+      { id: "needs", title: "Needs you", match: (s) => s === "needs_you", cls: "g-needs" },
+      { id: "active", title: "Running / queued", match: (s) => s === "running" || s === "queued", cls: "g-active" },
+      { id: "review", title: "Review ready", match: (s) => s === "pr_opened" || s === "ci_green" || s === "needs_review", cls: "g-review" },
+      { id: "paused", title: "Paused", match: (s) => s === "pr_paused" || s === "paused_budget", cls: "g-paused" },
+      { id: "done", title: "Closed", match: (s) => s === "pr_closed" || s === "merged", cls: "g-done" },
+      { id: "noise", title: "Ignored / abandoned", match: (s) => /^ignored_/.test(s) || s === "abandoned", cls: "g-noise" },
+    ];
+
+    function attentionStatus(jobStatuses, stack) {
+      const statuses = jobStatuses.slice();
+      if (stack && Array.isArray(stack.layers)) {
+        for (const layer of stack.layers) {
+          const ls = String(layer.status || "");
+          if (ls === "coding") statuses.push("running");
+          else if (ls === "blocked") statuses.push("needs_you");
+          else if (ls === "ci_green" || ls === "needs_review" || ls === "pr_opened") statuses.push(ls);
+          else if (ls === "merged") statuses.push("merged");
+        }
+      }
+      for (const g of groups) {
+        if (statuses.some((s) => g.match(String(s || "")))) return g.id;
+      }
+      return "review";
+    }
+
+    function renderSoloJob(job, cls) {
       const who = job.ticketId || "untitled";
       const status = String(job.status || "").replace(/_/g, " ");
+      const title = job.title ? String(job.title) : "";
+      const blurb = job.blurb ? String(job.blurb) : "";
       const links = [];
       if (job.agentUrl) {
         links.push(
-          '<a class="agent" href="' +
-            escapeHtml(job.agentUrl) +
-            '" target="_blank" rel="noopener">Cloud Agent</a>',
+          '<a class="agent" href="' + escapeHtml(job.agentUrl) + '" target="_blank" rel="noopener">Cloud Agent</a>',
         );
       }
       if (job.prUrl) {
         links.push(
-          '<a href="' +
-            escapeHtml(job.prUrl) +
-            '" target="_blank" rel="noopener">PR</a>',
-        );
-      } else if (job.detail && !job.agentUrl) {
-        links.push(
-          '<span class="detail">' +
-            escapeHtml(String(job.detail).slice(0, 140)) +
-            "</span>",
+          '<a href="' + escapeHtml(job.prUrl) + '" target="_blank" rel="noopener">PR</a>',
         );
       }
       return (
-        "<li><span class=\\"status\\">" +
-        escapeHtml(status) +
-        "</span><span class=\\"ticket\\">" +
-        escapeHtml(who) +
-        "</span>" +
-        (links.length
-          ? '<span class="detail">' + links.join(" · ") + "</span>"
-          : "") +
-        "</li>"
+        '<li class="' + cls + '">' +
+        '<span class="status">' + escapeHtml(status) + "</span>" +
+        '<div class="body">' +
+        '<div class="ticket"><span class="id">' + escapeHtml(who) + "</span>" +
+        (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
+        "</div>" +
+        (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
+        (links.length ? '<div class="detail">' + links.join(" · ") + "</div>" : "") +
+        "</div></li>"
+      );
+    }
+
+    function renderStackCard(stack, relatedJobs, cls) {
+      const who = stack.ticketId;
+      const titled = relatedJobs.find((j) => j.title) || relatedJobs[0];
+      const title = titled && titled.title ? String(titled.title) : "";
+      const blurb = titled && titled.blurb ? String(titled.blurb) : "";
+      const stackNum = stack.githubStackNumber
+        ? "GitHub stack #" + stack.githubStackNumber
+        : "Native stack";
+      const layers = Array.isArray(stack.layers) ? stack.layers.slice() : [];
+      layers.sort((a, b) => (a.index || 0) - (b.index || 0));
+      const tree = layers.map((layer, i) => {
+        const st = String(layer.status || "").replace(/_/g, " ");
+        const links = [];
+        if (layer.agentUrl) {
+          links.push(
+            '<a class="agent" href="' + escapeHtml(layer.agentUrl) + '" target="_blank" rel="noopener">Cloud Agent</a>',
+          );
+        }
+        if (layer.prUrl) {
+          const m = String(layer.prUrl).match(/\\/pull\\/(\\d+)/);
+          const label = m ? "PR #" + m[1] : "PR";
+          links.push(
+            '<a href="' + escapeHtml(layer.prUrl) + '" target="_blank" rel="noopener">' + label + "</a>",
+          );
+        }
+        return (
+          '<li style="--depth:' + i + '">' +
+          '<div class="layer-row">' +
+          '<span class="layer-idx">L' + escapeHtml(String(layer.index)) + "/" + layers.length + "</span>" +
+          '<span class="layer-title">' + escapeHtml(layer.title || "layer") + "</span>" +
+          '<span class="layer-status">' + escapeHtml(st) + "</span>" +
+          "</div>" +
+          (links.length ? '<div class="layer-links">' + links.join(" · ") + "</div>" : "") +
+          "</li>"
+        );
+      }).join("");
+      const headlineStatus = String(
+        relatedJobs[0] && relatedJobs[0].status
+          ? relatedJobs[0].status
+          : (layers.find((l) => l.status !== "merged" && l.status !== "planned") || layers[layers.length - 1] || {}).status || "stack",
+      ).replace(/_/g, " ");
+      return (
+        '<li class="' + cls + ' stack-card">' +
+        '<span class="status">' + escapeHtml(headlineStatus) + "</span>" +
+        '<div class="body">' +
+        '<div class="ticket"><span class="id">' + escapeHtml(who) + "</span>" +
+        (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
+        "</div>" +
+        '<div class="stack-meta">' + escapeHtml(stackNum) + " · " + layers.length + " layers</div>" +
+        (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
+        '<ul class="stack-tree">' + tree + "</ul>" +
+        "</div></li>"
+      );
+    }
+
+    const usedJobs = new Set();
+    const usedStacks = new Set();
+    list.innerHTML = groups.map((g) => {
+      const items = [];
+
+      for (const stack of stacks) {
+        if (!stack || !stack.ticketId || usedStacks.has(stack.ticketId)) continue;
+        const related = jobs.filter((j) => j.ticketId === stack.ticketId);
+        const groupId = attentionStatus(
+          related.map((j) => String(j.status || "")),
+          stack,
+        );
+        if (groupId !== g.id) continue;
+        usedStacks.add(stack.ticketId);
+        related.forEach((j) => usedJobs.add(j));
+        items.push(renderStackCard(stack, related, g.cls));
+      }
+
+      for (const job of jobs) {
+        if (usedJobs.has(job)) continue;
+        if (job.ticketId && stackByTicket[job.ticketId]) continue;
+        if (!g.match(String(job.status || ""))) continue;
+        usedJobs.add(job);
+        items.push(renderSoloJob(job, g.cls));
+      }
+
+      if (items.length === 0) return "";
+      return (
+        '<div class="jobs-group">' +
+        "<h4>" + escapeHtml(g.title) + ' <span class="n">(' + items.length + ")</span></h4>" +
+        '<ul class="jobs">' + items.join("") + "</ul></div>"
       );
     }).join("");
   }
@@ -1017,6 +1349,7 @@ document.getElementById("settingsForm").onsubmit = async (ev) => {
     const body = {
       name: form.name.value,
       codingRepoUrl: form.codingRepoUrl.value,
+      maxConcurrentCoders: Number(form.maxConcurrentCoders && form.maxConcurrentCoders.value),
       tracker: form.tracker.value,
       trackerLabel: form.trackerLabel.value,
       jiraBaseUrl: form.jiraBaseUrl.value,

@@ -23,6 +23,7 @@ import {
   type LastBriefItem,
   saveLastBrief,
 } from "./lastBrief.ts";
+import { loadStack, stackPositionLabel } from "./stack.ts";
 import { log } from "./log.ts";
 import { isRealTicket } from "./factoryStatus.ts";
 import {
@@ -47,6 +48,16 @@ function agentFields(
     ...(job.agentId ? { agentId: job.agentId } : {}),
     ...(agentUrl ? { agentUrl } : {}),
   };
+}
+
+async function stackTrailing(job: JobRecord): Promise<string | undefined> {
+  const id = ticketLabel(job);
+  if (!id) return undefined;
+  const stack = await loadStack(id);
+  if (!stack) return undefined;
+  const idx = job.stackLayer ?? stack.layers.find((l) => l.prUrl === job.detail)?.index;
+  if (idx != null) return esc(stackPositionLabel(stack, idx));
+  return esc(`${id} · stack ${stack.layers.length} layers`);
 }
 
 function spendForTicket(
@@ -226,7 +237,7 @@ export async function sendMorningBriefing({
   }
 
   if (ready.length > 0) {
-    const cards = ready.map((job, i) => {
+    const cards = await Promise.all(ready.map(async (job, i) => {
       const ctx = contextFor(job, contexts);
       const links = collectJobLinks(job);
       const rank = i + 1;
@@ -249,6 +260,7 @@ export async function sendMorningBriefing({
         ...(job.branch ? { branch: job.branch } : {}),
         ...agentFields(job),
       });
+      const trailing = await stackTrailing(job);
       return actionableCard({
         ticket: ticketLabel(job),
         links,
@@ -257,8 +269,9 @@ export async function sendMorningBriefing({
         blurb: ctx.blurb,
         priority: job.priority,
         spendLine: spendForTicket(ticketLabel(job), spend),
+        ...(trailing ? { trailingHtml: trailing } : {}),
       });
-    });
+    }));
     parts.push(
       `${section("Review when ready")}\n${esc("In this order — start at 1 (priority first, then oldest).")}\n\n${spacedCards(...cards)}`,
     );

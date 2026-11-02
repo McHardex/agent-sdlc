@@ -14,6 +14,45 @@ export const permissiveCi: CiPort = {
   },
 };
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Poll CI until it leaves pending (or attempts exhaust).
+ * Used so stacked layers promote in-process — not via intake/review cron.
+ * Hermetic example.com PRs return immediately unless `force` (tests).
+ */
+export async function waitForCiObservation({
+  ci,
+  prUrl,
+  attempts = 36,
+  delayMs = 10_000,
+  initial,
+  force = false,
+}: {
+  ci: CiPort;
+  prUrl: string;
+  attempts?: number;
+  delayMs?: number;
+  initial?: CiObservation;
+  /** When true, poll even for example.com stubs (hermetic pending→pass). */
+  force?: boolean;
+}): Promise<CiObservation> {
+  let last =
+    initial ?? (await ci.observePullRequest({ prUrl }));
+  if (last.outcome !== "pending") return last;
+  // Demo / hermetic stubs — do not burn wall clock unless a test forces it.
+  if (!force && /github\.com\/example\//i.test(prUrl)) return last;
+
+  for (let i = 0; i < attempts; i++) {
+    if (delayMs > 0) await sleep(delayMs);
+    last = await ci.observePullRequest({ prUrl });
+    if (last.outcome !== "pending") return last;
+  }
+  return last;
+}
+
 /** Demo/testing helper: scripted pass / fail / pending / ambiguous in order. */
 export function createScriptedCi(
   results: Array<CiObservation["outcome"] | "ambiguous_fail">,

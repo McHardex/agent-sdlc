@@ -49,6 +49,10 @@ export function isIgnorableReviewComment({
 }): boolean {
   const u = user.toLowerCase();
   if (u.endsWith("[bot]") || u === "github-actions") return true;
+  // Cursor Bugbot sometimes posts as login "cursor" (no [bot] suffix).
+  if (u === "cursor" || /<!--\s*bugbot_/i.test(body) || /\bcursor bugbot\b/i.test(body)) {
+    return true;
+  }
   if (/^opened a pr for review/i.test(body.trim())) return true;
   if (/opened by agent-sdlc/i.test(body)) return true;
   return false;

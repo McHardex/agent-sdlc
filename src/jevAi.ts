@@ -13,6 +13,8 @@ import type {
   CoderModeChoice,
   CoderModelBand,
   CoderModelChoice,
+  DeliveryShapeAction,
+  DeliveryShapeJudgment,
   GrillAction,
   GrillJudgment,
   HumanReplyAction,
@@ -105,6 +107,13 @@ const GRILL_CRITERIA = {
     "Enough product fact is present to code or plan without inventing preferences (copy, color, behavior, scope).",
   ask:
     "A material product decision is missing or ambiguous — ask the human one question before spending a Cloud Agent run.",
+} as const;
+
+const DELIVERY_SHAPE_CRITERIA = {
+  single_pr:
+    "One reviewable PR is enough — small/clear change, single domain, or splitting would harm the reviewer.",
+  stacked:
+    "Clear multi-unit risk: dependency layers (schema→API→UI), multi-phase acceptance, or high blast radius where atomic stacked PRs protect review and CI.",
 } as const;
 
 type ChoiceQuestion = {
@@ -217,6 +226,7 @@ const VALID_HUMAN_REPLY = new Set([
 const VALID_CODER_MODEL = new Set(["cheap", "standard", "strong"]);
 const VALID_CODER_MODE = new Set(["plan", "agent", "needs_you"]);
 const VALID_GRILL = new Set(["clear", "ask"]);
+const VALID_DELIVERY_SHAPE = new Set(["single_pr", "stacked"]);
 
 export function createJevAi({
   apiKey,
@@ -629,6 +639,46 @@ export function createJevAi({
       const action = answer.choice as GrillAction;
       if (!VALID_GRILL.has(action)) {
         throw new Error(`TypeSafe Jev returned invalid grill action: ${action}`);
+      }
+      return { action, reason: `jev:${action}` };
+    },
+
+    async chooseDeliveryShape({
+      text,
+      priority,
+    }): Promise<DeliveryShapeJudgment> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_delivery_shape",
+          text,
+          priority: priority ?? null,
+          guidance: [
+            "Default to single_pr — over-stacking taxes human review attention.",
+            "Choose stacked only when a single PR would clearly create a large multi-layer review or force half-baked intermediate states.",
+            "Do not stack for typos, copy tweaks, or single-file fixes.",
+            "You only choose the shape — the manager plans layers and runs the coder.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "Should this ticket ship as one PR or a stacked sequence of atomic PRs?",
+            criteria: { ...DELIVERY_SHAPE_CRITERIA },
+          },
+        },
+      });
+
+      const answer = result.answers.action;
+      if (!answer) {
+        throw new Error("TypeSafe Jev response missing delivery-shape action");
+      }
+      const action = answer.choice as DeliveryShapeAction;
+      if (!VALID_DELIVERY_SHAPE.has(action)) {
+        throw new Error(
+          `TypeSafe Jev returned invalid delivery-shape action: ${action}`,
+        );
       }
       return { action, reason: `jev:${action}` };
     },

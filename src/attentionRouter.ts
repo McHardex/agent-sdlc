@@ -14,6 +14,8 @@ export type RouteAttentionInput = {
   outcome: OutcomeKind;
   title: string;
   body: string;
+  /** When true, body is Telegram HTML (must not be escaped again). */
+  bodyIsHtml?: boolean;
   priority?: Priority;
   choices?: NotifyChoice[];
   ticketId?: string;
@@ -43,6 +45,7 @@ export async function routeAttention(
     outcome,
     title,
     body,
+    bodyIsHtml,
     priority,
     choices,
     ticketId,
@@ -54,6 +57,7 @@ export async function routeAttention(
     await notifier.notify({
       title,
       body,
+      ...(bodyIsHtml ? { bodyIsHtml: true } : {}),
       ...(choices?.length ? { choices } : {}),
       ...(ticketId ? { ticketId } : {}),
     });

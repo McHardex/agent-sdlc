@@ -42,9 +42,28 @@ export type WorkspaceConfig = {
   coderModelStrong: string;
   /** cheap | standard | strong */
   coderModelDefaultBand: string;
+  /**
+   * Max Cloud Agents coding at once (operator attention wave).
+   * Clamped 1–10; default 3. GUI-configurable per workspace.
+   */
+  maxConcurrentCoders: number;
   createdAt: string;
   updatedAt: string;
 };
+
+/** Operator attention ceiling — not a spend brake. */
+export const MAX_CONCURRENT_CODERS_MIN = 1;
+export const MAX_CONCURRENT_CODERS_MAX = 10;
+export const MAX_CONCURRENT_CODERS_DEFAULT = 3;
+
+export function clampMaxConcurrentCoders(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n)) return MAX_CONCURRENT_CODERS_DEFAULT;
+  return Math.min(
+    MAX_CONCURRENT_CODERS_MAX,
+    Math.max(MAX_CONCURRENT_CODERS_MIN, Math.round(n)),
+  );
+}
 
 export type ActiveState = {
   workspaceId: string;
@@ -127,6 +146,11 @@ function emptyConfig(
       (process.env.CODER_MODEL_ID?.trim() || ""),
     coderModelStrong: partial.coderModelStrong ?? "",
     coderModelDefaultBand: partial.coderModelDefaultBand ?? "standard",
+    maxConcurrentCoders: clampMaxConcurrentCoders(
+      partial.maxConcurrentCoders ??
+        process.env.MAX_CONCURRENT_CODERS ??
+        MAX_CONCURRENT_CODERS_DEFAULT,
+    ),
     createdAt: partial.createdAt ?? ts,
     updatedAt: ts,
   };
@@ -289,6 +313,15 @@ export async function updateWorkspace(
     createdAt: current.createdAt,
     updatedAt: nowIso(),
   };
+  if (patch.maxConcurrentCoders !== undefined) {
+    next.maxConcurrentCoders = clampMaxConcurrentCoders(
+      patch.maxConcurrentCoders,
+    );
+  } else {
+    next.maxConcurrentCoders = clampMaxConcurrentCoders(
+      current.maxConcurrentCoders,
+    );
+  }
   await writeJson(workspaceConfigPath(id), next);
   return next;
 }
@@ -365,6 +398,7 @@ export function publicWorkspace(ws: WorkspaceConfig) {
     coderModelStandard: ws.coderModelStandard?.trim() || "",
     coderModelStrong: ws.coderModelStrong?.trim() || "",
     coderModelDefaultBand: ws.coderModelDefaultBand?.trim() || "standard",
+    maxConcurrentCoders: clampMaxConcurrentCoders(ws.maxConcurrentCoders),
     createdAt: ws.createdAt,
     updatedAt: ws.updatedAt,
   };
@@ -397,6 +431,7 @@ export async function getEffectiveSettings(): Promise<{
   coderModelStandard: string;
   coderModelStrong: string;
   coderModelDefaultBand: "cheap" | "standard" | "strong";
+  maxConcurrentCoders: number;
 }> {
   const active = await getActive();
   const workspace = (await getWorkspace(active.workspaceId))!;
@@ -466,5 +501,10 @@ export async function getEffectiveSettings(): Promise<{
     )
       ? (workspace.coderModelDefaultBand as "cheap" | "standard" | "strong")
       : "standard",
+    maxConcurrentCoders: clampMaxConcurrentCoders(
+      workspace.maxConcurrentCoders ??
+        process.env.MAX_CONCURRENT_CODERS ??
+        MAX_CONCURRENT_CODERS_DEFAULT,
+    ),
   };
 }

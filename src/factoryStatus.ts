@@ -240,11 +240,19 @@ export async function buildFactoryStatusBody(
   };
 }
 
+/** Telegram / iOS often send curly apostrophes — normalize before matching. */
+function normalizeAskText(text: string): string {
+  return text
+    .trim()
+    .replace(/[\u2018\u2019\u2032\u00B4]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"');
+}
+
 /** Status / progress questions — answer, do not steer the coder (F1/F6). */
 export function looksLikeStatusAsk(text: string): boolean {
-  const t = text.trim();
+  const t = normalizeAskText(text);
   if (!t) return false;
-  // Factory pulse — must not fall through to brief-item Q&A (stuck focus ticket).
+  // Factory pulse — must not fall through to needs_you / brief Q&A.
   if (
     /\b(?:what(?:'s| is)?\s+next|any\s+update|status|progress|where\s+are\s+we|what(?:'s| is)?\s+going\s+on)\b/i.test(
       t,
@@ -252,6 +260,13 @@ export function looksLikeStatusAsk(text: string): boolean {
     /\b(?:what(?:'s| is)?\s+(?:currently\s+)?running|anything\s+running|any(?:thing)?\s+running|nothing\s+(?:is\s+)?running|still\s+running|is\s+(?:anything|something|nothing)\s+running)\b/i.test(
       t,
     ) ||
+    /\b(?:any(?:thing)?\s+blocking|what(?:'s| is)?\s+blocking|blocked|stuck)\b/i.test(
+      t,
+    ) ||
+    /\b(?:how\s+(?:do\s+i\s+|to\s+|can\s+i\s+)?merge|merge\s+(?:the\s+|a\s+)?stack(?:ed)?|merge\s+guide|ready\s+to\s+merge)\b/i.test(
+      t,
+    ) ||
+    /\bmerge\b.*\bstack(?:ed)?\b|\bstack(?:ed)?\b.*\bmerge\b/i.test(t) ||
     /\bwhat(?:'s| is)?\s+the\s+(?:factory\s+)?(?:doing|status)\b/i.test(t)
   ) {
     return true;

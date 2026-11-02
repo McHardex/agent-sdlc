@@ -107,6 +107,9 @@ export async function waitForPullRequestMergeState({
   token?: string;
   fetchImpl?: typeof fetch;
 }): Promise<PrMergeState | null> {
+  // Hermetic / demo repos — never poll GitHub.
+  if (/github\.com\/example\//i.test(prUrl)) return null;
+
   let last: PrMergeState | null = null;
   for (let i = 0; i < attempts; i++) {
     last = await getPullRequestMergeState({ prUrl, token, fetchImpl });

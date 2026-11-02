@@ -103,6 +103,10 @@ async function boot() {
         githubWebhook: `http://localhost:${PORT}/api/github/webhook`,
       });
       log.info("boot", "Connected pieces", plugs);
+      // Warm Cursor local Ask (no model charge) so brief/stack skips cold import.
+      const { warmManagerAsk } = await import("./managerAsk.ts");
+      const settings = await getEffectiveSettings();
+      void warmManagerAsk(settings.cursorApiKey || undefined);
       startTelegramInbox();
       log.info(
         "boot",

@@ -42,6 +42,11 @@ const AMBIGUOUS_CONCLUSIONS = new Set([
   "stale",
 ]);
 
+/** Advisory bots that must not block stack promote / merge-ready. */
+function isAdvisoryCheck(name: string): boolean {
+  return /bugbot|cursor bot|copilot review/i.test(name);
+}
+
 async function githubGet<T>(url: string, token: string): Promise<T> {
   const res = await fetch(url, {
     headers: {
@@ -92,8 +97,13 @@ export const githubCi: CiPort = {
       };
     }
 
-    const pendingChecks = checkRuns.filter((run) => run.status !== "completed");
-    const completedBad = checkRuns.filter(
+    const actionableChecks = checkRuns.filter(
+      (run) => !isAdvisoryCheck(run.name),
+    );
+    const pendingChecks = actionableChecks.filter(
+      (run) => run.status !== "completed",
+    );
+    const completedBad = actionableChecks.filter(
       (run) =>
         run.status === "completed" &&
         run.conclusion !== "success" &&
@@ -134,10 +144,17 @@ export const githubCi: CiPort = {
       };
     }
 
+    // Combined commit status often stays "pending" with an empty statuses[]
+    // when the repo only uses Check Runs (Actions). That ghost must not block
+    // stack promote — trust completed actionable checks instead.
+    const ghostCombinedPending =
+      status.state === "pending" &&
+      legacy.length === 0 &&
+      actionableChecks.length > 0;
     if (
       pendingChecks.length > 0 ||
       pendingLegacy.length > 0 ||
-      status.state === "pending"
+      (status.state === "pending" && !ghostCombinedPending)
     ) {
       return {
         outcome: "pending",

@@ -91,6 +91,10 @@ export type CoderPort = {
      * `plan` explores first; the adapter then followUps to implement.
      */
     mode?: "plan" | "agent";
+    /**
+     * Git ref to start from (default branch, or previous stack layer branch).
+     */
+    startingRef?: string;
   }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch
@@ -162,6 +166,14 @@ export type JobRecord = {
   blurb?: string;
   /** Jev priority at classify time — used in morning digest / status. */
   priority?: Priority;
+  /** Parent ticket id when this job is a stacked-PR layer (usually same as ticketId). */
+  stackId?: string;
+  /** 1-based stack layer index when delivery shape is stacked. */
+  stackLayer?: number;
+  /**
+   * Why this row is waiting / was claimed — scheduler ranks review > promote > new.
+   */
+  queueKind?: "review" | "promote" | "new";
 };
 
 /**

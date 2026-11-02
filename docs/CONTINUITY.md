@@ -53,6 +53,9 @@ UC1 harden from Software-Factory “brakes” ideas (attention as scarce resourc
 1. [x] **Ticket grill** — Jev `grillTicket` before coder; `## Grill` → `needs_you`; human answer / `## Grill settled` skips re-grill
 2. [x] **Attention router** — `routeAttention` now|digest|silent **+ why**; digest stores reason; used by runJob / reviews / PR reconcile
 3. [x] **Live stress-test** — GH-23 → needs_you (Telegram now+why) → human answer resume → skip grill → Cloud Agent (`composer-2.5`) → [PR #24](https://github.com/McHardex/agent-sdlc/pull/24); pr_opened → digest+why. Hermetic: `tests/brakes.stress.integration.test.ts`. Next: Slack inbound / hosting / UC3 / parallelism later.
+4. [x] **Stacked PRs (orchestrator)** — Jev `chooseDeliveryShape` (default single); cheap planner → `stacks/<ticket>.json`; code layer 1 only; promote next on `ci_green` / merge; branch suffix `-sNN` on repo convention; brief/GUI show stack position.
+5. [x] **Stacked PR stress** — live S32 GH-42→PR#43; F15/F16 noted.
+6. [x] **Manager Ask (Cursor)** — replaces Gemini for stack plan + brief understand/answers; warm on boot; same Cursor key as coder; no heuristic — Ask down ⇒ wait/retry. Voice = type-only until STT plug.
 
 ## Blockers
 - Cursor Cloud Agent unit cost still unknown
@@ -60,6 +63,11 @@ UC1 harden from Software-Factory “brakes” ideas (attention as scarce resourc
 - (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
+- 2026-11-02: **GitHub native stacks required** — Stacks REST API + short `stack/GH-N/sNN-…` branches + base chain; JSON manifest is cache only. Reviews on stack PRs auto-follow-up; **no auto-merge** — Telegram merge guide (order + `gh`/UI steps).
+- 2026-11-02: Manager Ask — Cursor SDK local (`tools: []`) replaces Gemini for stack + brief; warm on boot; fail=wait.
+- 2026-11-02: Live S32 GH-42 → PR #43 stacked layer 1; Telegram now; L2 planned until CI green.
+- 2026-11-02: Stacked PR stress — gate / hold-upper / promote / reconcile / labels; live Jev tiny=single multi=stacked; Gemini planned 3 layers.
+- 2026-11-02: Stacked PRs — manager-owned manifests + Jev delivery shape + Gemini planner; sequential Cloud Agent layers; promote on CI green.
 - 2026-11-02: Brief/idle Telegram chat — **Gemini understand first** (`briefChatUnderstand` + voice transcription); Jev **off** that path. Jev still owns classify / grill / attention / PR / CI / `needs_you` replies.
 - 2026-11-01: Stripped Figma/design special-casing (`designFileKey`, Design context brief, parseDesignRefs) — MCPs stay on Cloud Agents only.
 - 2026-10-31: Removed legacy `src/demo-*.ts` + `demoHelpers` (Vitest helpers own hermetic doubles). Stress plan = real-data E2E only (tomorrow).

@@ -108,6 +108,34 @@ export function fakeCoder(): CoderPort {
   };
 }
 
+/** Fixed stack layers for hermetic tests (no Cursor Ask / no heuristic). */
+export function scriptedStackPlanner(
+  layers: Array<{
+    title: string;
+    scope: string;
+    acceptance: string;
+    dependsOn?: string;
+  }> = [
+    {
+      title: "Foundation contracts and core behavior",
+      scope: "schema + core",
+      acceptance: "CI green",
+    },
+    {
+      title: "Adapters, UI, and wiring",
+      scope: "UI on foundation",
+      acceptance: "usable",
+      dependsOn: "layer 1",
+    },
+  ],
+) {
+  return {
+    async plan() {
+      return layers;
+    },
+  };
+}
+
 export { createScriptedCi, permissiveCi };
 
 /** Deterministic TypeSafe stand-in for integration tests (no network). */
@@ -246,6 +274,27 @@ export const scriptedSystemOne: SystemOneFn = async ({ state, questions }) => {
     const action = /cta|button|color|prefer|copy|label|brand/i.test(text)
       ? "ask"
       : "clear";
+    return {
+      answers: {
+        action: {
+          type: "choice",
+          choice: action,
+          confidence: 0.9,
+          probabilities: { [action]: 0.9 },
+        },
+      },
+    };
+  }
+
+  if (role === "manager_delivery_shape") {
+    const t = text.toLowerCase();
+    const action =
+      /(frontend|backend|api|schema|database).{0,60}(and|,).{0,40}(frontend|backend|api|schema|ui)/i.test(
+        t,
+      ) ||
+      /\b(phase 1|phase 2|step 1|step 2|multi-step|stacked)\b/i.test(t)
+        ? "stacked"
+        : "single_pr";
     return {
       answers: {
         action: {

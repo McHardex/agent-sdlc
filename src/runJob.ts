@@ -11,10 +11,12 @@ import { recordPrSpend } from "./budget.ts";
 import { checkDefinitionOfDone } from "./dod.ts";
 import {
   BLOCKING_JOB_STATUSES,
-  findActiveRunning,
-  findOldestQueued,
+  isTicketRunning,
   latestByTicketId,
+  listActiveRunning,
 } from "./jobState.ts";
+import { judgeIndependence, pickNextQueued } from "./scheduler.ts";
+import type { JobRecord } from "./ports.ts";
 import {
   commentOnGithubIssue,
   githubIssueNumber,
@@ -28,13 +30,21 @@ import { discoverCoderModelAllowlist } from "./coderModels.ts";
 import { completeTaskSummary, shortSummary } from "./humanBrief.ts";
 import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
+import { extractDecisionAsk, ticketOneLiner } from "./needsYouAsk.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
+import { formatGrillAsk, shouldSkipGrill } from "./ticketGrill.ts";
+import { formatStackLayerTask } from "./stackBrief.ts";
 import {
-  extractGrillQuestion,
-  formatGrillAsk,
-  shouldSkipGrill,
-} from "./ticketGrill.ts";
+  planStackLayers,
+  plannedToStackLayers,
+  type StackPlannerPort,
+} from "./stackPlanner.ts";
+import {
+  markStackLayerCiGreen,
+  markStackLayerPrOpened,
+  saveStack,
+} from "./stack.ts";
 import { getEffectiveSettings, setRunState } from "./workspace.ts";
 
 /** In-process guard against the same Inngest event id being handled twice. */
@@ -60,6 +70,19 @@ type RunJobInput = {
   ticketId?: string;
   /** When true, do not chain another drain (prevents deep recursion). */
   isDrain?: boolean;
+  /** Skip Jev delivery-shape + planner (stack promote already decided). */
+  skipDeliveryShape?: boolean;
+  stackId?: string;
+  stackLayer?: number;
+  /** Previous stack layer branch (or repo default). */
+  startingRef?: string;
+  /** Stack layer planner (default: Cursor Manager Ask). */
+  stackPlanner?: StackPlannerPort;
+  /**
+   * After a stacked layer PR opens with pending CI, wait in-process then promote.
+   * Defaults: ~6 min (36 × 10s). Override in hermetic tests (e.g. delayMs: 0).
+   */
+  stackCiWait?: { attempts?: number; delayMs?: number };
 };
 
 /**
@@ -117,12 +140,14 @@ async function runJobBody(input: RunJobInput): Promise<{
     outcome,
     title,
     body,
+    bodyIsHtml,
     choices,
     notifyTicketId,
   }: {
     outcome: OutcomeKind;
     title: string;
     body: string;
+    bodyIsHtml?: boolean;
     choices?: NotifyChoice[];
     notifyTicketId?: string;
   }) => {
@@ -134,6 +159,7 @@ async function runJobBody(input: RunJobInput): Promise<{
       body,
       scope: "job",
       who,
+      ...(bodyIsHtml ? { bodyIsHtml: true } : {}),
       ...(notifyPriority ? { priority: notifyPriority } : {}),
       ...(choices?.length ? { choices } : {}),
       ...(notifyTicketId ? { ticketId: notifyTicketId } : {}),
@@ -149,6 +175,8 @@ async function runJobBody(input: RunJobInput): Promise<{
       agentUrl?: string;
       activeRunId?: string;
       modelId?: string;
+      stackId?: string;
+      stackLayer?: number;
     },
   ) => {
     // Always say what happened — silent exits make the system feel broken.
@@ -173,6 +201,12 @@ async function runJobBody(input: RunJobInput): Promise<{
       ...(extras?.branch ? { branch: extras.branch } : {}),
     });
 
+    const queueKind =
+      status === "queued"
+        ? input.skipDeliveryShape || input.stackLayer != null
+          ? ("promote" as const)
+          : ("new" as const)
+        : undefined;
     await memory.saveJob({
       eventId,
       status,
@@ -182,6 +216,7 @@ async function runJobBody(input: RunJobInput): Promise<{
       ...(ticketSummary ? { summary: ticketSummary } : {}),
       ...(ticketBlurb ? { blurb: ticketBlurb } : {}),
       ...(notifyPriority ? { priority: notifyPriority } : {}),
+      ...(queueKind ? { queueKind } : {}),
       ...(status === "queued" ||
       status === "running" ||
       status === "needs_you"
@@ -192,6 +227,10 @@ async function runJobBody(input: RunJobInput): Promise<{
             ...(extras?.activeRunId ? { activeRunId: extras.activeRunId } : {}),
             ...(extras?.branch ? { branch: extras.branch } : {}),
             ...(extras?.modelId ? { modelId: extras.modelId } : {}),
+            ...(extras?.stackId ? { stackId: extras.stackId } : {}),
+            ...(extras?.stackLayer != null
+              ? { stackLayer: extras.stackLayer }
+              : {}),
           }
         : {}),
       ...(status === "pr_opened"
@@ -201,6 +240,10 @@ async function runJobBody(input: RunJobInput): Promise<{
             ...(extras?.agentId ? { agentId: extras.agentId } : {}),
             ...(extras?.agentUrl ? { agentUrl: extras.agentUrl } : {}),
             ...(extras?.modelId ? { modelId: extras.modelId } : {}),
+            ...(extras?.stackId ? { stackId: extras.stackId } : {}),
+            ...(extras?.stackLayer != null
+              ? { stackLayer: extras.stackLayer }
+              : {}),
           }
         : {}),
     });
@@ -241,19 +284,27 @@ async function runJobBody(input: RunJobInput): Promise<{
       const prior = ticketId
         ? latestByTicketId(await memory.listJobs()).get(ticketId)
         : undefined;
+      const priorPr =
+        prior?.detail?.startsWith("http") && /\/pull\//i.test(prior.detail)
+          ? prior.detail
+          : undefined;
       const ping = buildNeedsYouNotify({
         ...(ticketId ? { ticketId } : {}),
         ask: detail,
-        taskPreview: text.slice(0, 280),
-        ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
-        ...(status === "needs_you" && prior?.detail?.startsWith("http")
-          ? { prUrl: prior.detail }
+        taskPreview: text,
+        ...(ticketSummary ? { summary: ticketSummary } : {}),
+        ...(ticketBlurb ? { context: ticketBlurb } : {}),
+        repoUrl,
+        ...(prior?.agentUrl || extras?.agentUrl
+          ? { agentUrl: prior?.agentUrl || extras?.agentUrl }
           : {}),
+        ...(priorPr ? { prUrl: priorPr } : {}),
       });
       await maybeNotify({
         outcome: "needs_you",
         title: ping.title,
         body: ping.body,
+        bodyIsHtml: true,
         choices: ping.choices,
         ...(ticketId ? { notifyTicketId: ticketId } : {}),
       });
@@ -354,7 +405,12 @@ async function runJobBody(input: RunJobInput): Promise<{
   }
 
   if (decision.label === "needs_you") {
-    const result = await finish("needs_you", text.slice(0, 240));
+    const question = extractDecisionAsk(text);
+    const about = ticketOneLiner(text);
+    const result = await finish(
+      "needs_you",
+      formatGrillAsk(question, about),
+    );
     if (!isDrain) await drainOldestQueued(input);
     return result;
   }
@@ -371,27 +427,55 @@ async function runJobBody(input: RunJobInput): Promise<{
       reason: grill.reason,
     });
     if (grill.action === "ask") {
-      const question = extractGrillQuestion(text);
+      const question = extractDecisionAsk(text);
       const result = await finish(
         "needs_you",
-        formatGrillAsk(question, text),
+        formatGrillAsk(question, ticketOneLiner(text)),
       );
       if (!isDrain) await drainOldestQueued(input);
       return result;
     }
   }
 
-  // One coder at a time: park ready work as queued (keep task text + repo for resume).
-  const active = findActiveRunning(await memory.listJobs());
-  if (active && !isDrain) {
-    log.info("job", "Waiting behind another job", {
+  // Slot lease: up to maxConcurrentCoders; same-ticket serial; dependents wait.
+  const jobsNow = await memory.listJobs();
+  const runningNow = listActiveRunning(jobsNow);
+  const maxSlots = (await getEffectiveSettings()).maxConcurrentCoders;
+  if (ticketId && isTicketRunning(jobsNow, ticketId)) {
+    log.info("job", "Waiting — same ticket already coding", {
       ticket: who,
-      waitingBehind: active.ticketId ?? active.eventId,
+    });
+    return finish("queued", text);
+  }
+  if (runningNow.length >= maxSlots) {
+    log.info("job", "Waiting for a free coder slot", {
+      ticket: who,
+      running: runningNow.length,
+      maxSlots,
+      waitingBehind: runningNow.map((j) => j.ticketId ?? j.eventId).join(","),
+    });
+    return finish("queued", text);
+  }
+  const indep = judgeIndependence({
+    candidate: {
+      detail: text,
+      ...(ticketId ? { ticketId } : {}),
+      ...(input.stackId ? { stackId: input.stackId } : {}),
+    },
+    running: runningNow,
+  });
+  if (!indep.ok) {
+    log.info("job", "Waiting — depends on or conflicts with a runner", {
+      ticket: who,
+      reason: indep.reason,
     });
     return finish("queued", text);
   }
 
-  const codingBrief = text;
+  let codingBrief = text;
+  let stackId = input.stackId;
+  let stackLayer = input.stackLayer;
+  let startingRef = input.startingRef;
 
   const settings = await getEffectiveSettings();
 
@@ -412,6 +496,93 @@ async function runJobBody(input: RunJobInput): Promise<{
     );
     if (!isDrain) await drainOldestQueued(input);
     return result;
+  }
+
+  // Delivery shape: single PR (default) vs stacked atomic layers.
+  if (!input.skipDeliveryShape && ticketId) {
+    // Honor explicit ticket mandates — don't let a thin resume brief collapse a stack.
+    const ticketMandatesStack =
+      /\bmust\s+ship\s+as\s+stacked\b/i.test(text) ||
+      (/\bstacked\s+atomic\s+layers?\b/i.test(text) &&
+        /Phase\s*1/i.test(text) &&
+        /Phase\s*2/i.test(text));
+    const shape = ticketMandatesStack
+      ? {
+          action: "stacked" as const,
+          reason: "ticket:mandates-stacked",
+        }
+      : await jev.chooseDeliveryShape({
+          text,
+          priority: notifyPriority,
+        });
+    log.info("job", "Jev picked delivery shape", {
+      ticket: who,
+      action: shape.action,
+      reason: shape.reason,
+    });
+    if (shape.action === "stacked") {
+      const planner = input.stackPlanner ?? { plan: planStackLayers };
+      try {
+        const planned = await planner.plan({
+          text,
+          ticketId,
+          apiKey: settings.cursorApiKey || undefined,
+        });
+        if (planned.length < 2) {
+          // Planner said one layer — honest single PR, not a fake stack.
+          log.info("job", "Stack planner returned one layer — single PR", {
+            ticket: who,
+          });
+        } else {
+          const layers = plannedToStackLayers(planned);
+          layers[0]!.status = "coding";
+          const stack = {
+            ticketId,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            sourceText: text,
+            repoUrl,
+            reason: shape.reason,
+            layers,
+          };
+          await saveStack(stack);
+          stackId = ticketId;
+          stackLayer = 1;
+          codingBrief = formatStackLayerTask({
+            stack,
+            layer: layers[0]!,
+          });
+          log.info("job", "Stacked delivery — coding layer 1 only", {
+            ticket: who,
+            layers: layers.length,
+            title: layers[0]!.title,
+          });
+        }
+      } catch (error) {
+        const err = error instanceof Error ? error.message : String(error);
+        log.warn("job", "Stack planner unavailable — will retry", {
+          ticket: who,
+          err,
+        });
+        const result = await finish(
+          "abandoned",
+          `stack planner unavailable: ${err.slice(0, 200)}`,
+        );
+        await maybeNotify({
+          outcome: "needs_you",
+          title: "Stack planner unavailable — will retry",
+          body: [
+            `Ticket ${who}: could not plan stacked layers.`,
+            err.slice(0, 280),
+            "",
+            "Same class as a GitHub outage — no fake plan. Intake will retry when Ask is healthy.",
+          ].join("\n"),
+          ...(ticketId ? { notifyTicketId: ticketId } : {}),
+        });
+        if (!isDrain) await drainOldestQueued(input);
+        return result;
+      }
+    }
   }
 
   // Prefer live Cloud Agents catalog; optional profile overrides still win per band.
@@ -478,6 +649,8 @@ async function runJobBody(input: RunJobInput): Promise<{
       ticketId,
       repoUrl,
       ...(modelId ? { modelId } : {}),
+      ...(stackId ? { stackId } : {}),
+      ...(stackLayer != null ? { stackLayer } : {}),
     });
     log.info("job", "Started work", { ticket: ticketId });
   }
@@ -504,6 +677,7 @@ async function runJobBody(input: RunJobInput): Promise<{
           task: codingBrief,
           mode: modePick.action,
           ...(modelId ? { modelId } : {}),
+          ...(startingRef ? { startingRef } : {}),
         });
         if (ticketId && opened.agentId) {
           await memory.saveJob({
@@ -518,6 +692,8 @@ async function runJobBody(input: RunJobInput): Promise<{
             ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
             ...(opened.activeRunId ? { activeRunId: opened.activeRunId } : {}),
             ...(opened.branch ? { branch: opened.branch } : {}),
+            ...(stackId ? { stackId } : {}),
+            ...(stackLayer != null ? { stackLayer } : {}),
           });
         }
         if (opened.needsHuman) {
@@ -679,7 +855,155 @@ async function runJobBody(input: RunJobInput): Promise<{
       const result = await finish("pr_opened", opened.prUrl, {
         branch: opened.branch,
         ...(opened.agentId ? { agentId: opened.agentId } : {}),
+        ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+        ...(stackId ? { stackId } : {}),
+        ...(stackLayer != null ? { stackLayer } : {}),
       });
+
+      if (ticketId && stackId && stackLayer != null && opened.prUrl) {
+        try {
+          const { normalizeOpenedStackLayer } = await import(
+            "./stackNormalize.ts"
+          );
+          const normalized = await normalizeOpenedStackLayer({
+            ticketId: stackId,
+            layerIndex: stackLayer,
+            prUrl: opened.prUrl,
+            branch: opened.branch,
+            ...(opened.agentId ? { agentId: opened.agentId } : {}),
+            ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+          });
+          // Prefer canonical PR/branch for job memory + notify.
+          if (normalized.prUrl !== opened.prUrl) {
+            await memory.saveJob({
+              eventId: `${eventId}-stack-canonical`,
+              status: "pr_opened",
+              detail: normalized.prUrl,
+              createdAt: new Date().toISOString(),
+              ticketId,
+              repoUrl,
+              branch: normalized.branch,
+              ...(opened.agentId ? { agentId: opened.agentId } : {}),
+              ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+              ...(stackId ? { stackId } : {}),
+              ...(stackLayer != null ? { stackLayer } : {}),
+            });
+            await maybeNotify({
+              outcome: "pr_opened",
+              title: "PR ready for your review",
+              body: [
+                normalized.prUrl,
+                "",
+                `GitHub stacked layer ${stackLayer} (canonical branch \`${normalized.branch}\`).`,
+                normalized.githubStackNumber
+                  ? `GitHub stack #${normalized.githubStackNumber}`
+                  : "Stack map appears on GitHub once layer 2+ is linked.",
+              ].join("\n"),
+              ...(ticketId ? { notifyTicketId: ticketId } : {}),
+            });
+          }
+
+          const layerPrUrl = normalized.prUrl;
+          const layerBranch = normalized.branch;
+          // Promote in-process once CI clears — do not wait for intake/review poll.
+          const { waitForCiObservation } = await import("./ci.ts");
+          let layerChecks = checks;
+          if (layerChecks.outcome === "pending") {
+            log.info("job", "Waiting for stack-layer CI before promote", {
+              ticket: who,
+              layer: stackLayer,
+              prUrl: layerPrUrl,
+            });
+            layerChecks = await waitForCiObservation({
+              ci,
+              prUrl: layerPrUrl,
+              initial: layerChecks,
+              // Explicit wait opts ⇒ hermetic tests may force a pending→pass spin.
+              ...(input.stackCiWait
+                ? {
+                    force: true,
+                    ...(input.stackCiWait.attempts != null
+                      ? { attempts: input.stackCiWait.attempts }
+                      : {}),
+                    ...(input.stackCiWait.delayMs != null
+                      ? { delayMs: input.stackCiWait.delayMs }
+                      : {}),
+                  }
+                : {}),
+            });
+            log.info("job", "Stack-layer CI wait finished", {
+              ticket: who,
+              layer: stackLayer,
+              outcome: layerChecks.outcome,
+              detail: layerChecks.detail.slice(0, 120),
+            });
+          }
+          if (layerChecks.outcome === "pass") {
+            await markStackLayerCiGreen({
+              ticketId: stackId,
+              layerIndex: stackLayer,
+              prUrl: layerPrUrl,
+              branch: layerBranch,
+              ...(opened.agentId ? { agentId: opened.agentId } : {}),
+              ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+            });
+            const { maybePromoteNextStackLayer } = await import(
+              "./promoteStacks.ts"
+            );
+            const promoted = await maybePromoteNextStackLayer({
+              ticketId: stackId,
+              jev,
+              coder,
+              ci,
+              memory,
+              notifier,
+            });
+            if (!promoted.promoted) {
+              const { maybeNotifyStackMergeGuide } = await import(
+                "./stackMergeGuide.ts"
+              );
+              await maybeNotifyStackMergeGuide({
+                ticketId: stackId,
+                notifier,
+              });
+            }
+          } else if (layerChecks.outcome === "fail") {
+            log.warn("job", "Stack layer CI failed after wait — not promoting", {
+              ticket: who,
+              layer: stackLayer,
+              detail: layerChecks.detail.slice(0, 160),
+            });
+          }
+        } catch (error) {
+          const err = error instanceof Error ? error.message : String(error);
+          log.error("job", "Stack normalize / GitHub register failed", {
+            ticket: who,
+            err,
+          });
+          await maybeNotify({
+            outcome: "needs_you",
+            title: "GitHub stack setup failed",
+            body: [
+              `Ticket ${who} layer ${stackLayer}: could not normalize/register the GitHub stack.`,
+              err.slice(0, 280),
+              "",
+              "No fake stack — fix auth/API or retry. PR may still be open as a lone PR.",
+              opened.prUrl,
+            ].join("\n"),
+            ...(ticketId ? { notifyTicketId: ticketId } : {}),
+          });
+          // Fall back to recording the raw agent PR so we do not lose the work.
+          await markStackLayerPrOpened({
+            ticketId: stackId,
+            layerIndex: stackLayer,
+            prUrl: opened.prUrl,
+            ...(opened.branch ? { branch: opened.branch } : {}),
+            ...(opened.agentId ? { agentId: opened.agentId } : {}),
+            ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+          });
+        }
+      }
+
       if (!isDrain) await drainOldestQueued(input);
       return result;
     } catch (error) {
@@ -701,23 +1025,45 @@ async function runJobBody(input: RunJobInput): Promise<{
   return failed;
 }
 
-/** After a coding slot frees, run the oldest queued ticket once. */
+/** After a coding slot frees, fill free slots from the priority queue (in parallel). */
 async function drainOldestQueued(input: RunJobInput) {
+  const maxSlots = (await getEffectiveSettings()).maxConcurrentCoders;
   const jobs = await input.memory.listJobs();
-  if (findActiveRunning(jobs)) return;
+  const running = listActiveRunning(jobs);
+  const free = maxSlots - running.length;
+  if (free <= 0) return;
 
-  const next = findOldestQueued(jobs);
-  if (!next?.ticketId || !next.repoUrl) return;
+  const toStart: Array<JobRecord & { ticketId: string; repoUrl: string }> = [];
+  const simulated = [...running];
+  for (let i = 0; i < free; i++) {
+    const next = pickNextQueued({ jobs, running: simulated });
+    if (!next?.ticketId || !next.repoUrl) break;
+    if (toStart.some((t) => t.ticketId === next.ticketId)) break;
+    toStart.push({
+      ...next,
+      ticketId: next.ticketId,
+      repoUrl: next.repoUrl,
+    });
+    simulated.push({ ...next, status: "running" });
+  }
+  if (toStart.length === 0) return;
 
-  log.info("job", "Starting the next waiting ticket", {
-    ticket: next.ticketId,
+  log.info("job", "Filling coder slots from the queue", {
+    starting: toStart.map((j) => j.ticketId).join(","),
+    free,
+    maxSlots,
   });
-  await runJob({
-    ...input,
-    eventId: `drain-${next.ticketId}-${Date.now()}`,
-    text: next.detail,
-    repoUrl: next.repoUrl,
-    ticketId: next.ticketId,
-    isDrain: true,
-  });
+
+  await Promise.all(
+    toStart.map((next) =>
+      runJob({
+        ...input,
+        eventId: `drain-${next.ticketId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        text: next.detail,
+        repoUrl: next.repoUrl,
+        ticketId: next.ticketId,
+        isDrain: true,
+      }),
+    ),
+  );
 }

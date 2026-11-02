@@ -12,6 +12,31 @@ import {
 } from "./helpers.ts";
 
 describe("routeAttention", () => {
+  it("passes bodyIsHtml through to the notifier", async () => {
+    const titles: string[] = [];
+    const flags: Array<boolean | undefined> = [];
+    const notifier = {
+      async notify(n: {
+        title: string;
+        body: string;
+        bodyIsHtml?: boolean;
+      }) {
+        titles.push(n.title);
+        flags.push(n.bodyIsHtml);
+      },
+    };
+    await routeAttention({
+      jev: scriptedJev(),
+      notifier,
+      outcome: "needs_you",
+      title: "I need a decision from you",
+      body: "<b>Ticket</b>\n<code>GH-1</code>",
+      bodyIsHtml: true,
+    });
+    expect(titles[0]).toMatch(/decision/i);
+    expect(flags[0]).toBe(true);
+  });
+
   it("pings now with a why", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();

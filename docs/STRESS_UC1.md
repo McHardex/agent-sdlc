@@ -159,3 +159,73 @@ Removed unused Jev `judgeBriefFollowUp` (no duplicate path). Live Gemini → `pr
 | NL-thanks | thanks | `status` / understood:ignore |
 
 **6/6 pass.** Re-run: `npx tsx src/smoke-nl-brief-stress.ts`
+
+---
+
+## Round 2c — Stacked PR orchestrator (2026-11-02)
+
+Hermetic `runJob` lifecycle (coder stubbed — no Cloud Agent spend) + optional live Jev shape / Gemini planner.
+
+Synthetic ticket: *Add database schema and API contracts for signup, then wire the frontend form… Phase 1 / Phase 2.*
+
+| ID | Check | Result |
+|----|-------|--------|
+| tiny-single | Typo ticket | `single_pr`, no `stacks/*.json`, 1 startTask |
+| pending-holds-upper | Stacked + CI pending | Layer 1 `pr_opened` only; upper stay `planned` |
+| promote-on-green | Stacked + CI pass | Layer 2 starts with `startingRef=…-s01`, brief has `-s02` + Grill settled |
+| reconcile-promote | Tip turns green via reconcile | Promotes next layer from open tip |
+| brief-gui-labels | Position string | `GH-42 · layer 2/3` |
+| live-jev-shape | Real Jev | tiny=`single_pr` multi=`stacked` (ideal) |
+| live-gemini-planner | Real Gemini | 3 layers (schema → core → frontend) |
+
+**Hermetic 5/5; live 2/2.** Re-run: `npx tsx src/smoke-stack-stress.ts`  
+Vitest: `tests/stack.stress.integration.test.ts`
+
+---
+
+## S32 — Live stacked PR (2026-11-02)
+
+Real path: GitHub issue → intake → Jev → stack → Cloud Agent → Telegram. Plane restarted with stack code + `DAILY_CAP_USD=40`.
+
+| Step | Result |
+|------|--------|
+| Issue | [GH-42](https://github.com/McHardex/agent-sdlc/issues/42) `agent` — signup settings schema/API/UI (discardable) |
+| Intake | Sent only GH-42 (older agent issues skipped as `pr_opened`) |
+| Classify / grill / mode | ready_to_code · grill clear · agent |
+| Delivery shape | **`stacked`** (`jev:stacked`) |
+| Planner | Gemini overloaded/timeout → **heuristic 2 layers** |
+| Layer 1 | Cloud Agent `bc-077bdd13…` → [PR #43](https://github.com/McHardex/agent-sdlc/pull/43) |
+| Manifest | `stacks/GH-42.json` — L1 `pr_opened`, L2 `planned` (held while CI pending) |
+| Attention | `pr_opened` → **now** |
+| Telegram | Delivered “PR ready for your review” + PR URL |
+
+### Live findings (this is why we do S32)
+| # | Finding | Severity |
+|---|---------|----------|
+| F15 | **Branch missing `-sNN`** — agent used `cursor/stacked-delivery-gh-42-layer-1-2-…` from the brief title; suffix guidance in the brief was not applied | Medium → **fixed by manager normalize** to `stack/GH-N/sNN-…` + GitHub Stacks API |
+| F16 | **Telegram PR-ready body has no stack position** — just the URL; operator GUI/brief have `GH-42 · layer k/m` but Telegram does not | Medium UX |
+| F17 | **Gemini planner flaky under load** — failover then 12s timeout → heuristic (still stacked correctly) | Low / expected |
+| F18 | **Homemade JSON ≠ GitHub stack** — layer PRs never registered with native Stacks API / no stack map on PR page | **High** → GitHub native stack is required substrate |
+
+### S35 — GitHub native stack contract
+- Manager still plans layers (Reviewer-First) and promotes serially.
+- After each layer PR: canonicalize branch `stack/{ticket}/s{NN}-{slug}`, enforce base = previous head (or trunk for s01), register/extend via `POST /repos/.../stacks`.
+- Reviews on any stack PR → auto coder follow-up on that layer (no human needed for “please fix”).
+- **Never auto-merge.** When a bottom-up prefix is `ci_green`, Telegram sends a merge guide (order + UI/`gh` steps). Ask “how do I merge the stack?” for the same card.
+
+Promote layer 2 when #43 CI is green (intake reconcile / `syncStacksAfterReconcile`). Discard GH-42 / #43 after the wave.
+
+---
+
+## S33 — Interactive Manager Ask + stack (2026-11-02)
+
+Gemini removed from manager Ask paths. Cursor SDK local Ask warmed on boot (`composer-2.5`).
+
+| Step | Result |
+|------|--------|
+| Issue | [GH-46](https://github.com/McHardex/agent-sdlc/issues/46) — CTA blue vs green + multi-phase stack |
+| Intake | Sent GH-46 only |
+| Classify | **`needs_you`** (product decision in ticket) → Telegram **now** |
+| Operator | **Reply on Telegram** with color/label → resume → expect stacked + Manager Ask plan → layer 1 coder |
+
+Warm log: `Warmed Cursor local Ask executor { model: 'composer-2.5' }`.

@@ -58,6 +58,22 @@ export async function pollAndSendTickets({
     jev,
     notifier: plugs?.notifier,
   });
+  // Stacked PRs: safety net if in-process CI wait was interrupted (restart, timeout).
+  // Primary promote path is runJob waitForCiObservation — not this poll.
+  if (plugs?.notifier && plugs.ci) {
+    const { resolveCoder } = await import("./resolveCoder.ts");
+    const { syncStacksAfterReconcile } = await import("./promoteStacks.ts");
+    await syncStacksAfterReconcile({
+      closedPrUrls: prSync.closed.map((j) => j.detail).filter((d) =>
+        /^https:\/\/github\.com\//i.test(d)
+      ),
+      jev,
+      coder: await resolveCoder(),
+      ci: plugs.ci,
+      memory,
+      notifier: plugs.notifier,
+    });
+  }
   await compactMemory(memory);
 
   const tickets = await resolvedTracker.listAssigned();

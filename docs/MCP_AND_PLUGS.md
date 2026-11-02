@@ -20,6 +20,8 @@ Jev cuts *wasted* coder turns; it does not chop one job into many tiny agent run
 | Between existing turns | Reviews / soft CI / PR watch — skip noise & paused PRs |
 | Human replies (`needs_you`) | Telegram/Slack NL or buttons → `processHumanReply` → **Jev** `judgeHumanReply` → resume / dismiss / ask again |
 | Brief / idle chat | Open-ended NL or voice → **Gemini understand first** (`briefChatUnderstand`) → answer / `continue_pr` / clarify / status. **Not Jev** — asks are dynamic, not a fixed choice menu |
+| Stacked PRs | Jev `chooseDeliveryShape` → **Manager Ask** (Cursor SDK local, tools off) → `stacks/*.json` → one Cloud Agent layer at a time; promote on CI green. Same Cursor API key as coder. No Gemini / no heuristic — Ask down ⇒ wait/retry. |
+| Manager Ask | Cursor SDK local `Agent.prompt` + cheap model (`tools: []`) — brief understand/answers + stack plan. Warmed on plane boot. Same vendor as coder. |
 | Inside one Cloud Agent run | Not owned here yet (needs Cursor/runtime hooks) |
 
 Hard facts stay outside Jev (merged PR, hard-red CI). Soft ticket/CI/PR calls go to Jev. Free-form briefing follow-up is a separate cheap-LLM path.

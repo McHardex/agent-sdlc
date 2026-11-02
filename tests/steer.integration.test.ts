@@ -23,19 +23,41 @@ describe("parseAskHuman", () => {
 });
 
 describe("buildNeedsYouNotify", () => {
-  it("includes ticket context and choices", () => {
+  it("leads with a clear question — not a ticket dump", () => {
     const ping = buildNeedsYouNotify({
       ticketId: "GH-9",
-      ask: "Which color — blue or green?",
-      taskPreview: "Restyle checkout CTA",
+      ask: [
+        "## Grill",
+        "Which signup CTA color — brand blue or brand green? Suggested label: Sign up. Reply with color and label.",
+        "",
+        "Ticket:",
+        "Live interactive stress for stacked delivery",
+      ].join("\n"),
+      taskPreview: [
+        "## Goal",
+        "Live interactive stress for stacked delivery + Manager Ask planner.",
+        "",
+        "## Preference to confirm (grill)",
+        "Prefer brand blue for the signup CTA button, label Sign up.",
+      ].join("\n"),
+      summary: "Stacked signup prefs — confirm CTA then stack",
+      repoUrl: "https://github.com/McHardex/agent-sdlc.git",
       agentUrl: "https://cursor.com/agents/bc-1",
+      prUrl: "https://github.com/McHardex/agent-sdlc/pull/99",
     });
+    expect(ping.title).toBe("Decision · GH-9");
     expect(ping.body).toContain("GH-9");
-    expect(ping.body).toContain("Restyle checkout CTA");
+    expect(ping.body).toMatch(/Which signup CTA color/i);
+    expect(ping.body).toMatch(/What'?s this about/i);
+    expect(ping.body).toMatch(/stacked delivery/i);
+    expect(ping.body).not.toMatch(/## Goal/i);
+    expect(ping.body).toContain("issues/9");
+    expect(ping.body).toContain("pull/99");
     expect(ping.body).toContain("cursor.com/agents");
     expect(ping.choices.map((c) => c.label)).toEqual([
       "blue",
       "green",
+      "Type instead…",
       "Skip",
     ]);
   });

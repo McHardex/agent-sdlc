@@ -116,6 +116,13 @@ async function processReviewBody(
     const ping = buildNeedsYouNotify({
       ...(ticketId ? { ticketId } : {}),
       ask,
+      taskPreview: prior?.detail || ask,
+      ...(prior?.summary ? { summary: prior.summary } : {}),
+      ...(prior?.blurb ? { context: prior.blurb } : {}),
+      ...(prior?.repoUrl || repoUrl
+        ? { repoUrl: prior?.repoUrl || repoUrl }
+        : {}),
+      ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
       ...(prUrl ? { prUrl } : {}),
     });
     if (!ticketId) {
@@ -130,6 +137,7 @@ async function processReviewBody(
       priority: decision.priority,
       title: ping.title,
       body: ping.body,
+      bodyIsHtml: true,
       choices: ping.choices,
       scope: "review",
       ...(ticketId ? { ticketId, who: ticketId } : {}),
@@ -163,9 +171,28 @@ async function processReviewBody(
   }
 
   const fromMemory = prUrl
-    ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })?.agentId
+    ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
     : undefined;
-  const agentId = agentIdFromEvent || fromMemory;
+  const stackHit = prUrl
+    ? await (await import("./stack.ts")).findStackLayerByPrUrl(prUrl)
+    : null;
+  const agentId =
+    agentIdFromEvent ||
+    stackHit?.layer.agentId ||
+    fromMemory?.agentId;
+  const followBranch =
+    stackHit?.layer.branch || fromMemory?.branch || branch;
+  const followRepo = stackHit?.stack.repoUrl || repoUrl;
+
+  const latestAny = prUrl
+    ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
+    : undefined;
+  if (latestAny?.status === "running") {
+    log.info("review", "Attaching follow-up to active coding run", {
+      ticket: latestAny.ticketId ?? null,
+      prUrl: prUrl ?? null,
+    });
+  }
 
   log.info(
     "review",
@@ -176,12 +203,18 @@ async function processReviewBody(
       prUrl: prUrl ?? null,
       hasAgent: Boolean(agentId),
       kind: isConflict ? "conflict" : "comment",
+      ...(stackHit
+        ? {
+            stackTicket: stackHit.stack.ticketId,
+            stackLayer: stackHit.layer.index,
+          }
+        : {}),
     },
   );
 
   await coder.followUp({
-    repoUrl,
-    branch,
+    repoUrl: followRepo,
+    branch: followBranch,
     comment,
     ...(agentId ? { agentId } : {}),
     ...(prUrl ? { prUrl } : {}),
@@ -190,7 +223,17 @@ async function processReviewBody(
   const title = isConflict
     ? "Coder resolved merge conflicts"
     : "Addressed a review comment";
-  const body = [prUrl ?? repoUrl, "", comment].filter(Boolean).join("\n");
+  const body = [
+    prUrl ?? followRepo,
+    stackHit
+      ? `${stackHit.stack.ticketId} · layer ${stackHit.layer.index}/${stackHit.stack.layers.length}`
+      : "",
+    "",
+    comment,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  // Stack layer fixes are our job — keep the human out of the loop unless Jev says now.
   const judgment = await routeAttention({
     jev,
     notifier,
@@ -199,11 +242,13 @@ async function processReviewBody(
     title,
     body,
     scope: "review",
+    ...(stackHit ? { ticketId: stackHit.stack.ticketId, who: stackHit.stack.ticketId } : {}),
   });
   log.info("review", "Review follow-up finished", {
     willPing: judgment.action,
     why: judgment.reason,
     kind: isConflict ? "conflict" : "comment",
+    stackAware: Boolean(stackHit),
   });
 
   return {

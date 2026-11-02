@@ -24,15 +24,29 @@ export type BriefLink = { label: string; url: string };
 const PRIORITY_RANK: Record<Priority, number> = { P0: 0, P1: 1, P2: 2 };
 
 /** First useful line of a ticket / grill ask — title skim. */
+const STRUCTURAL_HEADING =
+  /^(grill|human answer|ask human|goal|scope|acceptance|preference|background|context|notes|description|details?|overview|summary|phase\b|layer\b)\b/i;
+
 export function shortSummary(text: string, max = 90): string {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
 
+  // Prefer a real title line before any markdown heading (avoids "Goal" / "Phase 1").
+  for (const line of lines.slice(0, 8)) {
+    if (/^#+\s/.test(line)) continue;
+    if (/^https?:\/\//i.test(line)) continue;
+    if (/^---+$/.test(line)) continue;
+    const cleaned = line
+      .replace(/^(?:GH-\d+|[A-Z][A-Z0-9]+-\d+)\s*:\s*/i, "")
+      .trim();
+    if (cleaned.length >= 8) return softClip(cleaned, max);
+  }
+
   for (const line of lines.slice(0, 12)) {
     const heading = line.match(/^#+\s+(.+)/);
-    if (heading?.[1] && !/^(grill|human answer|ask human)\b/i.test(heading[1])) {
+    if (heading?.[1] && !STRUCTURAL_HEADING.test(heading[1])) {
       return softClip(heading[1], max);
     }
   }

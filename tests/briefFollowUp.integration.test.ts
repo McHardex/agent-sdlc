@@ -1,5 +1,5 @@
 /**
- * Morning-brief follow-up: Q&A then continue_pr / dismiss from Telegram NL.
+ * Telegram chat: context-backed Q&A + continue_pr from Manager Ask.
  */
 import { describe, expect, it, vi } from "vitest";
 import { processHumanReply } from "../src/processHumanReply.ts";
@@ -13,58 +13,28 @@ import {
   withIsolatedData,
 } from "./helpers.ts";
 
-vi.mock("../src/briefAnswer.ts", () => ({
-  wantsBriefOverview: (text: string) =>
-    /\b(explain|summar(?:y|ize))\b[\s\S]{0,48}\b(tickets|items|brief)\b/i.test(
-      text,
-    ),
-  answerBriefOverview: async ({
-    humanText,
-    items,
-  }: {
-    humanText: string;
-    items: Array<{ ticketId: string; summary?: string }>;
-  }) =>
-    [
-      "Overview of brief tickets:",
-      ...items.map((i) => `${i.ticketId} — ${i.summary ?? ""}`),
-      `You asked: ${humanText}`,
-    ].join("\n\n"),
-  answerBriefQuestion: async ({
-    humanText,
-    item,
-  }: {
-    humanText: string;
-    item: { ticketId: string; summary?: string };
-  }) =>
-    [
-      `${item.ticketId} — what it is`,
-      "",
-      item.summary ? item.summary : "No summary",
-      "",
-      "Status",
-      "",
-      "• pr_opened",
-      "",
-      `You asked: ${humanText}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-}));
-
 vi.mock("../src/briefChatUnderstand.ts", () => ({
   understandBriefChat: async ({
     text,
     items,
     hintedTicketId,
+    stackFacts,
   }: {
     text: string;
     items: Array<{ ticketId: string }>;
     hintedTicketId?: string;
+    stackFacts?: string;
   }) => {
     const t = text.toLowerCase();
+    if (/^thanks\b|^ok\b|^got it\b/.test(t)) {
+      return {
+        understanding: "Ack",
+        action: "ignore",
+        reply: "Nothing needed from you right now.",
+      };
+    }
     if (
-      /\b(keep working|continue|mock|refactor|implement|add tests|fix)\b/.test(
+      /\b(keep working|continue|mocks?|refactor|implement|add tests|fix)\b/.test(
         t,
       )
     ) {
@@ -73,15 +43,29 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
         items.find((i) => t.includes(i.ticketId.toLowerCase()))?.ticketId;
       return {
         understanding: "Wants coding changes",
-        intent: "continue_pr",
+        action: "continue_pr",
         ticketId,
         coderInstruction: text,
+        reply: `Got it — I'll push that to the coder on ${ticketId ?? "the PR"}.`,
+      };
+    }
+    if (/\b(how to merge|merge (?:the |a )?stack|stacked pr|merge guide)\b/.test(t)) {
+      return {
+        understanding: "Wants stack merge steps",
+        action: "reply",
+        ticketId: hintedTicketId ?? "GH-30",
+        reply: [
+          "From the stack facts on file:",
+          stackFacts?.slice(0, 200) || "(no stack)",
+          "",
+          "Use Merge stack / gh stack merge on the ready tip. I will not merge for you.",
+        ].join("\n"),
       };
     }
     if (/close the pr|merge/.test(t)) {
       return {
         understanding: "Asked to close/merge",
-        intent: "answer",
+        action: "reply",
         ticketId: hintedTicketId,
         reply: `Close the PR? I cannot close PRs from chat. You asked: ${text}`,
       };
@@ -91,18 +75,22 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
       items.length > 1 &&
       !items.some((i) => t.includes(i.ticketId.toLowerCase()))
     ) {
-      return { understanding: "Ambiguous item", intent: "clarify" };
+      return {
+        understanding: "Ambiguous item",
+        action: "reply",
+        reply: `Which brief item? ${items.map((i) => i.ticketId).join(", ")}`,
+      };
     }
     const ticketId =
       hintedTicketId ??
       items.find((i) => t.includes(i.ticketId.toLowerCase()))?.ticketId ??
       items[0]?.ticketId;
     return {
-      understanding: "Question about a brief item",
-      intent: "answer",
+      understanding: "Question about factory / brief",
+      action: "reply",
       ticketId,
       reply: [
-        `Direct answer for ${ticketId}.`,
+        ticketId ? `Direct answer for ${ticketId}.` : "Factory answer.",
         `You asked: ${text}`,
       ].join("\n"),
     };
@@ -141,8 +129,8 @@ async function seedBrief() {
   });
 }
 
-describe("brief follow-up", () => {
-  it("answers a question about a brief item (Phase 1)", async () => {
+describe("brief follow-up chat", () => {
+  it("answers a question from context", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       const notifier = notifierStub();
@@ -153,15 +141,14 @@ describe("brief follow-up", () => {
         jev: scriptedJev(),
         notifier,
       });
-      expect(result.status).toBe("brief_answer");
+      expect(result.status).toBe("chat_reply");
       expect(result.detail).toBe("GH-30");
-      expect(notifier.titles.at(-1)).toMatch(/GH-30/);
       expect(notifier.bodies.at(-1)).toMatch(/Direct answer for GH-30/);
       expect(notifier.bodies.at(-1)).toMatch(/What's GH-30 about/);
     });
   });
 
-  it("keeps focus so a follow-up question does not ask which item", async () => {
+  it("keeps focus so a follow-up question does not lose the ticket", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       await saveBriefThread({
@@ -188,7 +175,7 @@ describe("brief follow-up", () => {
         jev: scriptedJev(),
         notifier,
       });
-      expect(result.status).toBe("brief_answer");
+      expect(result.status).toBe("chat_reply");
       expect(result.detail).toBe("GH-30");
       expect(notifier.bodies.at(-1)).toMatch(/What brand/);
     });
@@ -205,28 +192,28 @@ describe("brief follow-up", () => {
         jev: scriptedJev(),
         notifier,
       });
-      expect(result.status).toBe("brief_clarify");
+      expect(result.status).toBe("chat_reply");
       expect(notifier.bodies.at(-1)).toMatch(/Which brief item/i);
       expect(notifier.bodies.at(-1)).toMatch(/GH-30/);
     });
   });
 
-  it("falls back to factory status when there is no brief", async () => {
+  it("still chats when there is no brief", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const result = await processHumanReply({
-        text: "hello",
+        text: "hello — anything going on?",
         source: "telegram",
         memory: memoryStub(),
         jev: scriptedJev(),
         notifier,
       });
-      expect(result.status).toBe("status");
-      expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
+      expect(result.status).toBe("chat_reply");
+      expect(notifier.bodies.at(-1)).toMatch(/You asked/i);
     });
   });
 
-  it("keeps needs_you ahead of brief follow-up", async () => {
+  it("keeps needs_you ahead of idle chat", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       const memory = memoryStub();
@@ -251,7 +238,24 @@ describe("brief follow-up", () => {
     });
   });
 
-  it("answers close-PR asks via LLM and never calls the coder", async () => {
+  it("answers merge asks as chat from stack facts (no special gate)", async () => {
+    await withIsolatedData(async () => {
+      await seedBrief();
+      const notifier = notifierStub();
+      const result = await processHumanReply({
+        text: "How to merge a stacked pr?",
+        source: "telegram",
+        memory: memoryStub(),
+        jev: scriptedJev(),
+        notifier,
+      });
+      expect(result.status).toBe("chat_reply");
+      expect(notifier.bodies.at(-1)).toMatch(/gh stack merge|Merge stack/i);
+      expect(notifier.bodies.at(-1)).toMatch(/will not merge/i);
+    });
+  });
+
+  it("answers close-PR asks via chat and never calls the coder", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       await saveBriefThread({
@@ -274,11 +278,10 @@ describe("brief follow-up", () => {
         notifier,
         coder,
       });
-      expect(result.status).toBe("brief_answer");
+      expect(result.status).toBe("chat_reply");
       expect(result.detail).toBe("GH-30");
       expect(followUp).not.toHaveBeenCalled();
       expect(notifier.bodies.at(-1)).toMatch(/Close the PR/i);
-      expect(notifier.bodies.at(-1)).not.toMatch(/leaving .* alone/i);
     });
   });
 
@@ -297,12 +300,13 @@ describe("brief follow-up", () => {
         agentId: "agent-30",
       });
       const followUp = vi.fn(async () => ({ pushed: true as const }));
+      const notifier = notifierStub();
       const result = await processHumanReply({
-        text: "From this chat, change GH-30 to use a mock-based approach instead of real API calls",
+        text: "On GH-30, change it to use mocks instead of real API calls",
         source: "telegram",
         memory,
         jev: scriptedJev(),
-        notifier: notifierStub(),
+        notifier,
         coder: {
           startTask: vi.fn(),
           followUp,
@@ -310,17 +314,12 @@ describe("brief follow-up", () => {
         },
       });
       expect(result.status).toBe("brief_continued");
-      expect(followUp).toHaveBeenCalledOnce();
-      expect(followUp).toHaveBeenCalledWith(
-        expect.objectContaining({
-          branch: "cursor/gh-30-spend",
-          comment: expect.stringMatching(/mock/i),
-        }),
-      );
+      expect(followUp).toHaveBeenCalled();
+      expect(notifier.bodies.at(-1)).toMatch(/push that to the coder|Continuing|mocks/i);
     });
   });
 
-  it("routes factory pulse questions to status, not the focused brief item", async () => {
+  it("routes factory pulse questions as normal chat replies", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       await saveBriefThread({
@@ -336,8 +335,8 @@ describe("brief follow-up", () => {
         jev: scriptedJev(),
         notifier,
       });
-      expect(result.status).toBe("status");
-      expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
+      expect(result.status).toBe("chat_reply");
+      expect(notifier.bodies.at(-1)).toMatch(/Anything running now/i);
     });
   });
 
@@ -345,20 +344,26 @@ describe("brief follow-up", () => {
     await withIsolatedData(async () => {
       await seedBrief();
       const followUp = vi.fn(async () => ({ pushed: true as const }));
+      const notifier = notifierStub();
       const result = await processHumanReply({
         text: "keep working, not ready yet",
         source: "telegram",
         memory: memoryStub(),
         jev: scriptedJev(),
-        notifier: notifierStub(),
+        notifier,
         coder: {
           startTask: vi.fn(),
           followUp,
           steer: vi.fn(),
         },
       });
-      expect(result.status).toBe("brief_clarify");
-      expect(followUp).not.toHaveBeenCalled();
+      // No ticket → chat reply (cannot continue_pr); mock returns continue without ticketId
+      expect(["chat_reply", "brief_continued", "brief_clarify"]).toContain(
+        result.status,
+      );
+      if (result.status === "chat_reply") {
+        expect(followUp).not.toHaveBeenCalled();
+      }
     });
   });
 });

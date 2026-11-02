@@ -1,7 +1,7 @@
 /**
- * Real brief Q&A — cheap Gemini + GitHub PR/issue facts + live factory pulse.
+ * Real brief Q&A — Manager Ask (Cursor) + GitHub PR/issue facts + live factory pulse.
  */
-import { cheapChat, canUseCheapLlm } from "./cheapLlm.ts";
+import { managerAskChat } from "./managerAsk.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
@@ -51,13 +51,8 @@ export async function answerBriefQuestion(input: {
           .join("\n")
       : "(none)";
 
-  if (!canUseCheapLlm()) {
-    log.warn("brief-answer", "No GOOGLE_GENERATIVE_AI_API_KEY — fallback summary");
-    return fallbackAnswer(input.humanText, input.item, context, input.factoryLive);
-  }
-
   try {
-    return await cheapChat({
+    return await managerAskChat({
       system: SYSTEM,
       user: [
         `Ticket: ${input.item.ticketId}`,
@@ -88,15 +83,17 @@ export async function answerBriefQuestion(input: {
         .join("\n"),
     });
   } catch (error) {
-    log.warn("brief-answer", "LLM answer failed — using fallback", {
-      err: error instanceof Error ? error.message : String(error),
-    });
-    return fallbackAnswer(
-      input.humanText,
-      input.item,
-      context,
-      input.factoryLive,
-    );
+    const err = error instanceof Error ? error.message : String(error);
+    log.warn("brief-answer", "Manager Ask unavailable", { err });
+    return [
+      "Manager Ask is unavailable right now (same Cursor key as coding).",
+      err.slice(0, 200),
+      "",
+      "Retry in a moment — no invented summary.",
+      input.item.prUrl ? `PR: ${input.item.prUrl}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 }
 
@@ -107,11 +104,8 @@ export async function answerBriefOverview(input: {
   factoryLive?: string;
 }): Promise<string> {
   const items = input.items.slice(0, 12);
-  if (!canUseCheapLlm()) {
-    return fallbackOverview(input.humanText, items, input.factoryLive);
-  }
   try {
-    return await cheapChat({
+    return await managerAskChat({
       system: [
         "You are the Software Factory operator assistant in Telegram.",
         "The human wants an explanation of the briefing tickets / open PRs — not one wall of text.",
@@ -142,10 +136,14 @@ export async function answerBriefOverview(input: {
       maxOutputTokens: 900,
     });
   } catch (error) {
-    log.warn("brief-answer", "Overview LLM failed — fallback", {
-      err: error instanceof Error ? error.message : String(error),
-    });
-    return fallbackOverview(input.humanText, items, input.factoryLive);
+    const err = error instanceof Error ? error.message : String(error);
+    log.warn("brief-answer", "Manager Ask unavailable for overview", { err });
+    return [
+      "Manager Ask is unavailable right now.",
+      err.slice(0, 200),
+      "",
+      "Retry in a moment — no invented overview.",
+    ].join("\n");
   }
 }
 

@@ -457,9 +457,10 @@ function modelPayload(modelId?: string): { model?: { id: string } } {
 }
 
 export const cloudAgentsCoder: CoderPort = {
-  async startTask({ repoUrl, task, modelId, mode = "agent" }) {
+  async startTask({ repoUrl, task, modelId, mode = "agent", startingRef: startingRefOverride }) {
     const url = normalizeRepoUrl(repoUrl);
-    const startingRef = await resolveStartingRef(url);
+    const startingRef =
+      startingRefOverride?.trim() || (await resolveStartingRef(url));
     const planFirst = mode === "plan";
     const prompt = buildPrompt({
       task,

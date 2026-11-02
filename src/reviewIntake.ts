@@ -33,9 +33,16 @@ function allowedPrUrl(prUrl: string): boolean {
   return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(prUrl);
 }
 
+/** Statuses that still need review/conflict polling (incl. CI-green stack layers). */
+const WATCHABLE_PR_STATUSES = new Set([
+  "pr_opened",
+  "ci_green",
+  "needs_review",
+]);
+
 function isOpenPrJob(job: JobRecord): boolean {
   return Boolean(
-    job.status === "pr_opened" &&
+    WATCHABLE_PR_STATUSES.has(job.status) &&
       job.repoUrl &&
       job.branch &&
       /^https:\/\/github\.com\/.+\/pull\/\d+/.test(job.detail) &&
@@ -43,15 +50,52 @@ function isOpenPrJob(job: JobRecord): boolean {
   );
 }
 
-function openPrJobs(jobs: JobRecord[]): JobRecord[] {
+async function openPrJobs(jobs: JobRecord[]): Promise<JobRecord[]> {
+  // Latest-per-ticket alone drops lower stack layers once layer N+1 opens.
   const latest = latestByTicketId(jobs);
   const fromTickets = [...latest.values()].filter(isOpenPrJob);
-
-  // Also include pr_opened rows without ticketId (rare demos).
   const orphans = jobs.filter((job) => !job.ticketId && isOpenPrJob(job));
 
+  // Every open stack-layer PR must stay watched (Bugbot / humans on any layer).
+  const { stackWatchCandidates } = await import("./promoteStacks.ts");
+  const { loadStack } = await import("./stack.ts");
+  const stackRows: JobRecord[] = [];
+  for (const cand of await stackWatchCandidates()) {
+    if (!allowedPrUrl(cand.prUrl)) continue;
+    const stack = await loadStack(cand.ticketId);
+    const layer = stack?.layers.find((l) => l.index === cand.layerIndex);
+    if (!stack || !layer?.branch || !layer.prUrl) continue;
+    if (
+      !["pr_opened", "ci_green", "needs_review", "coding"].includes(layer.status)
+    ) {
+      continue;
+    }
+    // Prefer a real memory row for this PR URL when present (agentId / createdAt).
+    const fromMemory = [...jobs]
+      .filter((j) => j.detail === layer.prUrl)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .at(-1);
+    stackRows.push({
+      eventId:
+        fromMemory?.eventId ??
+        `stack-watch:${cand.ticketId}:s${cand.layerIndex}`,
+      status: fromMemory?.status ?? layer.status,
+      detail: layer.prUrl,
+      createdAt: fromMemory?.createdAt ?? layer.updatedAt,
+      ticketId: cand.ticketId,
+      repoUrl: stack.repoUrl,
+      branch: layer.branch,
+      ...(layer.agentId || fromMemory?.agentId
+        ? { agentId: layer.agentId ?? fromMemory?.agentId }
+        : {}),
+      ...(layer.agentUrl || fromMemory?.agentUrl
+        ? { agentUrl: layer.agentUrl ?? fromMemory?.agentUrl }
+        : {}),
+    });
+  }
+
   const byPr = new Map<string, JobRecord>();
-  for (const job of [...fromTickets, ...orphans]) {
+  for (const job of [...fromTickets, ...orphans, ...stackRows]) {
     byPr.set(job.detail, job);
   }
   return [...byPr.values()];
@@ -101,7 +145,7 @@ export async function pollAndSendReviews({
     ...(plugs?.notifier ? { notifier: plugs.notifier } : {}),
     getMergeState,
   });
-  const jobs = openPrJobs(await memory.listJobs());
+  const jobs = await openPrJobs(await memory.listJobs());
   log.info("reviews", "Open pull requests to watch", {
     count: jobs.length,
     prUrls: jobs.map((j) => j.detail),
@@ -160,7 +204,11 @@ export async function pollAndSendReviews({
     try {
       comments = await listComments({
         prUrl: job.detail,
-        newerThan: job.createdAt,
+        // Stack layer stamps move forward (ci_green etc.) — do not hide Bugbot
+        // that landed earlier; reviewSeen dedupes. Ticket jobs keep the open-time cut.
+        ...(job.eventId.startsWith("stack-watch:")
+          ? {}
+          : { newerThan: job.createdAt }),
       });
     } catch (error) {
       log.warn("reviews", "Could not read comments on this pull request", {

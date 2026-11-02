@@ -13,6 +13,12 @@ describe("looksLikeStatusAsk", () => {
     expect(looksLikeStatusAsk("any update?")).toBe(true);
     expect(looksLikeStatusAsk("status")).toBe(true);
     expect(looksLikeStatusAsk("Still running?")).toBe(true);
+    expect(looksLikeStatusAsk("Is anything blocking?")).toBe(true);
+    expect(looksLikeStatusAsk("what's blocking us")).toBe(true);
+    expect(looksLikeStatusAsk("are we stuck")).toBe(true);
+    // iOS / Telegram curly apostrophe must not fall through to needs_you Q&A.
+    expect(looksLikeStatusAsk("What’s running?")).toBe(true);
+    expect(looksLikeStatusAsk("What’s next?")).toBe(true);
   });
 
   it("does not treat product answers as status", () => {

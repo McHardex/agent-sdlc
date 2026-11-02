@@ -154,6 +154,23 @@ export type JevPort = ClassifierPort & {
     text: string;
     priority?: Priority;
   }) => Promise<GrillJudgment>;
+
+  /**
+   * Delivery shape before coding: one PR vs stacked atomic layers.
+   * Default bias: single_pr unless clear multi-unit risk.
+   */
+  chooseDeliveryShape: (input: {
+    text: string;
+    priority?: Priority;
+  }) => Promise<DeliveryShapeJudgment>;
+};
+
+/** single_pr = normal path; stacked = manager plans layers then codes tip only. */
+export type DeliveryShapeAction = "single_pr" | "stacked";
+
+export type DeliveryShapeJudgment = {
+  action: DeliveryShapeAction;
+  reason: string;
 };
 
 /** Pre-coder refinement brake — clear vs ask one material question. */

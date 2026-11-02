@@ -1,16 +1,24 @@
 /**
- * Context-rich needs_you pings so a human can orient among many jobs.
+ * Needs_you notifier ping — question + situation + links, phone-scannable.
  */
 import type { NotifyChoice } from "./ports.ts";
 import { decisionOnly } from "./humanReplyCompose.ts";
 import { needsYouChoices } from "./needsYouChoices.ts";
 import {
+  buildDecisionContext,
+  resolveNeedsYouAsk,
+  cleanNotifyProse,
+} from "./needsYouAsk.ts";
+import { ticketIssueUrl } from "./humanBrief.ts";
+import {
   blocks,
+  bold,
   bullet,
   code,
   esc,
+  italic,
+  labeledUrl,
   link,
-  maybePrLink,
   quote,
   section,
 } from "./telegramFormat.ts";
@@ -18,10 +26,16 @@ import {
 export function buildNeedsYouNotify(input: {
   ticketId?: string;
   ask: string;
-  /** Broader task / title context when different from ask. */
+  /** Broader task / title / issue body for situation context. */
   taskPreview?: string;
+  /** Optional precomputed plain-English situation. */
+  context?: string;
+  /** Short ticket title when known. */
+  summary?: string;
   agentUrl?: string;
   prUrl?: string;
+  issueUrl?: string;
+  repoUrl?: string;
 }): {
   title: string;
   body: string;
@@ -29,44 +43,65 @@ export function buildNeedsYouNotify(input: {
   choices: NotifyChoice[];
   ticketId?: string;
 } {
-  const ask = decisionOnly(input.ask).trim() || input.ask.trim();
-  const parts: string[] = [];
+  const rawAsk = decisionOnly(input.ask).trim() || input.ask.trim();
+  const question = resolveNeedsYouAsk(rawAsk);
 
-  if (input.ticketId) {
-    parts.push(`${section("Ticket")}\n${code(input.ticketId)}`);
-  }
-
-  if (
-    input.taskPreview?.trim() &&
-    input.taskPreview.trim() !== ask
-  ) {
-    parts.push(
-      `${section("Context")}\n${esc(input.taskPreview.replace(/\s+/g, " ").slice(0, 280))}`,
+  const contextSource =
+    input.context?.trim() ||
+    buildDecisionContext(
+      [input.taskPreview, input.ask, input.summary].filter(Boolean).join("\n\n"),
     );
-  }
+  const context = cleanNotifyProse(contextSource).slice(0, 420);
+  const summary = input.summary?.trim()
+    ? cleanNotifyProse(input.summary).slice(0, 120)
+    : undefined;
 
-  parts.push(`${section("Need a decision")}\n${quote(ask)}`);
+  const issueUrl =
+    input.issueUrl?.trim() ||
+    (input.ticketId
+      ? ticketIssueUrl(input.ticketId, input.repoUrl)
+      : undefined);
 
   const meta: string[] = [];
-  if (input.prUrl) {
-    meta.push(bullet(maybePrLink(input.prUrl)));
+  if (issueUrl) {
+    meta.push(
+      bullet(
+        input.ticketId
+          ? link(input.ticketId, issueUrl)
+          : labeledUrl(issueUrl),
+      ),
+    );
   }
+  if (input.prUrl) meta.push(bullet(labeledUrl(input.prUrl)));
   if (input.agentUrl) {
-    meta.push(bullet(link("Open cloud agent", input.agentUrl)));
-  }
-  if (meta.length) {
-    parts.push(`${section("Links")}\n${meta.join("\n")}`);
+    meta.push(bullet(link("Cloud coding agent", input.agentUrl)));
   }
 
-  parts.push(
-    `${section("How to reply")}\n${esc("Tap an option below — or Type instead… / just type in chat.")}`,
+  // Hierarchy: id → question → title → situation → links → how to reply.
+  const body = blocks(
+    input.ticketId ? code(input.ticketId) : null,
+    bold(question),
+    summary &&
+      summary.toLowerCase() !== question.toLowerCase() &&
+      !question.toLowerCase().includes(summary.toLowerCase().slice(0, 40))
+      ? italic(summary)
+      : null,
+    context &&
+      context.toLowerCase() !== question.toLowerCase() &&
+      (!summary || context.toLowerCase() !== summary.toLowerCase())
+      ? blocks(section("What's this about"), quote(context))
+      : null,
+    meta.length ? meta.join("\n") : null,
+    esc("Tap a choice below, or type the answer in one message."),
   );
 
   return {
-    title: "I need a decision from you",
-    body: blocks(...parts),
+    title: input.ticketId
+      ? `Decision · ${input.ticketId}`
+      : "Decision needed",
+    body,
     bodyIsHtml: true,
-    choices: needsYouChoices(ask),
+    choices: needsYouChoices(question),
     ...(input.ticketId ? { ticketId: input.ticketId } : {}),
   };
 }

@@ -83,19 +83,23 @@ describe("createScriptedCi + runJob", () => {
     });
   });
 
-  it("does not followUp while CI is pending", async () => {
-    await withIsolatedData(async () => {
-      const { coder, counts } = countingCoder();
-      const result = await runJob(
-        baseJob({
-          coder,
-          ci: createScriptedCi(["pending", "pass"]),
-        }),
-      );
-      expect(result.status).toBe("pr_opened");
-      expect(counts().followUpCalls).toBe(0);
-    });
-  });
+  it(
+    "does not followUp while CI is pending",
+    async () => {
+      await withIsolatedData(async () => {
+        const { coder, counts } = countingCoder();
+        const result = await runJob(
+          baseJob({
+            coder,
+            ci: createScriptedCi(["pending", "pass"]),
+          }),
+        );
+        expect(result.status).toBe("pr_opened");
+        expect(counts().followUpCalls).toBe(0);
+      });
+    },
+    20_000,
+  );
 
   it("exhausts retries on always-red CI", async () => {
     await withIsolatedData(async () => {

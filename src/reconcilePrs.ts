@@ -18,7 +18,7 @@ function isPrUrl(detail: string): boolean {
 }
 
 /** PRs we may still need to manage or re-judge (active watch + paused drafts). */
-function watchCandidates(jobs: JobRecord[]): JobRecord[] {
+async function watchCandidates(jobs: JobRecord[]): Promise<JobRecord[]> {
   const latest = latestByTicketId(jobs);
   const interesting = (job: JobRecord) =>
     (job.status === "pr_opened" || job.status === "pr_paused") &&
@@ -30,6 +30,30 @@ function watchCandidates(jobs: JobRecord[]): JobRecord[] {
   for (const job of [...fromTickets, ...orphans]) {
     byPr.set(job.detail, job);
   }
+
+  // Stack layers may not be the latest job row for a ticket — still watch them.
+  try {
+    const { stackWatchCandidates } = await import("./promoteStacks.ts");
+    for (const layer of await stackWatchCandidates()) {
+      if (byPr.has(layer.prUrl)) continue;
+      const prior = jobs.find((j) => j.detail === layer.prUrl);
+      byPr.set(layer.prUrl, {
+        eventId: prior?.eventId ?? `stack-watch-${layer.ticketId}-${layer.layerIndex}`,
+        status: prior?.status === "pr_paused" ? "pr_paused" : "pr_opened",
+        detail: layer.prUrl,
+        createdAt: prior?.createdAt ?? new Date().toISOString(),
+        ticketId: layer.ticketId,
+        ...(prior?.repoUrl ? { repoUrl: prior.repoUrl } : {}),
+        ...(prior?.branch ? { branch: prior.branch } : {}),
+        ...(prior?.agentId ? { agentId: prior.agentId } : {}),
+        stackId: layer.ticketId,
+        stackLayer: layer.layerIndex,
+      });
+    }
+  } catch {
+    // stacks optional
+  }
+
   return [...byPr.values()];
 }
 
@@ -82,7 +106,7 @@ export async function reconcilePullRequests({
     needsYou: [],
   };
 
-  const candidates = watchCandidates(await memory.listJobs());
+  const candidates = await watchCandidates(await memory.listJobs());
 
   for (const job of candidates) {
     let merge: PrMergeState | null = null;

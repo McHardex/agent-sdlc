@@ -59,6 +59,10 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
       if (!enriched.summary && row.summary) enriched.summary = row.summary;
       if (!enriched.blurb && row.blurb) enriched.blurb = row.blurb;
       if (!enriched.priority && row.priority) enriched.priority = row.priority;
+      if (!enriched.stackId && row.stackId) enriched.stackId = row.stackId;
+      if (enriched.stackLayer == null && row.stackLayer != null) {
+        enriched.stackLayer = row.stackLayer;
+      }
       // Recover a summary from earlier task text before detail became a PR URL.
       if (
         !enriched.summary &&

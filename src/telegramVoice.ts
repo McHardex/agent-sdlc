@@ -1,5 +1,6 @@
 /**
  * Download + transcribe Telegram voice notes for the inbox.
+ * STT uses the cheap Gemini plug — independent of Manager Ask (Cursor).
  */
 import { cheapTranscribe, canUseCheapLlm } from "./cheapLlm.ts";
 import { log } from "./log.ts";

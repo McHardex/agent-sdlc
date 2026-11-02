@@ -17,10 +17,18 @@ export function ageMs(job: JobRecord, now = Date.now()): number {
   return Number.isFinite(t) ? Math.max(0, now - t) : 0;
 }
 
+/** Running with no agentId — claim never attached a Cloud Agent (zombie blocker). */
+export const STALE_RUNNING_NO_AGENT_MS = Number(
+  process.env.STALE_RUNNING_NO_AGENT_MS ?? 5 * 60_000,
+);
+
 /** True when a claim/queue row is old enough that we should stop trusting it. */
 export function isStaleJob(job: JobRecord, now = Date.now()): boolean {
   const age = ageMs(job, now);
-  if (job.status === "running") return age >= STALE_RUNNING_MS;
+  if (job.status === "running") {
+    if (!job.agentId && age >= STALE_RUNNING_NO_AGENT_MS) return true;
+    return age >= STALE_RUNNING_MS;
+  }
   if (job.status === "queued") return age >= STALE_QUEUED_MS;
   return false;
 }
@@ -43,14 +51,35 @@ export function latestByTicketId(jobs: JobRecord[]): Map<string, JobRecord> {
 }
 
 /**
- * A ticket whose latest status is still a fresh `running`.
+ * All tickets whose latest status is still a fresh `running`.
  * Stale claims are ignored so one crashed job cannot block the queue.
  */
-export function findActiveRunning(jobs: JobRecord[]): JobRecord | undefined {
+export function listActiveRunning(jobs: JobRecord[]): JobRecord[] {
+  const out: JobRecord[] = [];
   for (const job of latestByTicketId(jobs).values()) {
-    if (job.status === "running" && !isStaleJob(job)) return job;
+    if (job.status === "running" && !isStaleJob(job)) out.push(job);
   }
-  return undefined;
+  return out;
+}
+
+/**
+ * A ticket whose latest status is still a fresh `running`.
+ * Prefer listActiveRunning when checking slot capacity.
+ */
+export function findActiveRunning(jobs: JobRecord[]): JobRecord | undefined {
+  return listActiveRunning(jobs)[0];
+}
+
+export function countActiveRunning(jobs: JobRecord[]): number {
+  return listActiveRunning(jobs).length;
+}
+
+export function isTicketRunning(
+  jobs: JobRecord[],
+  ticketId: string | undefined,
+): boolean {
+  if (!ticketId) return false;
+  return listActiveRunning(jobs).some((j) => j.ticketId === ticketId);
 }
 
 /** Oldest ticket whose latest status is `queued` and that still has a repoUrl. */
