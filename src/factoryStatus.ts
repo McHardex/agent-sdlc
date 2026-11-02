@@ -45,6 +45,7 @@ function spendForTicket(
 ): string | undefined {
   const row = spend.tickets.find((t) => t.ticketId === ticketId);
   if (!row) return undefined;
+  // Same real Cursor figure as the spend digest (no token-rate guess).
   return formatTicketSpendLine({
     cursorUsd: row.cursorUsd,
     typesafeUsd: row.typesafeUsd,

@@ -521,15 +521,38 @@ export function formatTicketSpendLine(input: {
 /** Compact rule — single line, no extra blank gaps around it. */
 const SPEND_RULE = "———";
 
+/** Shown instead of a dollar amount when Cursor has not returned cents. */
+const CURSOR_COST_UNSETTLED = "Cost not settled yet";
+
+/** No numbers — estimates must not appear as a second cost. */
+const CURSOR_UNSETTLED_NOTE = "Some runs are still unsettled";
+
+function cursorFigure(
+  realUsd: number,
+  estimateUsd: number,
+  unsettled: boolean,
+): string {
+  const unknown = unsettled || estimateUsd > 0;
+  if (realUsd <= 0 && unknown) return esc(CURSOR_COST_UNSETTLED);
+  return code(formatUsdAmount(realUsd));
+}
+
 /** Spend section: tight spacing; today vs month clear per vendor. */
 export async function formatSpendSection(): Promise<string> {
   const spend = await getSpendBreakdown();
+  const showUnsettledNote =
+    (spend.cursorDayUsd > 0 &&
+      (spend.cursorEstimateDayUsd > 0 || spend.cursorDayUnsettled)) ||
+    (spend.cursorMonthUsd > 0 &&
+      (spend.cursorEstimateMonthUsd > 0 || spend.cursorMonthUnsettled));
   // Single newlines only — double gaps between Spend / vendors felt unnatural.
+  // Cursor dollars are ledger bills (charged or list). Token estimates are omitted.
   const lines = [
     section("Spend"),
     bold("Cursor Cloud Agents"),
-    `Today: ${code(formatUsdAmount(spend.cursorDayUsd))}`,
-    `This month: ${code(formatUsdAmount(spend.cursorMonthUsd))}`,
+    `Today: ${cursorFigure(spend.cursorDayUsd, spend.cursorEstimateDayUsd, spend.cursorDayUnsettled)}`,
+    `This month: ${cursorFigure(spend.cursorMonthUsd, spend.cursorEstimateMonthUsd, spend.cursorMonthUnsettled)}`,
+    ...(showUnsettledNote ? [esc(CURSOR_UNSETTLED_NOTE)] : []),
     SPEND_RULE,
     bold("TypeSafe Jev"),
     `Today: ${code(formatUsdAmount(spend.typesafeDayUsd))}`,

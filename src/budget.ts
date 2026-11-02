@@ -63,11 +63,30 @@ type VendorBucket = {
   monthSpendUsd: number;
 };
 
+/** Cursor cap bucket plus the split the digest is allowed to show. */
+type CursorBucket = VendorBucket & {
+  /** Billed cents, list cents, and untagged legacy totals. */
+  realDaySpendUsd: number;
+  realMonthSpendUsd: number;
+  /** Token×rate guesses. Count toward the cap. Never printed as dollars. */
+  estimateDaySpendUsd: number;
+  estimateMonthSpendUsd: number;
+  /** A run finished with no Cursor cents (skipped or estimate-only). */
+  dayUnsettled: boolean;
+  monthUnsettled: boolean;
+};
+
 type TicketSpendRow = {
+  /** All Cursor sources, including token estimates (cap attribution). */
   cursorUsd: number;
   typesafeUsd: number;
   dayCursorUsd: number;
   dayTypesafeUsd: number;
+  /** Cursor the digest may print (billed, list, or untagged legacy). */
+  realCursorUsd: number;
+  realDayCursorUsd: number;
+  estimateCursorUsd: number;
+  estimateDayCursorUsd: number;
   day: string;
   updatedAt: string;
 };
@@ -78,7 +97,7 @@ type BudgetFile = {
   month: string;
   monthSpendUsd: number;
   byVendor: {
-    cursor: VendorBucket;
+    cursor: CursorBucket;
     typesafe: VendorBucket;
   };
   byTicket: Record<string, TicketSpendRow>;
@@ -96,13 +115,30 @@ function emptyVendor(): VendorBucket {
   return { daySpendUsd: 0, monthSpendUsd: 0 };
 }
 
+function emptyCursor(): CursorBucket {
+  return {
+    daySpendUsd: 0,
+    monthSpendUsd: 0,
+    realDaySpendUsd: 0,
+    realMonthSpendUsd: 0,
+    estimateDaySpendUsd: 0,
+    estimateMonthSpendUsd: 0,
+    dayUnsettled: false,
+    monthUnsettled: false,
+  };
+}
+
+function usd(n: number): number {
+  return Number(n.toFixed(6));
+}
+
 function emptyBudget(): BudgetFile {
   return {
     day: today(),
     daySpendUsd: 0,
     month: thisMonth(),
     monthSpendUsd: 0,
-    byVendor: { cursor: emptyVendor(), typesafe: emptyVendor() },
+    byVendor: { cursor: emptyCursor(), typesafe: emptyVendor() },
     byTicket: {},
   };
 }
@@ -131,15 +167,49 @@ function normalizeBudget(
     ? (parsed.byVendor?.typesafe?.monthSpendUsd ?? 0)
     : 0;
 
+  const cursorParsed = parsed.byVendor?.cursor;
+  // Missing real fields mean an older ledger: the only stored total is shown
+  // as-is. Do not invent a source tag, and do not zero it.
+  const cursor: CursorBucket = {
+    daySpendUsd: cursorDay,
+    monthSpendUsd: cursorMonth,
+    realDaySpendUsd: sameDay
+      ? (cursorParsed?.realDaySpendUsd ?? cursorDay)
+      : 0,
+    realMonthSpendUsd: sameMonth
+      ? (cursorParsed?.realMonthSpendUsd ?? cursorMonth)
+      : 0,
+    estimateDaySpendUsd: sameDay
+      ? (cursorParsed?.estimateDaySpendUsd ?? 0)
+      : 0,
+    estimateMonthSpendUsd: sameMonth
+      ? (cursorParsed?.estimateMonthSpendUsd ?? 0)
+      : 0,
+    dayUnsettled: sameDay ? Boolean(cursorParsed?.dayUnsettled) : false,
+    monthUnsettled: sameMonth
+      ? Boolean(cursorParsed?.monthUnsettled)
+      : false,
+  };
+
   const byTicket: Record<string, TicketSpendRow> = {};
   if (sameMonth && parsed.byTicket) {
     for (const [id, row] of Object.entries(parsed.byTicket)) {
       const dayMatch = row.day === today();
+      const cursorUsd = row.cursorUsd ?? 0;
+      const dayCursorUsd = dayMatch ? (row.dayCursorUsd ?? 0) : 0;
       byTicket[id] = {
-        cursorUsd: row.cursorUsd ?? 0,
+        cursorUsd,
         typesafeUsd: row.typesafeUsd ?? 0,
-        dayCursorUsd: dayMatch ? (row.dayCursorUsd ?? 0) : 0,
+        dayCursorUsd,
         dayTypesafeUsd: dayMatch ? (row.dayTypesafeUsd ?? 0) : 0,
+        realCursorUsd: row.realCursorUsd ?? cursorUsd,
+        realDayCursorUsd: dayMatch
+          ? (row.realDayCursorUsd ?? dayCursorUsd)
+          : 0,
+        estimateCursorUsd: row.estimateCursorUsd ?? 0,
+        estimateDayCursorUsd: dayMatch
+          ? (row.estimateDayCursorUsd ?? 0)
+          : 0,
         day: today(),
         updatedAt: row.updatedAt ?? new Date().toISOString(),
       };
@@ -154,10 +224,7 @@ function normalizeBudget(
     month: thisMonth(),
     monthSpendUsd: cursorMonth + typesafeMonth,
     byVendor: {
-      cursor: {
-        daySpendUsd: cursorDay,
-        monthSpendUsd: cursorMonth,
-      },
+      cursor,
       typesafe: {
         daySpendUsd: typesafeDay,
         monthSpendUsd: typesafeMonth,
@@ -216,17 +283,24 @@ export async function getMonthSpendUsd() {
 
 /**
  * Human-facing spend breakdown (Cursor coding + TypeSafe Jev judgments).
+ * Cursor dollar fields are billed / list / untagged legacy only.
+ * Token estimates stay on `cursorEstimate*` and inside `daySpendUsd` (the cap).
  */
 export async function getSpendBreakdown(): Promise<{
   daySpendUsd: number;
   monthSpendUsd: number;
   cursorDayUsd: number;
   cursorMonthUsd: number;
+  cursorEstimateDayUsd: number;
+  cursorEstimateMonthUsd: number;
+  cursorDayUnsettled: boolean;
+  cursorMonthUnsettled: boolean;
   typesafeDayUsd: number;
   typesafeMonthUsd: number;
-  /** Tickets with any spend this month, highest total first. */
+  /** Tickets with any spend this month, highest display total first. */
   tickets: Array<{
     ticketId: string;
+    /** Real Cursor only — token estimates are omitted. */
     cursorUsd: number;
     typesafeUsd: number;
     dayCursorUsd: number;
@@ -234,12 +308,13 @@ export async function getSpendBreakdown(): Promise<{
   }>;
 }> {
   const data = await load();
+  const cursor = data.byVendor.cursor;
   const tickets = Object.entries(data.byTicket)
     .map(([ticketId, row]) => ({
       ticketId,
-      cursorUsd: row.cursorUsd,
+      cursorUsd: row.realCursorUsd,
       typesafeUsd: row.typesafeUsd,
-      dayCursorUsd: row.dayCursorUsd,
+      dayCursorUsd: row.realDayCursorUsd,
       dayTypesafeUsd: row.dayTypesafeUsd,
     }))
     .sort(
@@ -249,8 +324,12 @@ export async function getSpendBreakdown(): Promise<{
   return {
     daySpendUsd: data.daySpendUsd,
     monthSpendUsd: data.monthSpendUsd,
-    cursorDayUsd: data.byVendor.cursor.daySpendUsd,
-    cursorMonthUsd: data.byVendor.cursor.monthSpendUsd,
+    cursorDayUsd: cursor.realDaySpendUsd,
+    cursorMonthUsd: cursor.realMonthSpendUsd,
+    cursorEstimateDayUsd: cursor.estimateDaySpendUsd,
+    cursorEstimateMonthUsd: cursor.estimateMonthSpendUsd,
+    cursorDayUnsettled: cursor.dayUnsettled,
+    cursorMonthUnsettled: cursor.monthUnsettled,
     typesafeDayUsd: data.byVendor.typesafe.daySpendUsd,
     typesafeMonthUsd: data.byVendor.typesafe.monthSpendUsd,
     tickets,
@@ -266,9 +345,9 @@ export async function getTicketSpend(ticketId: string): Promise<{
   const row = (await load()).byTicket[ticketId];
   if (!row) return null;
   return {
-    cursorUsd: row.cursorUsd,
+    cursorUsd: row.realCursorUsd,
     typesafeUsd: row.typesafeUsd,
-    dayCursorUsd: row.dayCursorUsd,
+    dayCursorUsd: row.realDayCursorUsd,
     dayTypesafeUsd: row.dayTypesafeUsd,
   };
 }
@@ -342,17 +421,47 @@ export function resolveSpendUsd({
   return null;
 }
 
+function emptyTicket(): TicketSpendRow {
+  return {
+    cursorUsd: 0,
+    typesafeUsd: 0,
+    dayCursorUsd: 0,
+    dayTypesafeUsd: 0,
+    realCursorUsd: 0,
+    realDayCursorUsd: 0,
+    estimateCursorUsd: 0,
+    estimateDayCursorUsd: 0,
+    day: today(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function recomputeTotals(data: BudgetFile) {
+  data.daySpendUsd = usd(
+    data.byVendor.cursor.daySpendUsd + data.byVendor.typesafe.daySpendUsd,
+  );
+  data.monthSpendUsd = usd(
+    data.byVendor.cursor.monthSpendUsd + data.byVendor.typesafe.monthSpendUsd,
+  );
+}
+
 /** Add spend for a vendor (and optional ticket). Updates day/month totals. */
 export async function recordVendorSpend({
   vendor,
   amountUsd,
   ticketId,
+  source,
 }: {
   vendor: SpendVendor;
   amountUsd: number;
   ticketId?: string;
+  /**
+   * Cursor only. `token_estimate` counts toward the cap and is hidden
+   * from the digest. Omitted / billed / list_price are real dollars.
+   */
+  source?: SpendSource;
 }) {
-  const add = Math.max(0, Number(amountUsd.toFixed(6)));
+  const add = Math.max(0, usd(amountUsd));
   if (add <= 0) {
     const data = await load();
     return {
@@ -364,36 +473,39 @@ export async function recordVendorSpend({
   }
 
   const data = await load();
+  const estimate = vendor === "cursor" && source === "token_estimate";
   const bucket = data.byVendor[vendor];
-  bucket.daySpendUsd = Number((bucket.daySpendUsd + add).toFixed(6));
-  bucket.monthSpendUsd = Number((bucket.monthSpendUsd + add).toFixed(6));
-  data.daySpendUsd = Number(
-    (
-      data.byVendor.cursor.daySpendUsd + data.byVendor.typesafe.daySpendUsd
-    ).toFixed(6),
-  );
-  data.monthSpendUsd = Number(
-    (
-      data.byVendor.cursor.monthSpendUsd +
-      data.byVendor.typesafe.monthSpendUsd
-    ).toFixed(6),
-  );
+  bucket.daySpendUsd = usd(bucket.daySpendUsd + add);
+  bucket.monthSpendUsd = usd(bucket.monthSpendUsd + add);
+  if (vendor === "cursor") {
+    const cursor = data.byVendor.cursor;
+    if (estimate) {
+      cursor.estimateDaySpendUsd = usd(cursor.estimateDaySpendUsd + add);
+      cursor.estimateMonthSpendUsd = usd(cursor.estimateMonthSpendUsd + add);
+      cursor.dayUnsettled = true;
+      cursor.monthUnsettled = true;
+    } else {
+      cursor.realDaySpendUsd = usd(cursor.realDaySpendUsd + add);
+      cursor.realMonthSpendUsd = usd(cursor.realMonthSpendUsd + add);
+    }
+  }
+  recomputeTotals(data);
 
   if (ticketId) {
-    const prev = data.byTicket[ticketId] ?? {
-      cursorUsd: 0,
-      typesafeUsd: 0,
-      dayCursorUsd: 0,
-      dayTypesafeUsd: 0,
-      day: today(),
-      updatedAt: new Date().toISOString(),
-    };
+    const prev = data.byTicket[ticketId] ?? emptyTicket();
     if (vendor === "cursor") {
-      prev.cursorUsd = Number((prev.cursorUsd + add).toFixed(6));
-      prev.dayCursorUsd = Number((prev.dayCursorUsd + add).toFixed(6));
+      prev.cursorUsd = usd(prev.cursorUsd + add);
+      prev.dayCursorUsd = usd(prev.dayCursorUsd + add);
+      if (estimate) {
+        prev.estimateCursorUsd = usd(prev.estimateCursorUsd + add);
+        prev.estimateDayCursorUsd = usd(prev.estimateDayCursorUsd + add);
+      } else {
+        prev.realCursorUsd = usd(prev.realCursorUsd + add);
+        prev.realDayCursorUsd = usd(prev.realDayCursorUsd + add);
+      }
     } else {
-      prev.typesafeUsd = Number((prev.typesafeUsd + add).toFixed(6));
-      prev.dayTypesafeUsd = Number((prev.dayTypesafeUsd + add).toFixed(6));
+      prev.typesafeUsd = usd(prev.typesafeUsd + add);
+      prev.dayTypesafeUsd = usd(prev.dayTypesafeUsd + add);
     }
     prev.day = today();
     prev.updatedAt = new Date().toISOString();
@@ -425,6 +537,8 @@ export async function recordSpendUsd(amountUsd: number) {
 /**
  * Record spend from Cloud Agents usage (preferred) or token estimate.
  * Skips when nothing measurable is available — no fake flat fee.
+ * A skip still marks Cursor unsettled so the digest does not print $0.
+ * Token estimates update the cap only; the digest shows billed or list cents.
  */
 export async function recordPrSpend({
   cost,
@@ -438,6 +552,9 @@ export async function recordPrSpend({
   const resolved = resolveSpendUsd({ cost, usage });
   if (!resolved) {
     const data = await load();
+    data.byVendor.cursor.dayUnsettled = true;
+    data.byVendor.cursor.monthUnsettled = true;
+    await save(data);
     return {
       addedUsd: 0,
       daySpendUsd: data.daySpendUsd,
@@ -449,6 +566,7 @@ export async function recordPrSpend({
   const recorded = await recordVendorSpend({
     vendor: "cursor",
     amountUsd: resolved.amountUsd,
+    source: resolved.source,
     ...(ticketId ? { ticketId } : {}),
   });
   return {
