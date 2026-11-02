@@ -2,6 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { getPullRequestMergeState } from "../src/githubPrMerge.ts";
 import { hermeticGetMergeState } from "./helpers.ts";
 
+describe("hermeticGetMergeState", () => {
+  it("returns clean merge state without HTTP", async () => {
+    const state = await hermeticGetMergeState({
+      prUrl: "https://github.com/example/test/pull/42",
+    });
+    expect(state?.number).toBe(42);
+    expect(state?.conflicting).toBe(false);
+  });
+});
+
 describe("getPullRequestMergeState", () => {
   it("uses fetchImpl instead of calling the network stack", async () => {
     const fetchImpl = vi.fn(async () => ({
