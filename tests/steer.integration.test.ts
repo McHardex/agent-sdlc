@@ -36,10 +36,12 @@ describe("buildNeedsYouNotify", () => {
     expect(ping.choices.map((c) => c.label)).toEqual([
       "blue",
       "green",
+      "Type instead…",
       "Skip",
     ]);
   });
 });
+
 
 describe("processHumanReply steer", () => {
   it("steers a running job without needs_you", async () => {
