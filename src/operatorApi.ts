@@ -25,7 +25,6 @@ import { describePlugs, loadPlugs } from "./plugs.ts";
 import { compactJobRecords, memory } from "./memory.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { listStacks, stackPositionLabel } from "./stack.ts";
-import { fetchIssueMeta } from "./githubTitles.ts";
 import { completeTaskSummary } from "./humanBrief.ts";
 import type { JobRecord } from "./ports.ts";
 import { log } from "./log.ts";
@@ -62,49 +61,41 @@ async function statusPayload() {
   const stackByTicket = new Map(stacks.map((s) => [s.ticketId, s]));
 
   const latestJobs = jobs.slice(0, 40);
-  const recentJobs = await Promise.all(
-    latestJobs.map(async (job) => {
-      const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
-        ? job.detail
-        : null;
-      const agentUrl = resolveCloudAgentUrl(job) ?? null;
-      const stack = job.ticketId ? stackByTicket.get(job.ticketId) : undefined;
-      const layerIndex = job.stackLayer;
-      const stackLabel =
-        stack && layerIndex != null
-          ? stackPositionLabel(stack, layerIndex)
-          : stack
-            ? `${stack.ticketId} · stack ${stack.layers.length} layers`
-            : null;
-      const blurb = compactJobBlurb(job);
-      let title: string | null = null;
-      if (job.ticketId && job.repoUrl) {
-        try {
-          const meta = await fetchIssueMeta(job.repoUrl, job.ticketId);
-          title = meta?.title?.trim() || null;
-        } catch {
-          title = null;
-        }
-      }
-      if (!title && job.summary?.trim()) title = job.summary.trim().slice(0, 120);
-      return {
-        ticketId: job.ticketId ?? null,
-        status: job.status,
-        detail: (job.detail ?? "").slice(0, 160),
-        summary: job.summary?.trim() || null,
-        blurb,
-        title,
-        priority: job.priority ?? null,
-        createdAt: job.createdAt,
-        prUrl,
-        agentId: job.agentId ?? null,
-        agentUrl,
-        stackLabel,
-        stackLayer: layerIndex ?? null,
-        stackLayers: stack?.layers.length ?? null,
-      };
-    }),
-  );
+  const recentJobs = latestJobs.map((job) => {
+    const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
+      ? job.detail
+      : null;
+    const agentUrl = resolveCloudAgentUrl(job) ?? null;
+    const stack = job.ticketId ? stackByTicket.get(job.ticketId) : undefined;
+    const layerIndex = job.stackLayer;
+    const stackLabel =
+      stack && layerIndex != null
+        ? stackPositionLabel(stack, layerIndex)
+        : stack
+          ? `${stack.ticketId} · stack ${stack.layers.length} layers`
+          : null;
+    const blurb = compactJobBlurb(job);
+    // Memory only — live GitHub title fetches wedged /api/operator/status.
+    const title = job.summary?.trim()
+      ? job.summary.trim().slice(0, 120)
+      : null;
+    return {
+      ticketId: job.ticketId ?? null,
+      status: job.status,
+      detail: (job.detail ?? "").slice(0, 160),
+      summary: job.summary?.trim() || null,
+      blurb,
+      title,
+      priority: job.priority ?? null,
+      createdAt: job.createdAt,
+      prUrl,
+      agentId: job.agentId ?? null,
+      agentUrl,
+      stackLabel,
+      stackLayer: layerIndex ?? null,
+      stackLayers: stack?.layers.length ?? null,
+    };
+  });
   return {
     ok: true,
     active,

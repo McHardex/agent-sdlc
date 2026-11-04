@@ -70,6 +70,33 @@ export function rankQueued(jobs: JobRecord[]): JobRecord[] {
 }
 
 /**
+ * Who keeps a coder slot when several runners claimed at once (race).
+ * Priority first, then oldest claim — same bands as pick-next.
+ */
+export function rankRunningForSlots(jobs: JobRecord[]): JobRecord[] {
+  return [...jobs].sort((a, b) => {
+    const ra = PRIORITY_RANK[a.priority ?? "P1"];
+    const rb = PRIORITY_RANK[b.priority ?? "P1"];
+    if (ra !== rb) return ra - rb;
+    return a.createdAt.localeCompare(b.createdAt);
+  });
+}
+
+/** After a speculative running claim, true if this ticket is among the top maxSlots. */
+export function holdsCoderSlot(input: {
+  jobs: JobRecord[];
+  ticketId: string;
+  maxSlots: number;
+}): boolean {
+  const running = listActiveRunning(input.jobs);
+  if (!running.some((j) => j.ticketId === input.ticketId)) return false;
+  if (running.length <= input.maxSlots) return true;
+  return rankRunningForSlots(running)
+    .slice(0, input.maxSlots)
+    .some((j) => j.ticketId === input.ticketId);
+}
+
+/**
  * Next queued ticket that still has a repo, is fresh, and is independent of runners.
  */
 export function pickNextQueued(input: {

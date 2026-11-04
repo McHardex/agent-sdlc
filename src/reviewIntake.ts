@@ -166,6 +166,7 @@ export async function pollAndSendReviews({
       prUrl: string;
       commentId: string;
       agentId?: string;
+      commenterUser?: string;
     };
   }> = [];
   const newIds: string[] = [];
@@ -239,6 +240,7 @@ export async function pollAndSendReviews({
           prUrl: job.detail,
           commentId: id,
           ...(job.agentId ? { agentId: job.agentId } : {}),
+          ...(comment.user ? { commenterUser: comment.user } : {}),
         },
       });
     }

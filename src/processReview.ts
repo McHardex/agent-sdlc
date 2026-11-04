@@ -1,12 +1,15 @@
 /**
  * Review follow-up checklist (shared by Inngest worker + tests).
- * Jev decides; coder only runs on ready_to_code and watchable open PRs.
+ * Jev decides with full PR context; coder only runs on ready_to_code and watchable open PRs.
  */
 import { routeAttention } from "./attentionRouter.ts";
 import type { CoderPort, MemoryPort, NotifierPort } from "./ports.ts";
 import type { JevPort } from "./jev.ts";
 import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
+import { isBotCommenter } from "./githubReviews.ts";
+import { fetchPrReviewContext } from "./defenseReview.ts";
+import { maybeAppendReviewLesson } from "./reviewLessons.ts";
 import { withJevSpendTicket } from "./jevSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { log } from "./log.ts";
@@ -18,12 +21,16 @@ export type ProcessReviewInput = {
   repoUrl: string;
   branch: string;
   agentId?: string;
+  /** GitHub login when known (intake / webhook). */
+  commenterUser?: string;
   jev: JevPort;
   coder: CoderPort;
   memory: MemoryPort;
   notifier: NotifierPort;
   /** Inject for tests — default hits GitHub. */
   getMergeState?: typeof getPullRequestMergeState;
+  /** Inject for tests — default hits GitHub. */
+  fetchReviewContext?: typeof fetchPrReviewContext;
 };
 
 export async function processReview(
@@ -48,11 +55,13 @@ async function processReviewBody(
     repoUrl,
     branch,
     agentId: agentIdFromEvent,
+    commenterUser,
     jev,
     coder,
     memory,
     notifier,
     getMergeState = getPullRequestMergeState,
+    fetchReviewContext = fetchPrReviewContext,
   } = input;
 
   const isConflict = commentId.startsWith("conflict:");
@@ -62,6 +71,7 @@ async function processReviewBody(
     {
       prUrl: prUrl ?? null,
       commentId: commentId || null,
+      commenter: commenterUser ?? null,
       preview: comment.slice(0, 100),
     },
   );
@@ -82,9 +92,53 @@ async function processReviewBody(
     }
   }
 
-  const decision = await jev.classify({ text: comment });
+  const priorForCtx = prUrl
+    ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
+    : undefined;
+  const ticketGoal =
+    priorForCtx?.summary ||
+    priorForCtx?.blurb ||
+    priorForCtx?.detail ||
+    undefined;
+
+  let changedFiles: string[] = [];
+  let diffSummary = "";
+  if (prUrl && !isConflict) {
+    try {
+      const ctx = await fetchReviewContext(prUrl);
+      changedFiles = ctx.files;
+      diffSummary = ctx.diffExcerpt;
+    } catch (error) {
+      log.warn("review", "Could not load PR context for Jev", {
+        prUrl,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  const commenterKind: "human" | "bot" | "unknown" = commenterUser
+    ? isBotCommenter(commenterUser)
+      ? "bot"
+      : "human"
+    : isConflict
+      ? "unknown"
+      : "unknown";
+
+  const decision = await jev.classify({
+    text: comment,
+    context: {
+      ...(priorForCtx?.ticketId ? { ticketId: priorForCtx.ticketId } : {}),
+      ...(ticketGoal ? { ticketGoal: String(ticketGoal).slice(0, 2000) } : {}),
+      ...(prUrl ? { prUrl } : {}),
+      changedFiles,
+      ...(diffSummary ? { diffSummary } : {}),
+      commenter: commenterKind,
+      ...(commenterUser ? { commenterLogin: commenterUser } : {}),
+    },
+  });
   log.info("review", "Read the review", {
     kind: isConflict ? "conflict" : "comment",
+    commenter: commenterKind,
     decision:
       decision.label === "ready_to_code"
         ? "can fix it"
@@ -219,6 +273,17 @@ async function processReviewBody(
     ...(agentId ? { agentId } : {}),
     ...(prUrl ? { prUrl } : {}),
   });
+
+  // Recurring valid nits → factory lessons (best-effort; never blocks follow-up).
+  if (!isConflict) {
+    void maybeAppendReviewLesson({
+      comment,
+      ...(priorForCtx?.ticketId ? { ticketId: priorForCtx.ticketId } : {}),
+      ...(prUrl ? { prUrl } : {}),
+    }).catch(() => {
+      /* ignore */
+    });
+  }
 
   const title = isConflict
     ? "Coder resolved merge conflicts"

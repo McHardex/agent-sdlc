@@ -324,6 +324,7 @@ async function handleReviewEvent({
       prUrl,
       commentId,
       ...(remembered?.agentId ? { agentId: remembered.agentId } : {}),
+      ...(commentUser ? { commenterUser: commentUser } : {}),
     },
   })) as { ids?: string[] };
 

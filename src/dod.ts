@@ -2,6 +2,7 @@ import {
   deriveAcceptanceCriteria,
   prBodyCoversCriteria,
 } from "./acceptance.ts";
+import { prBodyHasVerification } from "./verifyContract.ts";
 
 export type DodResult = {
   ok: boolean;
@@ -10,7 +11,7 @@ export type DodResult = {
 
 /**
  * Definition-of-done before we notify "PR ready".
- * Criteria must appear in the PR body text (template section names are free-form).
+ * Criteria + ## Verification must appear in the PR body.
  */
 export function checkDefinitionOfDone({
   prUrl,
@@ -37,6 +38,12 @@ export function checkDefinitionOfDone({
     reasons.push("no acceptance criteria derived from task");
   } else if (!prBodyCoversCriteria({ prBody, criteria })) {
     reasons.push("PR body does not include the task acceptance criteria");
+  }
+
+  if (!prBodyHasVerification(prBody)) {
+    reasons.push(
+      "PR body is missing a filled ## Verification section (band + what you checked)",
+    );
   }
 
   return { ok: reasons.length === 0, reasons };

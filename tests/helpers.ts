@@ -27,6 +27,11 @@ export function fakePrBody(task: string): string {
     "Opened by test coder.",
     "",
     formatCriteriaFallbackSection(deriveAcceptanceCriteria(task)),
+    "",
+    "## Verification",
+    "- Band: light",
+    "- Checked files: hermetic test stub",
+    "- Result: matches ticket acceptance; no extras",
   ].join("\n");
 }
 

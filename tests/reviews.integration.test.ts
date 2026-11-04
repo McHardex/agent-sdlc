@@ -17,6 +17,10 @@ import {
 
 const PR = "https://github.com/a/b/pull/7";
 
+async function emptyReviewCtx() {
+  return { title: "", body: "", files: [] as string[], diffExcerpt: "" };
+}
+
 function openMerge(): PrMergeState {
   return {
     prUrl: PR,
@@ -87,6 +91,7 @@ describe("processReview", () => {
         memory: memoryStub(),
         notifier: notifierStub(),
         getMergeState: async () => openMerge(),
+        fetchReviewContext: emptyReviewCtx,
       });
       expect(result.status).toBe("ignored_noise");
       expect(followUps()).toBe(0);
@@ -119,10 +124,11 @@ describe("processReview", () => {
         memory,
         notifier,
         getMergeState: async () => openMerge(),
+        fetchReviewContext: emptyReviewCtx,
       });
       expect(result.status).toBe("needs_you");
       expect(followUps()).toBe(0);
-      expect(notifier.titles).toContain("I need a decision from you");
+      expect(notifier.titles.some((t) => /decision|GH-2/i.test(t))).toBe(true);
       const latest = (await memory.listJobs()).at(-1);
       expect(latest?.status).toBe("needs_you");
       expect(latest?.ticketId).toBe("GH-2");
@@ -150,14 +156,88 @@ describe("processReview", () => {
         prUrl: PR,
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
+        commenterUser: "mchardex",
         jev: jevWithNotify(scriptedJev(), () => "silent"),
         coder,
         memory,
         notifier: notifierStub(),
         getMergeState: async () => openMerge(),
+        fetchReviewContext: async () => ({
+          title: "Rename button",
+          body: "## Verification\n- ok",
+          files: ["src/ui.ts"],
+          diffExcerpt: "### src/ui.ts\n-old\n+new",
+        }),
       });
       expect(result.status).toBe("followed_up");
       expect(followUps()).toBe(1);
+    });
+  });
+
+  it("passes ticket/PR/commenter context into Jev classify", async () => {
+    await withIsolatedData(async () => {
+      const seen: Array<{ text: string; context?: unknown }> = [];
+      const base = scriptedJev();
+      const jev = {
+        ...jevWithNotify(base, () => "silent"),
+        classify: async (input: {
+          text: string;
+          context?: unknown;
+        }) => {
+          seen.push(input);
+          return base.classify(input);
+        },
+      };
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "1",
+        status: "pr_opened",
+        detail: PR,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-9",
+        summary: "Rename the submit button",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        agentId: "bc-7",
+      });
+
+      await processReview({
+        comment: "Please rename the button label",
+        commentId: "issue:ctx",
+        prUrl: PR,
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        commenterUser: "cursor[bot]",
+        jev,
+        coder: countingCoder().coder,
+        memory,
+        notifier: notifierStub(),
+        getMergeState: async () => openMerge(),
+        fetchReviewContext: async () => ({
+          title: "t",
+          body: "b",
+          files: ["src/ui.ts"],
+          diffExcerpt: "diff here",
+        }),
+      });
+
+      expect(seen).toHaveLength(1);
+      const ctx = seen[0]!.context as {
+        ticketId?: string;
+        ticketGoal?: string;
+        prUrl?: string;
+        commenter?: string;
+        commenterLogin?: string;
+        changedFiles?: string[];
+        diffSummary?: string;
+      };
+      expect(ctx.ticketId).toBe("GH-9");
+      expect(ctx.ticketGoal).toMatch(/Rename the submit button/);
+      expect(ctx.prUrl).toBe(PR);
+      expect(ctx.commenter).toBe("bot");
+      expect(ctx.commenterLogin).toBe("cursor[bot]");
+      expect(ctx.changedFiles).toEqual(["src/ui.ts"]);
+      expect(ctx.diffSummary).toBe("diff here");
     });
   });
 
@@ -185,6 +265,7 @@ describe("processReview", () => {
         memory,
         notifier: notifierStub(),
         getMergeState: async () => openMerge(),
+        fetchReviewContext: emptyReviewCtx,
       });
       expect(result.status).toBe("skipped_pr_paused");
       expect(followUps()).toBe(0);

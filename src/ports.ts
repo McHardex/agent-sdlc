@@ -20,9 +20,29 @@ export type Classification = {
   confidence: number;
 };
 
+/**
+ * Extra context for review comments — never classify review text alone.
+ * Ticket intake may omit this; processReview should always supply it for PRs.
+ */
+export type ClassifyContext = {
+  ticketId?: string;
+  /** Ticket / layer goal the PR was meant to satisfy. */
+  ticketGoal?: string;
+  prUrl?: string;
+  changedFiles?: string[];
+  /** Short diff / patch excerpt. */
+  diffSummary?: string;
+  /** Who left the comment. */
+  commenter?: "human" | "bot" | "unknown";
+  commenterLogin?: string;
+};
+
 /** Classify half of JevPort (tickets + review comments). */
 export type ClassifierPort = {
-  classify: (input: { text: string }) => Promise<Classification>;
+  classify: (input: {
+    text: string;
+    context?: ClassifyContext;
+  }) => Promise<Classification>;
 };
 
 /**

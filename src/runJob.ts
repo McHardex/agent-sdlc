@@ -10,12 +10,30 @@ import { routeAttention } from "./attentionRouter.ts";
 import { recordPrSpend } from "./budget.ts";
 import { checkDefinitionOfDone } from "./dod.ts";
 import {
+  fetchPrReviewContext,
+  formatDefenseFollowUp,
+  runDefenseReview,
+  type DefenseReview,
+} from "./defenseReview.ts";
+import { readReviewLessons } from "./reviewLessons.ts";
+import {
+  formatVerificationSectionTemplate,
+  formatVerifyBrief,
+  pickVerifyBand,
+  type VerifyBand,
+} from "./verifyContract.ts";
+import {
   BLOCKING_JOB_STATUSES,
   isTicketRunning,
   latestByTicketId,
   listActiveRunning,
 } from "./jobState.ts";
-import { judgeIndependence, pickNextQueued } from "./scheduler.ts";
+import {
+  holdsCoderSlot,
+  judgeIndependence,
+  pickNextQueued,
+} from "./scheduler.ts";
+import { withCoderSlotLock } from "./slotLock.ts";
 import type { JobRecord } from "./ports.ts";
 import {
   commentOnGithubIssue,
@@ -83,6 +101,16 @@ type RunJobInput = {
    * Defaults: ~6 min (36 × 10s). Override in hermetic tests (e.g. delayMs: 0).
    */
   stackCiWait?: { attempts?: number; delayMs?: number };
+  /**
+   * Defense review after DoD (default: Manager Ask fresh-eyes).
+   * Hermetic tests inject a clean stub to avoid live Ask spend.
+   */
+  defenseReview?: typeof runDefenseReview;
+  /**
+   * Refresh PR body before DoD / after followUps (default: GitHub fetch).
+   * Hermetic tests may return the coder's last known body.
+   */
+  fetchPrBody?: (prUrl: string) => Promise<string>;
 };
 
 /**
@@ -437,45 +465,100 @@ async function runJobBody(input: RunJobInput): Promise<{
     }
   }
 
-  // Slot lease: up to maxConcurrentCoders; same-ticket serial; dependents wait.
-  const jobsNow = await memory.listJobs();
-  const runningNow = listActiveRunning(jobsNow);
+  // Slot lease: in-process lock + memory claim so parallel Inngest workers
+  // cannot all observe free slots and all start Cloud Agents.
   const maxSlots = (await getEffectiveSettings()).maxConcurrentCoders;
-  if (ticketId && isTicketRunning(jobsNow, ticketId)) {
-    log.info("job", "Waiting — same ticket already coding", {
-      ticket: who,
+  const slot = await withCoderSlotLock(async () => {
+    const jobsNow = await memory.listJobs();
+    const runningNow = listActiveRunning(jobsNow);
+    if (ticketId && isTicketRunning(jobsNow, ticketId)) {
+      return { ok: false as const, reason: "same-ticket" as const, runningNow };
+    }
+    const indep = judgeIndependence({
+      candidate: {
+        detail: text,
+        ...(ticketId ? { ticketId } : {}),
+        ...(input.stackId ? { stackId: input.stackId } : {}),
+      },
+      running: runningNow,
     });
-    return finish("queued", text);
-  }
-  if (runningNow.length >= maxSlots) {
+    if (!indep.ok) {
+      return {
+        ok: false as const,
+        reason: "dependent" as const,
+        detail: indep.reason,
+        runningNow,
+      };
+    }
+    if (!ticketId) {
+      return { ok: true as const, runningNow };
+    }
+    if (runningNow.length >= maxSlots) {
+      return { ok: false as const, reason: "full" as const, runningNow };
+    }
+    await memory.saveJob({
+      eventId: `${eventId}-slot-claim`,
+      status: "running",
+      detail: text,
+      createdAt: new Date().toISOString(),
+      ticketId,
+      repoUrl,
+      ...(notifyPriority ? { priority: notifyPriority } : {}),
+      ...(input.stackId ? { stackId: input.stackId } : {}),
+      ...(input.stackLayer != null ? { stackLayer: input.stackLayer } : {}),
+    });
+    const afterClaim = await memory.listJobs();
+    if (!holdsCoderSlot({ jobs: afterClaim, ticketId, maxSlots })) {
+      return {
+        ok: false as const,
+        reason: "full" as const,
+        runningNow: listActiveRunning(afterClaim),
+      };
+    }
+    return {
+      ok: true as const,
+      runningNow: listActiveRunning(afterClaim),
+    };
+  });
+  if (!slot.ok) {
+    if (slot.reason === "same-ticket") {
+      log.info("job", "Waiting — same ticket already coding", { ticket: who });
+      return finish("queued", text);
+    }
+    if (slot.reason === "dependent") {
+      log.info("job", "Waiting — depends on or conflicts with a runner", {
+        ticket: who,
+        reason: slot.detail,
+      });
+      return finish("queued", text);
+    }
     log.info("job", "Waiting for a free coder slot", {
       ticket: who,
-      running: runningNow.length,
+      running: slot.runningNow.length,
       maxSlots,
-      waitingBehind: runningNow.map((j) => j.ticketId ?? j.eventId).join(","),
+      waitingBehind: slot.runningNow
+        .map((j) => j.ticketId ?? j.eventId)
+        .filter((id) => id !== ticketId)
+        .join(","),
     });
     return finish("queued", text);
   }
-  const indep = judgeIndependence({
-    candidate: {
-      detail: text,
-      ...(ticketId ? { ticketId } : {}),
-      ...(input.stackId ? { stackId: input.stackId } : {}),
-    },
-    running: runningNow,
-  });
-  if (!indep.ok) {
-    log.info("job", "Waiting — depends on or conflicts with a runner", {
+  if (ticketId) {
+    log.info("job", "Claimed coder slot", {
       ticket: who,
-      reason: indep.reason,
+      running: slot.runningNow.length,
+      maxSlots,
     });
-    return finish("queued", text);
   }
 
   let codingBrief = text;
   let stackId = input.stackId;
   let stackLayer = input.stackLayer;
   let startingRef = input.startingRef;
+  const verifyBand: VerifyBand = pickVerifyBand({
+    task: text,
+    priority: notifyPriority,
+  });
 
   const settings = await getEffectiveSettings();
 
@@ -655,12 +738,62 @@ async function runJobBody(input: RunJobInput): Promise<{
     log.info("job", "Started work", { ticket: ticketId });
   }
 
+  // Enrich brief once after stack shape is known (verify band + lessons).
+  {
+    const lessons = await readReviewLessons();
+    const layerNote =
+      stackId && stackLayer != null
+        ? `Stack layer ${stackLayer} only — prove this layer's acceptance, not the whole ticket.`
+        : undefined;
+    codingBrief = [
+      codingBrief,
+      "",
+      formatVerifyBrief(verifyBand),
+      "",
+      formatVerificationSectionTemplate(verifyBand),
+      layerNote ? `\n## Stack scope\n${layerNote}` : "",
+      lessons
+        ? `\n## Factory review lessons (follow these)\n${lessons}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    log.info("job", "Verify band for this ticket", {
+      ticket: who,
+      verifyBand,
+      stacked: Boolean(stackId),
+    });
+  }
+
   let lastError = "unknown coder error";
   let opened: StartTaskResult | null = null;
   /** Only CI *failures* (not pending) should push a fix commit. */
   let needsCiFix = false;
   /** Merge conflicts with base — same PR/branch follow-up. */
   let needsConflictFix = false;
+  /** Defense findings — same coder followUp (no second agent slot). */
+  let needsDefenseFix = false;
+  let lastDefense: DefenseReview | null = null;
+  /** After a followUp, re-fetch PR body before DoD. */
+  let refreshPrBody = false;
+  const defenseFn = input.defenseReview ?? runDefenseReview;
+
+  async function syncPrBody(current: StartTaskResult): Promise<StartTaskResult> {
+    if (!current.prUrl || !refreshPrBody) return current;
+    refreshPrBody = false;
+    try {
+      const body = input.fetchPrBody
+        ? await input.fetchPrBody(current.prUrl)
+        : (await fetchPrReviewContext(current.prUrl)).body;
+      if (body.trim()) return { ...current, prBody: body };
+    } catch (error) {
+      log.warn("job", "Could not refresh PR body before DoD", {
+        ticket: who,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return current;
+  }
 
   for (let attempt = 1; attempt <= MAX_CODER_ATTEMPTS; attempt++) {
     log.info("job", "Asking the coder to work", {
@@ -669,6 +802,7 @@ async function runJobBody(input: RunJobInput): Promise<{
       of: MAX_CODER_ATTEMPTS,
       fixingChecks: needsCiFix,
       fixingConflicts: needsConflictFix,
+      fixingDefense: needsDefenseFix,
     });
     try {
       if (!opened) {
@@ -721,6 +855,7 @@ async function runJobBody(input: RunJobInput): Promise<{
         });
         needsCiFix = false;
         needsConflictFix = false;
+        needsDefenseFix = false;
       } else if (needsConflictFix) {
         log.info("job", "Asking the coder to resolve merge conflicts", {
           ticket: who,
@@ -735,6 +870,23 @@ async function runJobBody(input: RunJobInput): Promise<{
           ...(modelId ? { modelId } : {}),
         });
         needsConflictFix = false;
+        refreshPrBody = true;
+      } else if (needsDefenseFix && lastDefense) {
+        log.info("job", "Asking the coder to address defense findings", {
+          ticket: who,
+          prUrl: opened.prUrl,
+          findings: lastDefense.findings.length,
+        });
+        await coder.followUp({
+          repoUrl,
+          branch: opened.branch,
+          comment: formatDefenseFollowUp(lastDefense),
+          ...(opened.agentId ? { agentId: opened.agentId } : {}),
+          prUrl: opened.prUrl,
+          ...(modelId ? { modelId } : {}),
+        });
+        needsDefenseFix = false;
+        refreshPrBody = true;
       } else if (needsCiFix) {
         // Same PR/branch — red CI should not open a second PR.
         log.info("job", "Asking the coder to fix failing checks", {
@@ -750,24 +902,66 @@ async function runJobBody(input: RunJobInput): Promise<{
           ...(modelId ? { modelId } : {}),
         });
         needsCiFix = false;
+        refreshPrBody = true;
       }
 
+      opened = await syncPrBody(opened);
+
       // DoD criteria still come from the ticket text, not the enriched brief.
+      // Prefer same-PR followUp over opening a second PR when body is incomplete.
       const dod = checkDefinitionOfDone({
         prUrl: opened.prUrl!,
         task: text,
-        prBody: opened.prBody,
+        prBody: opened.prBody ?? "",
       });
       if (!dod.ok) {
         lastError = dod.reasons.join("; ");
         log.warn("job", "Pull request is missing required details", {
           ticket: who,
           reasons: lastError,
+          attempt,
         });
-        // Body is wrong on a fresh PR — abandon and let the next attempt open anew.
-        opened = null;
+        await coder.followUp({
+          repoUrl,
+          branch: opened.branch,
+          comment: [
+            "Definition of done failed — update this same PR (do not open another).",
+            "",
+            ...dod.reasons.map((r, i) => `${i + 1}. ${r}`),
+            "",
+            "Fill ## Verification and ensure acceptance criteria appear in the PR body.",
+          ].join("\n"),
+          ...(opened.agentId ? { agentId: opened.agentId } : {}),
+          prUrl: opened.prUrl,
+          ...(modelId ? { modelId } : {}),
+        });
         needsCiFix = false;
         needsConflictFix = false;
+        needsDefenseFix = false;
+        refreshPrBody = true;
+        continue;
+      }
+
+      // Fresh-eyes defense (Manager Ask) before ready ping — same coder fixes findings.
+      const layerNote =
+        stackId && stackLayer != null
+          ? `Only layer ${stackLayer} of stack ${stackId} — ignore out-of-layer scope.`
+          : undefined;
+      lastDefense = await defenseFn({
+        ...(ticketId ? { ticketId } : {}),
+        task: codingBrief,
+        prUrl: opened.prUrl!,
+        verifyBand,
+        ...(layerNote ? { layerNote } : {}),
+      });
+      if (!lastDefense.clean) {
+        lastError = lastDefense.findings.join("; ") || lastDefense.summary;
+        log.warn("job", "Defense review found issues", {
+          ticket: who,
+          findings: lastDefense.findings.length,
+          summary: lastDefense.summary.slice(0, 120),
+        });
+        needsDefenseFix = true;
         continue;
       }
 

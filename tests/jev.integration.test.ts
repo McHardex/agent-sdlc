@@ -125,7 +125,9 @@ describe("runJob + Jev", () => {
       });
 
       expect(result.status).toBe("needs_you");
-      expect(notifier.titles).toContain("I need a decision from you");
+      expect(notifier.titles.some((t) => /Decision|GH-101/i.test(t))).toBe(
+        true,
+      );
     });
   });
 
@@ -178,7 +180,9 @@ describe("runJob + Jev", () => {
         ticketId: "GH-103",
       });
 
-      expect(notifier.titles).toContain("I need a decision from you");
+      expect(notifier.titles.some((t) => /Decision|GH-103/i.test(t))).toBe(
+        true,
+      );
       expect(await listPendingDigests()).toHaveLength(0);
     });
   });

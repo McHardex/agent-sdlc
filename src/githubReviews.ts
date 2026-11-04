@@ -39,7 +39,21 @@ async function githubGet<T>({
   return (await res.json()) as T;
 }
 
-/** Comments we (or GitHub bots) left — do not treat as human review work. */
+/** True when the login looks like an automated reviewer (Bugbot, bots, Actions). */
+export function isBotCommenter(user: string): boolean {
+  const u = user.toLowerCase().trim();
+  if (!u) return false;
+  if (u.endsWith("[bot]") || u === "github-actions") return true;
+  // Cursor Bugbot sometimes posts as login "cursor" (no [bot] suffix).
+  if (u === "cursor" || u === "cursor[bot]") return true;
+  return false;
+}
+
+/**
+ * Comments we should never wake the review worker for:
+ * factory self-notices, empty noise, dependency bump bots.
+ * Review bots (Bugbot / cursor) are NOT ignored — Jev judges them with PR context.
+ */
 export function isIgnorableReviewComment({
   body,
   user,
@@ -48,13 +62,12 @@ export function isIgnorableReviewComment({
   user: string;
 }): boolean {
   const u = user.toLowerCase();
-  if (u.endsWith("[bot]") || u === "github-actions") return true;
-  // Cursor Bugbot sometimes posts as login "cursor" (no [bot] suffix).
-  if (u === "cursor" || /<!--\s*bugbot_/i.test(body) || /\bcursor bugbot\b/i.test(body)) {
-    return true;
-  }
+  // Factory / agent notices on the PR.
   if (/^opened a pr for review/i.test(body.trim())) return true;
   if (/opened by agent-sdlc/i.test(body)) return true;
+  // Dependency / CI bots — not code-review findings for our coder.
+  if (u === "github-actions") return true;
+  if (/dependabot/i.test(u) || /renovate/i.test(u)) return true;
   return false;
 }
 

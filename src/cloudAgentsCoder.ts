@@ -122,7 +122,7 @@ function buildPrompt({
 }): string {
   const criteria = deriveAcceptanceCriteria(task);
   const closes = githubIssueClosingLine(task);
-  const verification = formatCriteriaFallbackSection(criteria);
+  const agentVerification = formatCriteriaFallbackSection(criteria);
 
   if (phase === "plan") {
     return [
@@ -150,8 +150,11 @@ function buildPrompt({
     closes
       ? `The FIRST line of the PR body MUST be exactly: ${closes}`
       : null,
-    "PR body MUST also include this verification block verbatim:",
-    verification,
+    "PR body MUST include this acceptance checklist:",
+    agentVerification,
+    "PR body MUST also include a filled ## Verification section (band + commands or files checked).",
+    "Before opening the PR: re-read your diff against the ticket; fix mismatches first.",
+    "A separate defense reviewer will check the PR — do not claim ready if Verification is empty.",
     "If the brief references external tools (design links, docs, etc.), use available MCPs when helpful.",
     "Do not invent unrelated features.",
     "",

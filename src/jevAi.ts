@@ -5,7 +5,7 @@
 import { recordTypesafeSpend } from "./budget.ts";
 import { getJevSpendTicketId } from "./jevSpendContext.ts";
 import { log } from "./log.ts";
-import type { Classification, Priority } from "./ports.ts";
+import type { Classification, ClassifyContext, Priority } from "./ports.ts";
 import type {
   CiJudgeAction,
   CiJudgment,
@@ -248,24 +248,61 @@ export function createJevAi({
   };
 
   return {
-    async classify({ text }): Promise<Classification> {
+    async classify({
+      text,
+      context,
+    }: {
+      text: string;
+      context?: ClassifyContext;
+    }): Promise<Classification> {
+      const hasReviewCtx = Boolean(
+        context?.prUrl || context?.ticketGoal || context?.commenter,
+      );
       const result = await callSystemOne({
         model,
         state: {
           role: "manager_classifier",
           text,
+          ...(hasReviewCtx
+            ? {
+                reviewContext: {
+                  ticketId: context?.ticketId ?? null,
+                  ticketGoal: context?.ticketGoal
+                    ? context.ticketGoal.slice(0, 1500)
+                    : null,
+                  prUrl: context?.prUrl ?? null,
+                  changedFiles: (context?.changedFiles ?? []).slice(0, 40),
+                  diffSummary: context?.diffSummary
+                    ? context.diffSummary.slice(0, 4000)
+                    : null,
+                  commenter: context?.commenter ?? "unknown",
+                  commenterLogin: context?.commenterLogin ?? null,
+                },
+              }
+            : {}),
           guidance: [
             "You route work for an always-on coding manager.",
             "A question mark inside a URL or code snippet is not needs_you by itself.",
-            "Review comments that ask for a concrete code change are ready_to_code.",
-            "Prefer needs_you when a preference or missing fact would make coding guess.",
+            hasReviewCtx
+              ? [
+                  "This is a PR review comment — use reviewContext (ticket goal, PR, files/diff, commenter).",
+                  "ready_to_code only when the comment is a clear actionable defect in THIS PR vs the ticket.",
+                  "noise for LGTM, praise, style nits, unrelated chatter, or bot fluff.",
+                  "Bot commenters: higher bar — prefer noise unless the finding is a concrete defect tied to the diff.",
+                  "If still unsure after context → needs_you (or noise for bots) — never blind ready_to_code.",
+                ].join(" ")
+              : [
+                  "Review comments that ask for a concrete code change are ready_to_code.",
+                  "Prefer needs_you when a preference or missing fact would make coding guess.",
+                ].join(" "),
           ].join(" "),
         },
         questions: {
           label: {
             type: "choice",
-            instructions:
-              "How should the out-of-loop coding worker treat this ticket or review comment?",
+            instructions: hasReviewCtx
+              ? "Given ticket + PR context, is this review comment actionable, needs a human, or noise?"
+              : "How should the out-of-loop coding worker treat this ticket or review comment?",
             criteria: { ...LABEL_CRITERIA },
           },
           priority: {

@@ -43,6 +43,73 @@ function countingCoder(): CoderPort {
 }
 
 describe("scheduler slots (hermetic)", () => {
+  it(
+    "under a parallel burst, peak in-flight coders respects maxConcurrentCoders",
+    async () => {
+      await withIsolatedData(async () => {
+        await ensureDefaultWorkspace();
+        const ws = await getActiveWorkspace();
+        await updateWorkspace(ws.id, { maxConcurrentCoders: 3 });
+
+        const mem = memoryStub();
+        let inFlight = 0;
+        let peak = 0;
+        const coder: CoderPort = {
+          async startTask(input) {
+            inFlight += 1;
+            peak = Math.max(peak, inFlight);
+            // Hold the slot open so siblings still see us as running.
+            await new Promise((r) => setTimeout(r, 50));
+            const id = String(input.task).match(/GH-\d+/)?.[0] ?? "?";
+            const result = {
+              ...fakeStartTaskResult({
+                task: input.task,
+                prNumber: 300 + peak + inFlight,
+                branch: `cursor/burst-${id}`,
+              }),
+              agentId: `bc-burst-${id}`,
+            };
+            inFlight -= 1;
+            return result;
+          },
+          async followUp() {
+            return { pushed: true as const };
+          },
+          async steer() {
+            return { delivery: "steered" as const };
+          },
+        };
+
+        const mk = (n: number) =>
+          runJob({
+            eventId: `burst-${n}`,
+            ticketId: `GH-${n}`,
+            text: `Fix a typo in docs for GH-${n} — single PR only.`,
+            repoUrl: "https://github.com/example/test.git",
+            dailySpendUsd: 0,
+            dailyCapUsd: 40,
+            monthlySpendUsd: 0,
+            monthlyCapUsd: 100,
+            coder,
+            ci: permissiveCi,
+            jev: jevWithNotify(scriptedJev(), () => "silent"),
+            memory: mem,
+            notifier: notifierStub(),
+          });
+
+        const results = await Promise.all([70, 71, 72, 73, 74, 75].map(mk));
+        expect(peak).toBeGreaterThan(0);
+        expect(peak).toBeLessThanOrEqual(3);
+        expect(
+          results.every(
+            (r) => r.status === "pr_opened" || r.status === "queued",
+          ),
+        ).toBe(true);
+      });
+    },
+    20_000,
+  );
+
   it("queues a second ticket when maxConcurrentCoders is 1", async () => {
     await withIsolatedData(async () => {
       await ensureDefaultWorkspace();

@@ -94,6 +94,7 @@ export const reviewWorker = inngest.createFunction(
         repoUrl: String(event.data.repoUrl ?? ""),
         branch: String(event.data.branch ?? ""),
         agentId: event.data.agentId as string | undefined,
+        commenterUser: event.data.commenterUser as string | undefined,
         jev: plugs.jev,
         coder,
         memory,

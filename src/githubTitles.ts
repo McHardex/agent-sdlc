@@ -6,6 +6,10 @@ import { resolveGithubToken } from "./githubAuth.ts";
 import { githubIssueNumber } from "./githubIssueComment.ts";
 import { parseOwnerRepo } from "./githubTracker.ts";
 
+const GITHUB_GET_TIMEOUT_MS = Number(
+  process.env.GITHUB_TITLE_TIMEOUT_MS?.trim() || 4_000,
+);
+
 async function githubGet(
   path: string,
   fetchImpl: typeof fetch,
@@ -16,6 +20,8 @@ async function githubGet(
   } catch {
     return undefined;
   }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), GITHUB_GET_TIMEOUT_MS);
   try {
     const res = await fetchImpl(`https://api.github.com${path}`, {
       headers: {
@@ -23,11 +29,14 @@ async function githubGet(
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
       },
+      signal: ctrl.signal,
     });
     if (!res.ok) return undefined;
     return res.json();
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
