@@ -26,7 +26,7 @@ import {
   produceWayfinderRound,
   wayfinderSettledMarker,
 } from "./mattWayfinder.ts";
-import { ticketOneLiner } from "./humanBrief.ts";
+import { ticketOneLiner } from "./needsYouAsk.ts";
 import { understandBriefChat } from "./briefChatUnderstand.ts";
 import {
   composeBriefContinueAckHtml,
