@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Factory detailed architecture — agent-sdlc</title>
+  <style>
+    :root {
+      --bg: #f4f0e8;
+      --ink: #1a1814;
+      --muted: #5c564c;
+      --line: #c9c0b0;
+      --panel: #fffdf8;
+      --accent: #2c4a3e;
+      --warm: #c45c26;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      background:
+        radial-gradient(ellipse at 15% 0%, #ebe4d6 0%, transparent 45%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+    h1 {
+      font-size: clamp(1.55rem, 3.5vw, 2rem);
+      font-weight: 600;
+      margin: 0 0 0.4rem;
+      letter-spacing: -0.02em;
+    }
+    .lede { margin: 0 0 0.75rem; color: var(--muted); max-width: 46em; font-size: 1.05rem; }
+    .nav-top {
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      font-size: 0.88rem;
+      margin-bottom: 1.25rem;
+    }
+    .nav-top a { color: var(--accent); }
+    .toc {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 0.85rem 1rem;
+      margin: 1rem 0 1.75rem;
+    }
+    .toc h2 {
+      margin: 0 0 0.5rem;
+      font-size: 0.78rem;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .toc ol { margin: 0; padding-left: 1.2rem; columns: 1; }
+    @media (min-width: 640px) { .toc ol { columns: 2; } }
+    .toc li { margin: 0.25rem 0; break-inside: avoid; }
+    .toc a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+    .toc a:hover { border-color: var(--warm); }
+
+    section.block {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      margin: 0 0 1.15rem;
+      padding: 0;
+    }
+    section.block > details { padding: 0; }
+    section.block summary {
+      cursor: pointer;
+      list-style: none;
+      padding: 0.9rem 1.1rem;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      font-weight: 600;
+      font-size: 1.02rem;
+      border-bottom: 1px solid transparent;
+    }
+    section.block summary::-webkit-details-marker { display: none; }
+    section.block summary::before {
+      content: "+ ";
+      color: var(--muted);
+      font-weight: 500;
+    }
+    section.block details[open] summary {
+      border-bottom-color: var(--line);
+    }
+    section.block details[open] summary::before { content: "− "; }
+    .body { padding: 0.85rem 1.1rem 1.15rem; }
+    .body p { margin: 0 0 0.75rem; }
+    .body h3 {
+      margin: 1rem 0 0.4rem;
+      font-size: 0.78rem;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .body h3:first-child { margin-top: 0; }
+    .body ul, .body ol { margin: 0 0 0.75rem; padding-left: 1.2rem; }
+    .body li { margin: 0.35rem 0; }
+    .files {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-top: 0.5rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.95rem;
+      margin: 0.5rem 0 0.85rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.4rem 0.5rem;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      font-size: 0.72rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .flow {
+      width: 100%;
+      overflow-x: auto;
+      margin: 0.5rem 0 0.85rem;
+    }
+    .flow svg { display: block; min-width: 560px; width: 100%; height: auto; }
+    .tag {
+      display: inline-block;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      font-size: 0.68rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 0.12rem 0.4rem;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      margin-right: 0.25rem;
+    }
+    .tag.live { border-color: var(--accent); color: var(--accent); }
+    .tag.frozen { opacity: 0.7; }
+    footer {
+      margin-top: 2rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .expand-all {
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+      font-size: 0.85rem;
+      margin: 0 0 1rem;
+    }
+    .expand-all button {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 0.35rem 0.7rem;
+      cursor: pointer;
+      font: inherit;
+      color: var(--ink);
+      margin-right: 0.4rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="nav-top">
+      <a href="architecture-onion.html">← High-level onion</a>
+      · <a href="../README.md">README</a>
+      · <a href="CONTINUITY.md">Continuity</a>
+    </p>
+
+    <h1>Detailed architecture</h1>
+    <p class="lede">
+      Inventory of everything the factory has plugged in today — so nothing gets forgotten.
+      Ports stay agnostic; adapters below are what is wired now. High-level picture lives on the
+      <a href="architecture-onion.html">onion page</a>.
+    </p>
+
+    <div class="expand-all">
+      <button type="button" id="openAll">Expand all</button>
+      <button type="button" id="closeAll">Collapse all</button>
+    </div>
+
+    <nav class="toc" aria-label="Contents">
+      <h2>Jump</h2>
+      <ol>
+        <li><a href="#plane">1. Plane &amp; workers</a></li>
+        <li><a href="#ingress">2. Ingress</a></li>
+        <li><a href="#ticket-flow">3. Ticket job loop (full)</a></li>
+        <li><a href="#jev">4. Jev decisions</a></li>
+        <li><a href="#concurrency">5. Concurrency &amp; queue</a></li>
+        <li><a href="#quality">6. Pre-PR quality</a></li>
+        <li><a href="#reviews">7. Reviews &amp; conflicts</a></li>
+        <li><a href="#stacks">8. Stacked PRs</a></li>
+        <li><a href="#human">9. Human replies &amp; brief chat</a></li>
+        <li><a href="#notify">10. Notify &amp; attention</a></li>
+        <li><a href="#budget">11. Budget &amp; spend</a></li>
+        <li><a href="#memory">12. Memory &amp; job states</a></li>
+        <li><a href="#operator">13. Operator UI &amp; workspaces</a></li>
+        <li><a href="#adapters">14. Adapter catalog</a></li>
+        <li><a href="#frozen">15. Frozen / not in path</a></li>
+        <li><a href="#modules">16. Module index</a></li>
+      </ol>
+    </nav>
+
+    <!-- 1 -->
+    <section class="block" id="plane">
+      <details open>
+        <summary>1. Plane &amp; workers</summary>
+        <div class="body">
+          <p>Express app on port 3000. Mounts operator UI, GitHub webhook, Inngest serve, Telegram long-poll inbox. Warms Manager Ask on boot.</p>
+          <h3>Inngest functions</h3>
+          <table>
+            <tr><th>Function</th><th>Trigger</th><th>Does</th></tr>
+            <tr><td>ticketWorker</td><td><code>worker/ticket.received</code></td><td>Runs <code>runJob</code> for one ticket</td></tr>
+            <tr><td>reviewWorker</td><td><code>worker/review.received</code></td><td>Runs <code>processReview</code></td></tr>
+            <tr><td>intakeWorker</td><td>cron ~15m</td><td>Poll tracker + emit ticket events</td></tr>
+            <tr><td>morningBriefing</td><td>weekday 08:00 UTC</td><td>Digest-style morning note</td></tr>
+          </table>
+          <p class="files">src/index.ts · src/worker.ts · src/intakeWorker.ts · src/briefingWorker.ts · src/client.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 2 -->
+    <section class="block" id="ingress">
+      <details>
+        <summary>2. Ingress — how work enters</summary>
+        <div class="body">
+          <ul>
+            <li><strong>GitHub webhook</strong> — <code>/api/github/webhook</code>, HMAC secret, issues + PR review comments → Inngest events.</li>
+            <li><strong>Poll backup</strong> — 15m intake for labeled issues; <code>reviewIntake</code> for new PR comments + merge conflicts on watchable PRs.</li>
+            <li><strong>Manual</strong> — <code>npx tsx src/intake.ts</code>.</li>
+            <li><strong>Telegram inbox</strong> — long poll for needs_you replies, steer, brief chat (not the ticket source).</li>
+            <li><strong>Jira poll</strong> — optional TrackerPort adapter when you own the site (API token + JQL).</li>
+            <li><strong>Planned</strong> — Jira Automation → our webhook (no company API key); Slack Events once hosted.</li>
+          </ul>
+          <p class="files">src/githubWebhook.ts · src/intake.ts · src/reviewIntake.ts · src/telegramInbox.ts · src/tracker.ts · src/githubTracker.ts · src/jiraTracker.ts · src/webhookHealth.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 3 -->
+    <section class="block" id="ticket-flow">
+      <details open>
+        <summary>3. Ticket job loop — every step</summary>
+        <div class="body">
+          <p><code>runJob</code> is the assembly line. Order matters. Retries share one PR when possible.</p>
+          <div class="flow">
+            <svg viewBox="0 0 700 520" role="img" aria-label="Detailed ticket flow">
+              <defs>
+                <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M0 0 L10 5 L0 10 z" fill="#5c564c"/>
+                </marker>
+              </defs>
+              <text x="20" y="24" fill="#5c564c" font-family="Avenir Next, system-ui, sans-serif" font-size="11" font-weight="600" letter-spacing="0.04em">runJob CHECKLIST</text>
+              <!-- left column -->
+              <rect x="20" y="40" width="200" height="36" rx="3" fill="#2c4a3e"/><text x="120" y="62" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">1 Dedupe event / ticket</text>
+              <rect x="20" y="90" width="200" height="36" rx="3" fill="#2c4a3e"/><text x="120" y="112" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">2 Budget caps</text>
+              <rect x="20" y="140" width="200" height="36" rx="3" fill="#3d6b5a"/><text x="120" y="162" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">3 Jev classify</text>
+              <rect x="20" y="190" width="200" height="36" rx="3" fill="#3d6b5a"/><text x="120" y="212" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">4 Ticket grill</text>
+              <rect x="20" y="240" width="200" height="36" rx="3" fill="#4a5f7a"/><text x="120" y="262" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">5 Claim coder slot</text>
+              <rect x="20" y="290" width="200" height="36" rx="3" fill="#3d6b5a"/><text x="120" y="312" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">6 Mode + model</text>
+              <rect x="20" y="340" width="200" height="36" rx="3" fill="#3d6b5a"/><text x="120" y="362" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">7 Delivery shape</text>
+              <rect x="20" y="390" width="200" height="36" rx="3" fill="#8a6b2f"/><text x="120" y="412" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">8 Stack plan if needed</text>
+              <rect x="20" y="440" width="200" height="36" rx="3" fill="#c45c26"/><text x="120" y="462" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">9 Enrich verify brief</text>
+              <!-- arrows left -->
+              <line x1="120" y1="76" x2="120" y2="88" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="126" x2="120" y2="138" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="176" x2="120" y2="188" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="226" x2="120" y2="238" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="276" x2="120" y2="288" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="326" x2="120" y2="338" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="376" x2="120" y2="388" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="120" y1="426" x2="120" y2="438" stroke="#5c564c" marker-end="url(#a)"/>
+              <!-- right column -->
+              <rect x="280" y="40" width="200" height="36" rx="3" fill="#c45c26"/><text x="380" y="62" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">10 Coder startTask</text>
+              <rect x="280" y="90" width="200" height="36" rx="3" fill="#c45c26"/><text x="380" y="112" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">11 ASK_HUMAN?</text>
+              <rect x="280" y="140" width="200" height="36" rx="3" fill="#2c4a3e"/><text x="380" y="162" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">12 DoD + Verification</text>
+              <rect x="280" y="190" width="200" height="36" rx="3" fill="#8a6b2f"/><text x="380" y="212" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">13 Defense Ask</text>
+              <rect x="280" y="240" width="200" height="36" rx="3" fill="#4a5f7a"/><text x="380" y="262" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">14 CI observe</text>
+              <rect x="280" y="290" width="200" height="36" rx="3" fill="#4a5f7a"/><text x="380" y="312" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">15 Merge conflicts</text>
+              <rect x="280" y="340" width="200" height="36" rx="3" fill="#2c4a3e"/><text x="380" y="362" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">16 Record spend</text>
+              <rect x="280" y="390" width="200" height="36" rx="3" fill="#6b4f6e"/><text x="380" y="412" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">17 Ready notify</text>
+              <rect x="280" y="440" width="200" height="36" rx="3" fill="#4a5f7a"/><text x="380" y="462" text-anchor="middle" fill="#fffdf8" font-size="12" font-family="Avenir Next, system-ui">18 Stack promote / drain</text>
+              <line x1="220" y1="458" x2="278" y2="58" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="76" x2="380" y2="88" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="126" x2="380" y2="138" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="176" x2="380" y2="188" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="226" x2="380" y2="238" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="276" x2="380" y2="288" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="326" x2="380" y2="338" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="376" x2="380" y2="388" stroke="#5c564c" marker-end="url(#a)"/>
+              <line x1="380" y1="426" x2="380" y2="438" stroke="#5c564c" marker-end="url(#a)"/>
+              <!-- retry note -->
+              <rect x="510" y="140" width="170" height="120" rx="3" fill="#f0ebe1" stroke="#c9c0b0"/>
+              <text x="595" y="168" text-anchor="middle" fill="#1a1814" font-size="12" font-family="Iowan Old Style, Georgia" font-weight="600">Retry loop</text>
+              <text x="595" y="190" text-anchor="middle" fill="#5c564c" font-size="11" font-family="Avenir Next, system-ui">DoD / defense / CI</text>
+              <text x="595" y="208" text-anchor="middle" fill="#5c564c" font-size="11" font-family="Avenir Next, system-ui">/ conflict → followUp</text>
+              <text x="595" y="226" text-anchor="middle" fill="#5c564c" font-size="11" font-family="Avenir Next, system-ui">Same PR · max ~3</text>
+              <text x="595" y="244" text-anchor="middle" fill="#5c564c" font-size="11" font-family="Avenir Next, system-ui">Then needs_you</text>
+            </svg>
+          </div>
+          <ul>
+            <li>Mid-run <code>ASK_HUMAN:</code> → <code>needs_you</code> without abandoning agent id.</li>
+            <li>Plan mode: Cloud Agents plan first, then implement followUp on same agent.</li>
+            <li>Issue comment with PR link when ticket maps to a GitHub issue number.</li>
+          </ul>
+          <p class="files">src/runJob.ts · src/cloudAgentsCoder.ts · src/ticketGrill.ts · src/coderModels.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 4 -->
+    <section class="block" id="jev">
+      <details>
+        <summary>4. Jev — every judgment call</summary>
+        <div class="body">
+          <table>
+            <tr><th>Call</th><th>Question</th><th>Outcomes</th></tr>
+            <tr><td>classify</td><td>Ticket or review (with context)</td><td>ready_to_code / needs_you / noise + P0–P2</td></tr>
+            <tr><td>grillTicket</td><td>Brief clear enough?</td><td>clear / ask</td></tr>
+            <tr><td>chooseCoderMode</td><td>Plan vs agent?</td><td>plan / agent / needs_you</td></tr>
+            <tr><td>chooseCoderModel</td><td>Which band?</td><td>cheap / standard / strong → real model id</td></tr>
+            <tr><td>chooseDeliveryShape</td><td>One PR or stack?</td><td>single_pr / stacked</td></tr>
+            <tr><td>shouldNotify</td><td>Interrupt now?</td><td>now / digest / silent + why</td></tr>
+            <tr><td>judgePullRequest</td><td>Watch this open PR?</td><td>watch / pause / close / needs_you</td></tr>
+            <tr><td>judgeCi</td><td>Soft CI signal?</td><td>pass / fail / pending / needs_you</td></tr>
+            <tr><td>judgeHumanReply</td><td>What did the human mean?</td><td>resume / dismiss / still_needs_you / human_question / …</td></tr>
+          </table>
+          <p>Review classify always gets ticket goal, PR URL, changed files, diff excerpt, commenter human|bot when available.</p>
+          <p class="files">src/jev.ts · src/jevAi.ts · src/attentionRouter.ts · src/jevSpendContext.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 5 -->
+    <section class="block" id="concurrency">
+      <details>
+        <summary>5. Concurrency, queue, slot lock</summary>
+        <div class="body">
+          <ul>
+            <li><strong>maxConcurrentCoders</strong> — workspace setting; how many coding jobs at once.</li>
+            <li><strong>slotLock</strong> — in-process mutex so Inngest workers cannot all claim free slots from a stale memory read.</li>
+            <li><strong>scheduler</strong> — independence check (same ticket / dependent / conflict → queue); <code>pickNextQueued</code> by priority.</li>
+            <li><strong>Drain</strong> — after a job frees a slot, start next queued tickets up to free capacity.</li>
+            <li>Statuses: <code>running</code>, <code>queued</code>, plus terminal/watch states (see Memory).</li>
+          </ul>
+          <p class="files">src/scheduler.ts · src/slotLock.ts · src/jobState.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 6 -->
+    <section class="block" id="quality">
+      <details>
+        <summary>6. Pre-PR quality gates</summary>
+        <div class="body">
+          <ul>
+            <li><strong>Verify band</strong> — light (docs / P2) vs heavy (code / P0–P1); injected into coder brief.</li>
+            <li><strong>## Verification</strong> — required in PR body (DoD). Acceptance criteria must also appear.</li>
+            <li><strong>Defense</strong> — Manager Ask fresh eyes on ticket + PR body + file list + diff excerpt. Dirty → same-coder followUp. Ask down → not clean (no false ready).</li>
+            <li><strong>Ready ping</strong> only after DoD + clean defense (+ CI not hard-fail; pending OK).</li>
+            <li><strong>Retry cap</strong> — ~3 attempts across DoD / defense / CI / conflicts → <code>needs_you</code>.</li>
+            <li><strong>Review lessons</strong> — durable nits may append to <code>docs/factory-review-lessons.md</code>; briefs can load them.</li>
+          </ul>
+          <p class="files">src/verifyContract.ts · src/dod.ts · src/acceptance.ts · src/defenseReview.ts · src/reviewLessons.ts · src/prTemplate.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 7 -->
+    <section class="block" id="reviews">
+      <details>
+        <summary>7. Reviews, bots, conflicts</summary>
+        <div class="body">
+          <ul>
+            <li><strong>processReview</strong> — paused/closed hard skip → load PR context → Jev classify with context → needs_you / noise / followUp.</li>
+            <li><strong>Commenter</strong> — human vs bot (<code>isBotCommenter</code>); Bugbot reaches Jev (higher bar); dependabot/self notices ignored.</li>
+            <li><strong>Conflicts</strong> — job loop after open + review poll <code>conflict:</code> events; same-branch followUp.</li>
+            <li><strong>reviewSeen</strong> — dedupe comment ids.</li>
+            <li><strong>reconcilePrs</strong> — Jev PR watch; draft→pause; merged→close.</li>
+            <li>Stack layer PRs stay watched even when a newer layer opened.</li>
+          </ul>
+          <p class="files">src/processReview.ts · src/githubReviews.ts · src/reviewIntake.ts · src/reviewSeen.ts · src/reconcilePrs.ts · src/githubPrMerge.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 8 -->
+    <section class="block" id="stacks">
+      <details>
+        <summary>8. Stacked PRs</summary>
+        <div class="body">
+          <ul>
+            <li>Jev <code>chooseDeliveryShape</code> → stacked (or ticket mandates stack).</li>
+            <li>Manager Ask <strong>stack planner</strong> → layers in <code>stacks/*.json</code> (cache); GitHub native stack when registered.</li>
+            <li>Code layer 1 only; branch suffix convention; brief scoped to layer acceptance.</li>
+            <li>On CI green: <code>promoteStacks</code> starts next layer with <code>startingRef</code> = previous branch.</li>
+            <li><code>stackNormalize</code> + <code>githubStacks</code> — canonical PR/branch + GitHub stack API.</li>
+            <li><strong>No auto-merge</strong> — Telegram/HTML merge guide (bottom-up).</li>
+            <li>Defense/verify scoped with layer note when stacked.</li>
+          </ul>
+          <p class="files">src/stack.ts · src/stackPlanner.ts · src/stackBrief.ts · src/promoteStacks.ts · src/stackNormalize.ts · src/githubStacks.ts · src/stackMergeGuide.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 9 -->
+    <section class="block" id="human">
+      <details>
+        <summary>9. Human replies, steer, brief chat</summary>
+        <div class="body">
+          <ul>
+            <li><strong>needs_you</strong> — buttons + NL; <code>processHumanReply</code> → Jev <code>judgeHumanReply</code> → resume coding / dismiss / ask again.</li>
+            <li><strong>Steer</strong> — human guidance into a <em>running</em> Cloud Agent (<code>CoderPort.steer</code>).</li>
+            <li><strong>Brief / idle chat</strong> — Manager Ask understands free-form questions from live facts (status, agent URL, stack). Not Jev.</li>
+            <li>Voice notes — Telegram STT path when configured (type-first if STT missing).</li>
+            <li>Compose helpers for legible HTML Telegram replies.</li>
+          </ul>
+          <p class="files">src/processHumanReply.ts · src/briefChatUnderstand.ts · src/briefAnswer.ts · src/briefFollowUpCompose.ts · src/humanReplyCompose.ts · src/needsYouNotify.ts · src/needsYouAsk.ts · src/needsYouChoices.ts · src/telegramInbox.ts · src/telegramVoice.ts · src/lastBrief.ts · src/briefThread.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 10 -->
+    <section class="block" id="notify">
+      <details>
+        <summary>10. Notify &amp; attention routing</summary>
+        <div class="body">
+          <ul>
+            <li><code>routeAttention</code> — wraps Jev <code>shouldNotify</code>; force-now for pr_opened / needs_you / paused_budget.</li>
+            <li>Digest store for morning briefing; reasons preserved.</li>
+            <li>Adapters: console, Telegram bot, Slack incoming webhook, generic webhook.</li>
+            <li>Planned: Slack OAuth → channel or DM.</li>
+          </ul>
+          <p class="files">src/attentionRouter.ts · src/notifier.ts · src/telegramNotifier.ts · src/slackNotifier.ts · src/webhookNotifier.ts · src/digest.ts · src/briefing.ts · src/briefingEnrich.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 11 -->
+    <section class="block" id="budget">
+      <details>
+        <summary>11. Budget &amp; spend</summary>
+        <div class="body">
+          <ul>
+            <li>Daily + monthly caps (defaults ~$5 / ~$100); workspace overrides.</li>
+            <li>Spend from Cloud Agents billed/list cents; token estimate only if cost missing — no fake flat fee.</li>
+            <li>Jev TypeSafe usage attributed per ticket when in spend context.</li>
+            <li><code>paused_budget</code> stops accepting work + notify.</li>
+          </ul>
+          <p class="files">src/budget.ts · src/jevSpendContext.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 12 -->
+    <section class="block" id="memory">
+      <details>
+        <summary>12. Memory &amp; job states</summary>
+        <div class="body">
+          <table>
+            <tr><th>Status</th><th>Meaning</th></tr>
+            <tr><td>running</td><td>Coder slot held / agent at work</td></tr>
+            <tr><td>queued</td><td>Waiting for slot or dependency</td></tr>
+            <tr><td>pr_opened</td><td>Watching reviews/conflicts</td></tr>
+            <tr><td>pr_paused</td><td>Open but do not follow up (e.g. draft)</td></tr>
+            <tr><td>pr_closed</td><td>Merged/closed; block re-intake</td></tr>
+            <tr><td>needs_you</td><td>Human decision required</td></tr>
+            <tr><td>paused_budget</td><td>Cap hit</td></tr>
+            <tr><td>ignored_duplicate / ignored_noise / abandoned</td><td>Terminal skips</td></tr>
+          </table>
+          <p>Also: agentId, agentUrl, modelId, summary/blurb, stackId/stackLayer. Stale job clearer. Stack manifests separate under <code>stacks/</code>.</p>
+          <p class="files">src/ports.ts (JobRecord) · src/memory.ts · src/jobState.ts · src/staleJobs.ts · src/humanBrief.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 13 -->
+    <section class="block" id="operator">
+      <details>
+        <summary>13. Operator UI &amp; workspaces</summary>
+        <div class="body">
+          <ul>
+            <li>Local GUI on the plane — start/pause/stop accepting work, profile settings, stack cards, status.</li>
+            <li>Per-workspace keys (Cursor, Jev, Telegram, Slack webhook, tracker choice, maxConcurrentCoders, ciMode…).</li>
+            <li>Factory status with short GitHub title fetch timeouts (avoid UI hang).</li>
+          </ul>
+          <p class="files">src/operatorApi.ts · src/workspace.ts · src/factoryStatus.ts · src/githubTitles.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 14 -->
+    <section class="block" id="adapters">
+      <details>
+        <summary>14. Adapter catalog (today vs later)</summary>
+        <div class="body">
+          <table>
+            <tr><th>Port</th><th>Today</th><th>Later</th></tr>
+            <tr><td>TrackerPort</td><td>GitHub Issues · optional Jira API</td><td>Jira Automation → webhook</td></tr>
+            <tr><td>CoderPort</td><td>Cursor Cloud Agents (+ MCPs on agent)</td><td>Other hosted coder</td></tr>
+            <tr><td>NotifierPort</td><td>Telegram · Slack webhook · webhook · console</td><td>Slack OAuth channel/DM</td></tr>
+            <tr><td>CiPort</td><td>GitHub checks · permissive · judging wrapper</td><td>—</td></tr>
+            <tr><td>MemoryPort</td><td>Local <code>.data/</code></td><td>—</td></tr>
+            <tr><td>MeetingPort</td><td>Stub / frozen UC2</td><td>UC2 later</td></tr>
+          </table>
+          <p class="files">src/plugs.ts · src/resolveCoder.ts · src/ci.ts · src/githubCi.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 15 -->
+    <section class="block" id="frozen">
+      <details>
+        <summary>15. Frozen / out of the hot path</summary>
+        <div class="body">
+          <p><span class="tag frozen">UC2</span> Meetings extract/intake — not the active use case.</p>
+          <p><span class="tag">Ops next</span> Stable host · Slack OAuth · Jira Automation push · live S38 quality smoke.</p>
+          <p class="files">src/meeting.ts · src/meetingExtract.ts · src/meetingIntake.ts</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 16 -->
+    <section class="block" id="modules">
+      <details>
+        <summary>16. Module index (quick find)</summary>
+        <div class="body">
+          <table>
+            <tr><th>Area</th><th>Key files</th></tr>
+            <tr><td>Loop</td><td>runJob, processReview, processHumanReply, worker</td></tr>
+            <tr><td>Judgment</td><td>jev, jevAi, attentionRouter, ticketGrill</td></tr>
+            <tr><td>Quality</td><td>verifyContract, dod, defenseReview, reviewLessons, acceptance</td></tr>
+            <tr><td>Stacks</td><td>stack*, promoteStacks, githubStacks, stackMergeGuide</td></tr>
+            <tr><td>Concurrency</td><td>scheduler, slotLock, jobState</td></tr>
+            <tr><td>Coder</td><td>cloudAgentsCoder, coderModels, resolveCoder</td></tr>
+            <tr><td>Ask / brief</td><td>managerAsk, briefChatUnderstand, briefAnswer, stackPlanner</td></tr>
+            <tr><td>Ingress</td><td>githubWebhook, intake, reviewIntake, telegramInbox</td></tr>
+            <tr><td>Notify</td><td>notifier*, needsYou*, digest, briefing*</td></tr>
+            <tr><td>Ops UI</td><td>operatorApi, workspace, factoryStatus</td></tr>
+            <tr><td>Money</td><td>budget, jevSpendContext</td></tr>
+          </table>
+          <p>When you add a feature: update this page + the onion high-level if the shape of the system changed.</p>
+        </div>
+      </details>
+    </section>
+
+    <footer>
+      Living inventory — keep in sync with the codebase.
+      High-level: <a href="architecture-onion.html">architecture-onion.html</a>.
+    </footer>
+  </div>
+  <script>
+    const details = () => Array.from(document.querySelectorAll("section.block details"));
+    document.getElementById("openAll").onclick = () => details().forEach((d) => { d.open = true; });
+    document.getElementById("closeAll").onclick = () => details().forEach((d) => { d.open = false; });
+  </script>
+</body>
+</html>

@@ -7,14 +7,24 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - Budget: $100/month, $5/day guard, one coding job at a time until cost is known
 - Sandbox: **personal** GitHub + personal Cursor subscription
 - Roles: **manager** = this app (tickets, budget, notify); **coder** = Cloud Agents only
-- Tickets: `TrackerPort` — GitHub Issues now; **Jira later** as an adapter (same `Ticket` shape)
-- Design/tools: coder MCPs only (no DesignPort, no Figma fields in the control plane)
+- Tickets: `TrackerPort` — GitHub Issues today; company Jira via Automation→webhook (no org API key); personal Jira API optional
+- Notify: `NotifierPort` — Telegram today; Slack OAuth channel/DM later (webhook URL = personal only)
+- Coder: `CoderPort` — Cursor Cloud Agents today; other hosted coder later; MCPs on the coder adapter only
 - Jev = decision PA that protects coder time (no stepped Cloud Agent runs for efficiency)
 - Quality: DoD, review follow-ups, acceptance criteria, retry caps
 - Morning briefing: one short unprompted update (manual first, scheduled later)
 
 ## Current phase
-**UC1 brakes layers done** (grill + attention router + live GH-23→PR#24). Next: Slack inbound, hosting, or UC3 improvements — pick when ready. UC2 frozen. Parallelism stays serial.
+**UC1 personal path done** (GitHub Issues + Cursor Cloud Agents + Telegram; brakes, stacks, slots, Manager Ask, pre-PR quality in tree). Ops leftovers: **stable host** → Slack OAuth notify → Jira Automation push intake; live quality smoke (S38). UC2 frozen.
+
+## Plug decisions (locked 2026-11-04)
+- Architecture = **ports** (Tracker / Coder / Notifier / CI / Memory). Vendors are adapters — not the product identity.
+- **Jira company:** do **not** require org API token. Use **Jira Automation (or similar) → POST our intake webhook** with shared secret; scope = boards that enable the rule. Personal Atlassian API+JQL OK when you own the site.
+- **Slack company:** Slack **app + OAuth**; operator picks **channel or DM**. Incoming webhook URL = personal quick path only.
+- **Coder:** `CoderPort` today = Cursor Cloud Agents; other hosted coder later. MCPs stay on the coder adapter.
+- Docs: [architecture-onion.html](architecture-onion.html) (system diagram + onion), README + MCP_AND_PLUGS port-first.
+- **Next engineering:** host the plane on **Oracle Always Free** ([HOSTING.md](HOSTING.md)), then Slack OAuth notify, then Jira push intake.
+- **Matt skills:** grill / wayfinder / matt-pocock-code-review wired into brakes; architecture skill deferred UC3 — [MATT_SKILLS.md](MATT_SKILLS.md). Factory cron owns skill updates (~60d).
 
 ## Done
 - 2026-10-30: Core files: `ports.ts`, `runJob.ts`, `demo-run.ts`, `memory.ts`, `notifier.ts`, `briefing.ts`, `worker.ts`.
@@ -46,16 +56,20 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - [x] Slack NotifierPort (`SLACK_WEBHOOK_URL`)
 - [x] Proactive merge-conflict follow-up (job loop + 15m review poll) + submitted PR reviews in comment poll
 - [x] Real Jev live smoke via TypeSafe `/v1/systemone` + `JEV_API_KEY`
-- Deferred (out of UC1): Jira live smoke, Slack, stable host, UC2 meetings
+- Deferred (ops / next): stable host, Slack OAuth notify, Jira Automation push intake, live pre-PR quality smoke (S38), UC2 meetings
 
 ## Next exact step
-UC1 harden from Software-Factory “brakes” ideas (attention as scarce resource):
 1. [x] **Ticket grill** — Jev `grillTicket` before coder; `## Grill` → `needs_you`; human answer / `## Grill settled` skips re-grill
 2. [x] **Attention router** — `routeAttention` now|digest|silent **+ why**; digest stores reason; used by runJob / reviews / PR reconcile
-3. [x] **Live stress-test** — GH-23 → needs_you (Telegram now+why) → human answer resume → skip grill → Cloud Agent (`composer-2.5`) → [PR #24](https://github.com/McHardex/agent-sdlc/pull/24); pr_opened → digest+why. Hermetic: `tests/brakes.stress.integration.test.ts`. Next: Slack inbound / hosting / UC3 / parallelism later.
+3. [x] **Live stress-test** — GH-23 → needs_you (Telegram now+why) → human answer resume → skip grill → Cloud Agent (`composer-2.5`) → [PR #24](https://github.com/McHardex/agent-sdlc/pull/24); pr_opened → digest+why. Hermetic: `tests/brakes.stress.integration.test.ts`.
 4. [x] **Stacked PRs (orchestrator)** — Jev `chooseDeliveryShape` (default single); cheap planner → `stacks/<ticket>.json`; code layer 1 only; promote next on `ci_green` / merge; branch suffix `-sNN` on repo convention; brief/GUI show stack position.
 5. [x] **Stacked PR stress** — live S32 GH-42→PR#43; F15/F16 noted.
 6. [x] **Manager Ask (Cursor)** — replaces Gemini for stack plan + brief understand/answers; warm on boot; same Cursor key as coder; no heuristic — Ask down ⇒ wait/retry. Voice = type-only until STT plug.
+7. [x] **Pre-PR quality** — verify bands, Verification DoD, Manager Ask defense, context-rich review classify, review lessons, retry cap (hermetic tests; live S38 pending).
+8. [x] **Docs: ports-first architecture** — onion HTML system diagram + README / MCP_AND_PLUGS / CONTINUITY plug decisions.
+9. [ ] **Host the plane** — Oracle Always Free VM + HTTPS ([HOSTING.md](HOSTING.md)); public URL for webhooks.
+10. [ ] **Slack OAuth NotifierPort** — workspace install; channel or DM destination.
+11. [ ] **Jira Automation push intake** — no company API token required.
 
 ## Blockers
 - Cursor Cloud Agent unit cost still unknown
@@ -63,6 +77,10 @@ UC1 harden from Software-Factory “brakes” ideas (attention as scarce resourc
 - (cleared) Manager E2E GH-5 → PR #6; Cloud Agents API; UI proof PR #3
 
 ## Session log
+- 2026-11-04: Detailed architecture inventory HTML (full feature map) beside high-level onion.
+- 2026-11-04: Ports-first docs — architecture-onion system diagram; README/MCP_AND_PLUGS agnostic; locked Jira Automation push + Slack OAuth; next = host.
+- 2026-11-05: Matt Pocock skills subset installed (grill, wayfinder, matt-pocock-code-review, improve-codebase-architecture); multi-round grill + wayfinder gate + Spec/Standards defense; archpresent removed.
+- 2026-11-04: Pre-PR quality gates committed (verify/defense/review context/slot lock).
 - 2026-11-02: **GitHub native stacks required** — Stacks REST API + short `stack/GH-N/sNN-…` branches + base chain; JSON manifest is cache only. Reviews on stack PRs auto-follow-up; **no auto-merge** — Telegram merge guide (order + `gh`/UI steps).
 - 2026-11-02: Manager Ask — Cursor SDK local (`tools: []`) replaces Gemini for stack + brief; warm on boot; fail=wait.
 - 2026-11-02: Live S32 GH-42 → PR #43 stacked layer 1; Telegram now; L2 planned until CI green.

@@ -15,6 +15,18 @@ import {
 import { needsYouChoices } from "./needsYouChoices.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
+import {
+  currentGrillRound,
+  formatGrillRoundAsk,
+  MAX_GRILL_ROUNDS,
+  produceGrillRound,
+} from "./mattGrilling.ts";
+import {
+  formatWayfinderAsk,
+  produceWayfinderRound,
+  wayfinderSettledMarker,
+} from "./mattWayfinder.ts";
+import { ticketOneLiner } from "./humanBrief.ts";
 import { understandBriefChat } from "./briefChatUnderstand.ts";
 import {
   composeBriefContinueAckHtml,
@@ -414,16 +426,112 @@ export async function processHumanReply(
     ticketId,
     decisionOnly(prior?.detail ?? text),
   );
-  const priorWasGrill = Boolean(prior?.detail?.includes("## Grill"));
+  const priorDetail = prior?.detail ?? "";
+  const priorWasGrill = /##\s*Grill\b/i.test(priorDetail);
+  const humanAnswer = judged.note?.trim() || text;
+  const conversation = [priorDetail, "", "## Human answer", humanAnswer].join(
+    "\n",
+  );
+
+  const priorWasWayfinder = /##\s*Wayfinder\b/i.test(priorDetail);
+
+  // Multi-round Matt grilling: maybe another frontier round before coding.
+  if (priorWasGrill) {
+    const doneRounds = currentGrillRound(priorDetail);
+    const nextRound = Math.max(1, doneRounds) + 1;
+    if (nextRound <= MAX_GRILL_ROUNDS) {
+      const round = await produceGrillRound({
+        ticketText: baseTask,
+        conversation,
+        round: nextRound,
+      });
+      if (!round.frontierEmpty && round.roundMarkdown.trim()) {
+        const detail = [
+          conversation,
+          "",
+          formatGrillRoundAsk({
+            round: nextRound,
+            roundMarkdown: round.roundMarkdown,
+            decisionsSoFar: round.decisionsSoFar,
+            ticketPreview: ticketOneLiner(baseTask),
+          }),
+        ].join("\n");
+        await input.memory.saveJob({
+          eventId,
+          status: "needs_you",
+          detail,
+          createdAt: new Date().toISOString(),
+          ticketId,
+          repoUrl,
+          ...carryBrief(prior ?? job),
+        });
+        const ping = buildNeedsYouNotify({
+          ticketId,
+          ask: decisionOnly(detail),
+          taskPreview: ticketOneLiner(baseTask),
+          repoUrl,
+        });
+        await input.notifier.notify({
+          title: `Grill round ${nextRound}`,
+          body: ping.body,
+          ticketId,
+          choices: needsYouChoices(decisionOnly(detail)),
+        });
+        return { status: "grill_continue", detail: ticketId };
+      }
+    }
+  }
+
+  // Wayfinder: continue map until clear.
+  if (priorWasWayfinder) {
+    const map = await produceWayfinderRound({
+      ticketText: baseTask,
+      conversation,
+    });
+    if (!map.mapClear) {
+      const detail = [
+        conversation,
+        "",
+        formatWayfinderAsk({
+          mapMarkdown: map.mapMarkdown.trim() || "Still need decisions.",
+          ticketPreview: ticketOneLiner(baseTask),
+        }),
+      ].join("\n");
+      await input.memory.saveJob({
+        eventId,
+        status: "needs_you",
+        detail,
+        createdAt: new Date().toISOString(),
+        ticketId,
+        repoUrl,
+        ...carryBrief(prior ?? job),
+      });
+      const ping = buildNeedsYouNotify({
+        ticketId,
+        ask: decisionOnly(detail),
+        taskPreview: ticketOneLiner(baseTask),
+        repoUrl,
+      });
+      await input.notifier.notify({
+        title: "Wayfinder — more decisions",
+        body: ping.body,
+        ticketId,
+        choices: needsYouChoices(decisionOnly(detail)),
+      });
+      return { status: "wayfinder_continue", detail: ticketId };
+    }
+  }
+
   const codingText = [
     baseTask,
-    prior?.detail && prior.detail.includes("## Thread")
-      ? `\n${prior.detail.slice(prior.detail.indexOf("## Thread"))}`
+    priorDetail.includes("## Thread")
+      ? `\n${priorDetail.slice(priorDetail.indexOf("## Thread"))}`
       : "",
     "",
     "## Human answer",
-    judged.note?.trim() || text,
+    humanAnswer,
     priorWasGrill ? grillSettledMarker() : "",
+    priorWasWayfinder ? wayfinderSettledMarker() : "",
   ]
     .filter(Boolean)
     .join("\n");

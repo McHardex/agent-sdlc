@@ -34,7 +34,9 @@ Webhooks still return HTTP 200 when paused/stopped — we just don’t enqueue w
 - Telegram: needs-a-decision pings include ticket context + tap buttons when options are clear (plus Skip). Ask clarifying questions first if you need facts; type answers when buttons aren’t enough. While a job is **running**, your messages steer the same Cloud Agent. After a morning briefing (or when nothing is waiting), free-text / **voice** is understood first by a cheap Gemini step (`briefChatUnderstand`) — not Jev — then the manager answers, continues a PR, or asks which item. Status asks (“what’s running?”) use live factory status. Slack will reuse the same reply path later.
 - Coder models: discovered from your Cursor Cloud Agents account (`GET /v1/models`). Jev picks cheap / standard / strong per ticket; if discovery fails, Cursor’s own account default is used.
 - Coder mode: Jev chooses plan-first vs implement-directly per ticket (asks you only when unsure). You do not have to say “plan” or “agent.”
-- Ticket grill: before spending a Cloud Agent, Jev may ask one material product question (`## Grill`). Reply in Telegram (or buttons when options are clear). Your answer is appended as `## Human answer` and the grill is skipped on resume.
+- Ticket grill: when the ticket is foggy, Jev gates into **Matt grilling** — multi-round frontier questions over Telegram (`## Grill round N`) until the design tree is clear, then coding starts. Clear tickets skip grill.
+- Wayfinder: stacked delivery runs a **decision map** (`## Wayfinder`) before layer coding; reply until the map is clear.
+- See [MATT_SKILLS.md](./MATT_SKILLS.md).
 - Attention: Jev routes each result to **now** (interrupt), **digest** (morning briefing), or **silent**, and logs why. Digests keep that reason in the briefing.
 
 ## Prove a profile switch (optional)

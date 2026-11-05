@@ -51,7 +51,20 @@ import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { extractDecisionAsk, ticketOneLiner } from "./needsYouAsk.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
-import { formatGrillAsk, shouldSkipGrill } from "./ticketGrill.ts";
+import {
+  extractGrillQuestion,
+  formatGrillAsk,
+  shouldSkipGrill,
+} from "./ticketGrill.ts";
+import {
+  formatGrillRoundAsk,
+  produceGrillRound,
+} from "./mattGrilling.ts";
+import {
+  formatWayfinderAsk,
+  produceWayfinderRound,
+  shouldSkipWayfinder,
+} from "./mattWayfinder.ts";
 import { formatStackLayerTask } from "./stackBrief.ts";
 import {
   planStackLayers,
@@ -443,23 +456,33 @@ async function runJobBody(input: RunJobInput): Promise<{
     return result;
   }
 
-  // Layer 1 brake: ticket grill (async refinement) before spending a Cloud Agent.
+  // Layer 1 brake: Matt grilling (multi-round) when Jev says product fog.
   if (!shouldSkipGrill(text)) {
     const grill = await jev.grillTicket({
       text,
       priority: notifyPriority,
     });
-    log.info("job", "Ticket grill", {
+    log.info("job", "Ticket grill gate", {
       ticket: who,
       action: grill.action,
       reason: grill.reason,
     });
     if (grill.action === "ask") {
-      const question = extractDecisionAsk(text);
-      const result = await finish(
-        "needs_you",
-        formatGrillAsk(question, ticketOneLiner(text)),
-      );
+      const round = await produceGrillRound({
+        ticketText: text,
+        conversation: text,
+        round: 1,
+      });
+      const detail =
+        !round.frontierEmpty && round.roundMarkdown.trim()
+          ? formatGrillRoundAsk({
+              round: 1,
+              roundMarkdown: round.roundMarkdown,
+              decisionsSoFar: round.decisionsSoFar,
+              ticketPreview: ticketOneLiner(text),
+            })
+          : formatGrillAsk(extractGrillQuestion(text), ticketOneLiner(text));
+      const result = await finish("needs_you", detail);
       if (!isDrain) await drainOldestQueued(input);
       return result;
     }
@@ -604,6 +627,27 @@ async function runJobBody(input: RunJobInput): Promise<{
       reason: shape.reason,
     });
     if (shape.action === "stacked") {
+      // Wayfinder: decision map before spending stacked coder runs.
+      if (!shouldSkipWayfinder(text)) {
+        const map = await produceWayfinderRound({
+          ticketText: text,
+          conversation: text,
+        });
+        if (!map.mapClear) {
+          const detail = formatWayfinderAsk({
+            mapMarkdown:
+              map.mapMarkdown.trim() ||
+              "Clarify stacked destination and first decision before coding.",
+            ticketPreview: ticketOneLiner(text),
+          });
+          log.info("job", "Wayfinder gate — needs decisions", {
+            ticket: who,
+          });
+          const result = await finish("needs_you", detail);
+          if (!isDrain) await drainOldestQueued(input);
+          return result;
+        }
+      }
       const planner = input.stackPlanner ?? { plan: planStackLayers };
       try {
         const planned = await planner.plan({

@@ -1,0 +1,22 @@
+[Unit]
+Description=agent-sdlc control plane (Express + Inngest serve)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/agent-sdlc
+EnvironmentFile=/opt/agent-sdlc/.env
+# Ensure local tsx/node binaries are on PATH
+Environment=PATH=/opt/agent-sdlc/node_modules/.bin:/usr/bin:/bin
+ExecStart=/usr/bin/npx tsx src/index.ts
+Restart=always
+RestartSec=5
+# Soft hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

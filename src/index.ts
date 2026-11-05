@@ -5,6 +5,7 @@ import { inngest } from "./client.ts";
 import { ticketWorker, reviewWorker } from "./worker.ts";
 import { morningBriefing } from "./briefingWorker.ts";
 import { intakeWorker } from "./intakeWorker.ts";
+import { skillsUpdateWorker } from "./skillsUpdateWorker.ts";
 import {
   handleGithubWebhookEvent,
   verifyGithubSignature,
@@ -85,7 +86,13 @@ app.use(
   "/api/inngest",
   serve({
     client: inngest,
-    functions: [ticketWorker, reviewWorker, morningBriefing, intakeWorker],
+    functions: [
+      ticketWorker,
+      reviewWorker,
+      morningBriefing,
+      intakeWorker,
+      skillsUpdateWorker,
+    ],
   }),
 );
 

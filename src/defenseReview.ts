@@ -7,9 +7,14 @@ import { managerAskObject } from "./managerAsk.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
 import { log } from "./log.ts";
 import type { VerifyBand } from "./verifyContract.ts";
+import { skillPlaybookOrEmpty } from "./skillPlaybooks.ts";
 
 export const DefenseReviewSchema = z.object({
   clean: z.boolean(),
+  /** Spec-axis findings (ticket / acceptance mismatch). */
+  specFindings: z.array(z.string()).default([]),
+  /** Standards-axis findings (repo norms / smell baseline). */
+  standardsFindings: z.array(z.string()).default([]),
   /** Short actionable findings; empty when clean. */
   findings: z.array(z.string()).default([]),
   summary: z.string(),
@@ -92,15 +97,25 @@ export async function fetchPrReviewContext(prUrl: string): Promise<{
   };
 }
 
-const SYSTEM = [
-  "You are a defense code reviewer (fresh eyes). The coding agent already opened a PR.",
-  "Decide if this PR is clean enough to call ready for the human, or list concrete defects.",
-  "Focus on: mismatches vs the ticket, missing verification evidence, broken logic, dangerous mistakes.",
-  "Do NOT demand style nits, rename churn, or unrelated refactors.",
-  "For light/docs bands: only flag wrong content, missing Verification, or ticket mismatch.",
-  "Return JSON: { clean, findings[], summary }.",
-  "clean=true only when findings is empty.",
-].join("\n");
+function defenseSystem(band: VerifyBand): string {
+  const playbook = skillPlaybookOrEmpty("matt-pocock-code-review").slice(0, 5000);
+  return [
+    "You are a defense reviewer (fresh eyes). The coding agent already opened a PR.",
+    "Run matt-pocock-code-review axes against this PR — Spec and Standards — then aggregate.",
+    "Spec: does the diff match the ticket / acceptance / Verification claims?",
+    "Standards: repo coding docs if present; otherwise Fowler smell baseline from the playbook (repo docs win).",
+    "Do NOT demand style nits, rename churn, or unrelated refactors.",
+    band === "light"
+      ? "Verify band is light (docs/low risk): only flag wrong content, missing Verification, or ticket mismatch."
+      : "Verify band is heavy: be strict on Spec + Standards; flag broken logic and dangerous mistakes.",
+    "Return JSON: { clean, specFindings[], standardsFindings[], findings[], summary }.",
+    "Populate findings as the combined actionable list (spec + standards).",
+    "clean=true only when findings is empty.",
+    "",
+    "PLAYBOOK (matt-pocock-code-review):",
+    playbook || "(playbook unavailable — still use Spec + Standards axes)",
+  ].join("\n");
+}
 
 /**
  * Fresh-context defense review. On Ask failure, fail open with clean=false
@@ -125,14 +140,15 @@ export async function runDefenseReview(input: {
   const ctx = await fetchPrReviewContext(input.prUrl);
   try {
     const object = await managerAskObject({
-      system: SYSTEM,
+      system: defenseSystem(input.verifyBand),
       schema: DefenseReviewSchema,
       user: [
         input.ticketId ? `Ticket: ${input.ticketId}` : null,
         `Verify band: ${input.verifyBand}`,
         input.layerNote ? `Stack scope: ${input.layerNote}` : null,
+        "Fixed point: PR base / merge-base (review the PR diff only).",
         "",
-        "Ticket / task:",
+        "Ticket / task (Spec source):",
         input.task.slice(0, 4000),
         "",
         `PR: ${input.prUrl}`,
@@ -150,7 +166,17 @@ export async function runDefenseReview(input: {
         .filter(Boolean)
         .join("\n"),
     });
-    const findings = (object.findings ?? []).map((f) => f.trim()).filter(Boolean);
+    const spec = (object.specFindings ?? []).map((f) => f.trim()).filter(Boolean);
+    const standards = (object.standardsFindings ?? [])
+      .map((f) => f.trim())
+      .filter(Boolean);
+    const combined = (object.findings ?? [])
+      .map((f) => f.trim())
+      .filter(Boolean);
+    const findings =
+      combined.length > 0
+        ? combined
+        : [...spec.map((f) => `Spec: ${f}`), ...standards.map((f) => `Standards: ${f}`)];
     const clean = object.clean && findings.length === 0;
     log.info("defense", "Defense review finished", {
       ticket: input.ticketId ?? null,

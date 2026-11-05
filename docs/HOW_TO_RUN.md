@@ -38,7 +38,7 @@ npx tsx src/notifySink.ts
 | `SLACK_WEBHOOK_URL` | Slack incoming webhook (preferred alerts) |
 | `NOTIFY_WEBHOOK_URL` | Generic ping (or `http://127.0.0.1:8788/notify` + notifySink) |
 | `GITHUB_WEBHOOK_SECRET` | GitHub HMAC — webhooks primary; 15m cron still polls as backup |
-| *(MCPs)* | Enable on Cloud Agents in Cursor (Figma, etc.) — not configured here |
+| *(MCPs)* | Enable on the coder (Cloud Agents) in Cursor — not configured in this app |
 | `JEV_API_KEY` | **Required** — TypeSafe console API key (`apikey_…`); no rules fallback |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` (default `info`) |
 | `STALE_RUNNING_MS` | Auto-abandon stuck `running` (default 40m) |
@@ -111,13 +111,15 @@ Copy the printed `https://….trycloudflare.com` URL.
 
 When the free tunnel URL changes (new `cloudflared` run), update the GitHub payload URL. Manual intake (`npx tsx src/intake.ts`) still works anytime.
 
-### Later: real host
+### Production host (always-on, free)
 
-Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/webhook`).
+Do **not** use Vercel/Netlify/Firebase for this app — they go idle or are serverless; webhooks need **24/7**.
+
+See **[HOSTING.md](./HOSTING.md)** — Oracle Cloud Always Free VM + HTTPS + Inngest Cloud. Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/webhook`).
 
 ## Deferred (not UC1)
 
-- Jira live smoke (adapter ready)
-- Slack / stable host
+- Jira Automation push intake (needs host URL first)
+- Slack OAuth notify (needs host URL first)
 - Meetings (UC2) — frozen until asked
 

@@ -38,11 +38,13 @@ export function formatVerifyBrief(band: VerifyBand): string {
   }
   return [
     "## Verify band: heavy (code / higher risk)",
-    "Before opening the PR:",
-    "1. Run the project’s normal checks (prefer `npm test` / `npx vitest run` / typecheck — use what this repo uses).",
-    "2. Paste command + pass/fail into the PR ## Verification section.",
-    "3. Re-read your diff against the ticket; fix anything off before opening the PR.",
-    "Do not open the PR claiming success if checks failed.",
+    "Before opening the PR — run matt-pocock-code-review on your own work (you stay in this loop; do not ask the human):",
+    "1. Run the project’s normal checks (`npm test` / `npx vitest run` / typecheck — whatever this repo uses).",
+    "2. Spec axis: does the diff match the ticket and acceptance criteria? Fix until yes.",
+    "3. Standards axis: match repo coding docs if present; otherwise avoid Fowler smells (long methods, shotgun surgery, etc.). Fix until yes.",
+    "4. Only when Spec + Standards are clean AND checks pass: open the PR.",
+    "5. Fill ## Verification with commands + Spec/Standards self-check summary.",
+    "Do not open the PR until that review loop is clean. Do not ping the human for review findings — fix them yourself.",
   ].join("\n");
 }
 
