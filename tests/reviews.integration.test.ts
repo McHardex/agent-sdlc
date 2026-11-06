@@ -3,7 +3,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { findJobByPrUrl, latestJobByPrUrl } from "../src/jobState.ts";
+import { POST_PR_AUTO_EVENT_PREFIX } from "../src/postPrAutomatedCap.ts";
 import { processReview } from "../src/processReview.ts";
+import { MAX_POST_PR_AUTOMATED_FOLLOW_UPS } from "../src/runJob/types.ts";
 import type { CloudAgentCoderPort, JobRecord } from "../src/ports.ts";
 import type { PrMergeState } from "../src/githubPrMerge.ts";
 import {
@@ -237,6 +239,47 @@ describe("processReview", () => {
       expect(ctx.commenterLogin).toBe("cursor[bot]");
       expect(ctx.changedFiles).toEqual(["src/ui.ts"]);
       expect(ctx.diffSummary).toBe("diff here");
+    });
+  });
+
+  it("stops automated review follow-ups when post-PR cap is exhausted", async () => {
+    await withIsolatedData(async () => {
+      const { coder, followUps } = countingCoder();
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "1",
+        status: "pr_opened",
+        detail: PR,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-cap",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        agentId: "bc-7",
+      });
+      for (let i = 0; i < MAX_POST_PR_AUTOMATED_FOLLOW_UPS; i++) {
+        await memory.saveJob({
+          eventId: `${POST_PR_AUTO_EVENT_PREFIX}seed-${i}`,
+          status: "ignored_duplicate",
+          detail: PR,
+          createdAt: `2026-01-01T00:0${i}:00.000Z`,
+        });
+      }
+
+      const result = await processReview({
+        comment: "Please rename the button label",
+        commentId: "issue:cap",
+        prUrl: PR,
+        repoUrl: "https://github.com/a/b.git",
+        branch: "agent/7",
+        judge: judgeWithNotify(scriptedJudge(), () => "now"),
+        coder,
+        memory,
+        notifier: notifierStub(),
+        getMergeState: async () => openMerge(),
+        fetchReviewContext: emptyReviewCtx,
+      });
+      expect(result.status).toBe("post_pr_cap_exceeded");
+      expect(followUps()).toBe(0);
     });
   });
 

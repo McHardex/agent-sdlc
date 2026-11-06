@@ -21,6 +21,11 @@ import { resolveCloudAgentUrl } from "../cloudAgentUrl.ts";
 import { understandBriefChat } from "../briefChatUnderstand.ts";
 import { log } from "../log.ts";
 import {
+  isGitHubPrUrl,
+  notifySimplePostPrCapExceeded,
+  postPrCoderFollowUp,
+} from "../postPrAutomatedCap.ts";
+import {
   carryBrief,
   latestJob,
   repoForTicket,
@@ -172,7 +177,7 @@ function summarizeFactoryLive(jobs: JobRecord[], focusTicketId?: string): string
   if (focus) {
     lines.push(
       `Focus ticket ${focus.ticketId}: status=${focus.status}` +
-        (focus.detail?.startsWith("http") ? ` detail=${focus.detail}` : ""),
+        (isGitHubPrUrl(focus.detail) ? ` detail=${focus.detail}` : ""),
     );
   }
   return lines.join("\n");
@@ -211,8 +216,8 @@ async function continueBriefPr(input: {
   });
   const prUrl =
     (live?.status === "pr_opened" || live?.status === "pr_paused") &&
-    live.detail.startsWith("http")
-      ? live.detail
+    isGitHubPrUrl(live.detail)
+      ? live.detail.trim()
       : item.prUrl;
   const instruction = (input.note?.trim() || input.text).slice(0, 800);
 
@@ -230,19 +235,36 @@ async function continueBriefPr(input: {
   }
 
   try {
-    await input.coder.followUp({
-      repoUrl,
-      branch,
-      comment: [
-        "Human follow-up from brief chat:",
-        instruction,
-        "",
-        "Continue on this PR branch. Do not open a second PR.",
-      ].join("\n"),
-      ...(agentId ? { agentId } : {}),
-      ...(prUrl ? { prUrl } : {}),
-      ...(input.modelId ? { modelId: input.modelId } : {}),
+    const followResult = await postPrCoderFollowUp({
+      memory: input.memory,
+      coder: input.coder,
+      source: input.source,
+      eventTag: `brief-${ticketId}`,
+      ticketId,
+      followUp: {
+        repoUrl,
+        branch,
+        comment: [
+          "Human follow-up from brief chat:",
+          instruction,
+          "",
+          prUrl
+            ? "Continue on this PR. Do not open a second PR."
+            : "Continue on this branch. Open a PR when the work is ready.",
+        ].join("\n"),
+        ...(agentId ? { agentId } : {}),
+        ...(prUrl ? { prUrl } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+      },
     });
+    if (!followResult.ok) {
+      return notifySimplePostPrCapExceeded({
+        notifier: input.notifier,
+        ticketId,
+        used: followResult.used,
+        cap: followResult.cap,
+      });
+    }
 
     if (prUrl) {
       await input.memory.saveJob({

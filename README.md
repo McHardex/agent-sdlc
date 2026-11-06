@@ -69,7 +69,7 @@ Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [arc
 1. **Ticket Intake** — pulls new labeled tickets into the worker so coding can start (label, webhook, or poll).  
 2. **Judge** — code, ask you, or noise; may open **Grill** (stress-test the plan) or **Wayfinder** (decision map until the way is clear).  
 3. **Code path** — **Cloud Agent seat** (limited seats for Cloud Agents, like chairs at a table) → **Cloud Agent Coder** (hosted Cursor Cloud Agent) writes code → **pre-PR Matt review** (heavy only: required phase in the coding brief — implement → checks → `matt-pocock-code-review` Spec+Standards with playbook embedded → fix loop → Verification → **open PR last**; `runJob` logs `prePrMattRequired`; **no Manager LLM**). Light/docs tickets and Judge **P2** priority skip that phase ([MATT_SKILLS.md](docs/MATT_SKILLS.md)).  
-4. **Quality** — **PR Readiness Check** (real URL, acceptance criteria, and Verification in the body) + **post-PR Manager LLM quality gate** (same Matt Spec+Standards axes, fresh eyes; unchanged and separate) + CI; a few retries, then `needs_you`.  
+4. **Quality** — **PR Readiness Check** (real URL, acceptance criteria, and Verification in the body) + **post-PR Manager LLM quality gate** (same Matt Spec+Standards axes, fresh eyes; unchanged and separate) + CI; a few retries, then `needs_you`. After a PR exists, automated coder follow-ups (quality gate, review webhooks, brief continue) share **3 per PR URL** (`postPrAutomatedCap.ts` — see [MATT_SKILLS.md](docs/MATT_SKILLS.md)); pre-PR work and human **steer** are uncapped.  
 5. **Notify** — ready / needs-you / digest.
 
 ## What is wired today

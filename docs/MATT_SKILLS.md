@@ -27,7 +27,7 @@ Heavy / risky ticket (verify band = heavy):
     → fill ## Verification
     → open PR last (cannot declare done without it)
     → PR Readiness Check
-    → post-PR Manager quality gate (Spec + Standards on PR diff; up to 3 review-fix rounds)  ← post-PR only
+    → post-PR Manager quality gate (Spec + Standards on PR diff; up to 3 review-fix rounds; each fix counts toward shared cap)  ← post-PR only
     → CiPort observe (fail → coder followUp; pending OK)
     → ready / NotifierPort
 
@@ -42,7 +42,9 @@ Light / docs ticket (verify band = light):
 | Layer | Who | When | Gate |
 |---|---|---|---|
 | **Pre-PR in-agent** | **Cloud Agent Coder** only (no Manager LLM) | Before the PR opens | Heavy/risky only — `REQUIRED PHASE` in `formatVerifyBrief` (`verifyContract.ts`). Playbook embedded in the brief; agent runs the skill on its own diff. `runJob` appends the brief and logs `prePrMattRequired`. Opening the PR is the last step. Light/docs skip. |
-| **Post-PR quality gate** | **Manager LLM** + Matt playbook | After PR Readiness Check; before CiPort + ready | Spec+Standards on PR diff via `runPostPrQualityGateWithFixes` (`qualityGate.ts`; max 3 review-fix rounds). Then `CiPort` observe in `runJob.ts`. Separate from the in-agent loop. |
+| **Post-PR quality gate** | **Manager LLM** + Matt playbook | After PR Readiness Check; before CiPort + ready | Spec+Standards on PR diff via `runPostPrQualityGateWithFixes` (`runJob/postPrQualityGate.ts` → `runQualityGate`; max **3 review-fix rounds**, at most **2** automated coder fixes when rounds exhaust on findings). Fix follow-ups use `postPrCoderFollowUp` (shared cap). Then `CiPort` observe in `runJob.ts`. Separate from the in-agent loop. |
+
+**Shared post-PR automated follow-up budget:** once a GitHub PR exists, at most **`MAX_POST_PR_AUTOMATED_FOLLOW_UPS` (3)** automated `coder.followUp` calls **per PR URL** across quality-gate fixes, review webhook follow-ups, brief-chat continue, and steer-fallback — counted in memory (`postPrAutomatedCap.ts`, `post-pr-auto:` rows). Pre-PR coding (in-agent Matt, steer on a branch without a PR URL) is **not** capped. PR Readiness / CI / conflict fix loops inside `runJob` still use the outer coder-attempt cap, not this counter. When the shared cap is exhausted → `needs_you` / notify; human **steer** on an active agent is uncapped.
 
 **Hard rule:** pre-PR Matt is part of the coding effort itself. There is no Manager harness call and no `qualityGate` invocation before the PR opens.
 
@@ -64,5 +66,5 @@ Inngest cron `skills-update-check` (~monthly) + ~60-day interval guard calls `np
 
 - `src/mattGrilling.ts` · `src/mattWayfinder.ts` · `src/skillPlaybooks.ts`  
 - `src/verifyContract.ts` (`formatVerifyBrief`, `requiresPrePrMattReview`) · `src/runJob.ts` (appends brief, logs `prePrMattRequired`) · `src/runJob/postPrQualityGate.ts` · `src/cloudAgentCoder.ts` (heavy: `autoCreatePR` off until Matt, then open-PR follow-up)  
-- `src/qualityGate.ts` · `src/prReadinessCheck.ts` (post-PR gate + CiPort in `runJob.ts`)  
+- `src/postPrAutomatedCap.ts` · `src/qualityGate.ts` · `src/prReadinessCheck.ts` (shared post-PR follow-up cap + gate + CiPort in `runJob.ts`)  
 - `src/skillsUpdate.ts` · `src/skillsUpdateWorker.ts`  

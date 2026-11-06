@@ -31,6 +31,10 @@ import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { listStackedPrManifests, stackedPrPositionLabel } from "./stackedPrs.ts";
 import { completeTaskSummary } from "./humanBrief.ts";
 import type { JobRecord } from "./ports.ts";
+import {
+  isGitHubPrUrl,
+  postPrAutomatedCapSummary,
+} from "./postPrAutomatedCap.ts";
 import { log } from "./log.ts";
 import { OPERATOR_HTML } from "./operatorUi.ts";
 
@@ -59,7 +63,8 @@ async function statusPayload() {
   const workspace = await getActiveWorkspace();
   const plugs = await describePlugs();
   const settings = await getEffectiveSettings();
-  const jobs = compactJobRecords(await memory.listJobs()).sort((a, b) =>
+  const allJobs = await memory.listJobs();
+  const jobs = compactJobRecords(allJobs).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
   const stacks = await listStackedPrManifests();
@@ -67,8 +72,9 @@ async function statusPayload() {
 
   const latestJobs = jobs.slice(0, 40);
   const recentJobs = latestJobs.map((job) => {
-    const prUrl = /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(job.detail)
-      ? job.detail
+    const prUrl = isGitHubPrUrl(job.detail) ? job.detail : null;
+    const postPrAutomatedCap = prUrl
+      ? postPrAutomatedCapSummary(allJobs, prUrl)
       : null;
     const agentUrl = resolveCloudAgentUrl(job) ?? null;
     const stack = job.ticketId ? stackByTicket.get(job.ticketId) : undefined;
@@ -94,6 +100,7 @@ async function statusPayload() {
       priority: job.priority ?? null,
       createdAt: job.createdAt,
       prUrl,
+      postPrAutomatedCap,
       agentId: job.agentId ?? null,
       agentUrl,
       stackLabel,

@@ -11,7 +11,10 @@ import type { runQualityGate } from "../qualityGate.ts";
 /** Hard cap so a flaky Cloud Agent Coder cannot burn the daily budget. */
 export const MAX_CLOUD_AGENT_CODER_ATTEMPTS = 3;
 
-/** Post-PR Spec+Standards review→fix→re-review rounds (Manager quality gate). */
+/** Re-export — canonical definition lives in postPrAutomatedCap.ts. */
+export { MAX_POST_PR_AUTOMATED_FOLLOW_UPS } from "../postPrAutomatedCap.ts";
+
+/** Post-PR Manager Spec+Standards review→fix→re-review rounds (independent of follow-up count). */
 export const MAX_POST_PR_QUALITY_GATE_ROUNDS = 3;
 
 /** @deprecated use MAX_CLOUD_AGENT_CODER_ATTEMPTS */

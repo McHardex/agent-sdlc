@@ -20,6 +20,11 @@ import { log } from "./log.ts";
 import { handleBriefFollowUp } from "./processHumanReply/briefFollowUp.ts";
 import { tryGrillOrWayfinderContinue } from "./processHumanReply/resumeGates.ts";
 import {
+  isGitHubPrUrl,
+  notifySimplePostPrCapExceeded,
+  postPrCoderFollowUp,
+} from "./postPrAutomatedCap.ts";
+import {
   carryBrief,
   claimedRunningJobs,
   latestJob,
@@ -301,14 +306,30 @@ export async function processHumanReply(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (job?.branch && repoUrl) {
-        await input.coder.followUp({
-          repoUrl,
-          branch: job.branch,
-          comment: steerText,
-          agentId,
-          ...(job.detail.startsWith("http") ? { prUrl: job.detail } : {}),
-          ...(input.modelId ? { modelId: input.modelId } : {}),
+        const prUrl = isGitHubPrUrl(job.detail) ? job.detail.trim() : undefined;
+        const followResult = await postPrCoderFollowUp({
+          memory: input.memory,
+          coder: input.coder,
+          source: input.source,
+          eventTag: `steer-fallback-${ticketId}`,
+          ticketId,
+          followUp: {
+            repoUrl,
+            branch: job.branch,
+            comment: steerText,
+            agentId,
+            ...(prUrl ? { prUrl } : {}),
+            ...(input.modelId ? { modelId: input.modelId } : {}),
+          },
         });
+        if (!followResult.ok) {
+          return notifySimplePostPrCapExceeded({
+            notifier: input.notifier,
+            ticketId,
+            used: followResult.used,
+            cap: followResult.cap,
+          });
+        }
         await input.memory.saveJob({
           eventId,
           status: "running",

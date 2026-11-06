@@ -239,6 +239,7 @@ export async function runCoderAttemptLoop(
         opened,
         repoUrl,
         coder,
+        memory,
         qualityGate: qualityGateFn,
         ...(modelId ? { modelId } : {}),
         ...(runJobInput.fetchPrBody ? { fetchPrBody: runJobInput.fetchPrBody } : {}),

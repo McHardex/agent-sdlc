@@ -5,7 +5,7 @@ import {
   runPostPrQualityGateWithFixes,
 } from "../src/runJob/postPrQualityGate.ts";
 import { MAX_POST_PR_QUALITY_GATE_ROUNDS } from "../src/runJob/types.ts";
-import { fakeCoder, fakeStartTaskResult } from "./helpers.ts";
+import { fakeCoder, fakeStartTaskResult, memoryStub } from "./helpers.ts";
 
 describe("qualityGateFindingCount / isPostPrQualityGateClean", () => {
   it("counts spec and standards axes", () => {
@@ -51,6 +51,7 @@ describe("runPostPrQualityGateWithFixes", () => {
       verifyBand: "light",
       opened,
       repoUrl: "https://github.com/o/r.git",
+      memory: memoryStub(),
       coder: { ...fakeCoder(), followUp },
       qualityGate: async () => {
         reviews += 1;
@@ -93,6 +94,7 @@ describe("runPostPrQualityGateWithFixes", () => {
       verifyBand: "heavy",
       opened,
       repoUrl: "https://github.com/o/r.git",
+      memory: memoryStub(),
       coder: { ...fakeCoder(), followUp },
       qualityGate: async () => ({
         clean: false,

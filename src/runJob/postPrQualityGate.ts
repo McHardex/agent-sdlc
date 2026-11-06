@@ -1,4 +1,9 @@
-import type { CloudAgentCoderPort, StartTaskResult } from "../ports.ts";
+import type {
+  CloudAgentCoderPort,
+  MemoryPort,
+  StartTaskResult,
+} from "../ports.ts";
+import { postPrCoderFollowUp } from "../postPrAutomatedCap.ts";
 import {
   formatQualityGateFollowUp,
   runQualityGate,
@@ -43,7 +48,7 @@ export type PostPrQualityGateResult =
 /**
  * Post-PR Matt Spec+Standards (Manager LLM fresh eyes on PR diff).
  * Review → coder fix on same PR → re-review until clean or round cap.
- * Pre-PR in-agent Matt is uncapped on the Cloud Agent side — this cap applies here only.
+ * Fix follow-ups share the per-PR automated cap via postPrCoderFollowUp.
  */
 export async function runPostPrQualityGateWithFixes(input: {
   who: string;
@@ -55,6 +60,7 @@ export async function runPostPrQualityGateWithFixes(input: {
   repoUrl: string;
   modelId?: string;
   coder: CloudAgentCoderPort;
+  memory: MemoryPort;
   qualityGate?: typeof runQualityGate;
   fetchPrBody?: (prUrl: string) => Promise<string>;
 }): Promise<PostPrQualityGateResult> {
@@ -110,14 +116,37 @@ export async function runPostPrQualityGateWithFixes(input: {
       };
     }
 
-    await input.coder.followUp({
-      repoUrl: input.repoUrl,
-      branch: opened.branch,
-      comment: formatQualityGateFollowUp(lastReview),
-      ...(opened.agentId ? { agentId: opened.agentId } : {}),
-      prUrl: opened.prUrl,
-      ...(input.modelId ? { modelId: input.modelId } : {}),
+    const prUrl = opened.prUrl!;
+    const summary =
+      lastReview.findings.join("; ") || lastReview.summary || "not clean";
+
+    const followResult = await postPrCoderFollowUp({
+      memory: input.memory,
+      coder: input.coder,
+      source: "quality-gate",
+      eventTag: `${input.who}-r${round}`,
+      ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+      followUp: {
+        repoUrl: input.repoUrl,
+        branch: opened.branch,
+        comment: formatQualityGateFollowUp(lastReview),
+        ...(opened.agentId ? { agentId: opened.agentId } : {}),
+        prUrl,
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+      },
     });
+
+    if (!followResult.ok) {
+      return {
+        ok: false,
+        reason: `Post-PR automated follow-up cap reached before another quality-gate fix: ${summary}`,
+        opened,
+        lastReview,
+        reviewRounds: round,
+        followUpCount,
+      };
+    }
+
     followUpCount += 1;
 
     ({ opened } = await syncOpenedPrBody({

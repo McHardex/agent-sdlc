@@ -79,6 +79,8 @@ After a fresh PR open, the job loop also checks mergeable state and asks the cod
 | **Pre-PR in-agent** | Cloud Agent Coder only | Heavy/risky verify band: `runJob` appends `formatVerifyBrief(heavy)` — required sequence implement → self-checks → `matt-pocock-code-review` Spec+Standards (playbook embedded) → fix loop → Verification → **open PR last**. Logs `prePrMattRequired`. Light/docs skip. **No Manager LLM.** |
 | **Post-PR quality gate** | Manager LLM | After the PR opens — same Spec+Standards axes (`qualityGate.ts`). Unchanged and separate from the in-agent loop. |
 
+After a GitHub PR exists, automated `followUp` calls from the quality gate, review intake, and brief continue share **`MAX_POST_PR_AUTOMATED_FOLLOW_UPS` (3) per PR URL** (`src/postPrAutomatedCap.ts`). Pre-PR coding and human steer on an active agent are not counted. Details: [MATT_SKILLS.md](./MATT_SKILLS.md).
+
 Hermetic coverage: `tests/verifyContract.unit.test.ts` (asserts required phase + open-PR-last for heavy). Details: [MATT_SKILLS.md](./MATT_SKILLS.md).
 
 ## Morning digest anytime

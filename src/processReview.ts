@@ -12,6 +12,10 @@ import { fetchPrReviewContext } from "./qualityGate.ts";
 import { maybeAppendReviewLesson } from "./reviewLessons.ts";
 import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
+import {
+  handleReviewPostPrCapExceeded,
+  postPrCoderFollowUp,
+} from "./postPrAutomatedCap.ts";
 import { log } from "./log.ts";
 
 export type ProcessReviewInput = {
@@ -265,13 +269,39 @@ async function processReviewBody(
     },
   );
 
-  await coder.followUp({
-    repoUrl: followRepo,
-    branch: followBranch,
-    comment,
-    ...(agentId ? { agentId } : {}),
-    ...(prUrl ? { prUrl } : {}),
+  const followResult = await postPrCoderFollowUp({
+    memory,
+    coder,
+    source: "review",
+    eventTag: commentId || (isConflict ? "conflict" : "comment"),
+    ...(latestAny?.ticketId ? { ticketId: latestAny.ticketId } : {}),
+    followUp: {
+      repoUrl: followRepo,
+      branch: followBranch,
+      comment,
+      ...(agentId ? { agentId } : {}),
+      ...(prUrl ? { prUrl } : {}),
+    },
   });
+
+  if (!followResult.ok) {
+    return handleReviewPostPrCapExceeded({
+      memory,
+      notifier,
+      judge,
+      priority: decision.priority,
+      used: followResult.used,
+      cap: followResult.cap,
+      commentId,
+      comment,
+      prUrl,
+      followRepo,
+      followBranch,
+      agentId,
+      ticketId: latestAny?.ticketId,
+      priorForCtx,
+    });
+  }
 
   // Recurring valid nits → factory lessons (best-effort; never blocks follow-up).
   if (!isConflict) {
