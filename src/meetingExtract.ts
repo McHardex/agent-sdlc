@@ -1,6 +1,6 @@
 /**
  * Pull coding action items out of meeting notes.
- * Rules today; Jev can replace this later.
+ * Rules today; Judge can replace this later.
  */
 import type { MeetingNote, Ticket } from "./ports.ts";
 
@@ -31,7 +31,7 @@ export function extractActionLines(body: string): string[] {
 
 export function meetingToTickets({
   note,
-  repoUrl = process.env.JIRA_DEFAULT_REPO_URL?.trim() || DEFAULT_REPO,
+  repoUrl = process.env.TRACKER_DEFAULT_REPO_URL?.trim() || DEFAULT_REPO,
 }: {
   note: MeetingNote;
   repoUrl?: string;

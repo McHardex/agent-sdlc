@@ -1,5 +1,5 @@
 /**
- * Layer 4 — Memory: compaction, PR reconcile (hard close + Jev watch/pause), budget.
+ * Layer 4 — Memory: compaction, PR reconcile (hard close + Judge watch/pause), budget.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -15,9 +15,9 @@ import {
 } from "../src/budget.ts";
 import type { JobRecord } from "../src/ports.ts";
 import {
-  jevWithPrJudge,
+  judgeWithPrJudge,
   memoryStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -86,7 +86,7 @@ describe("compactJobRecords", () => {
 });
 
 describe("reconcilePullRequests", () => {
-  it("hard-closes merged/closed PRs without asking Jev", async () => {
+  it("hard-closes merged/closed PRs without asking Judge", async () => {
     const memory = memoryStub();
     await memory.saveJob({
       eventId: "1",
@@ -100,14 +100,13 @@ describe("reconcilePullRequests", () => {
     });
 
     let jevCalled = false;
-    const jev = jevWithPrJudge(scriptedJev(), () => {
+    const judge = judgeWithPrJudge(scriptedJudge(), () => {
       jevCalled = true;
       return { action: "watch", reason: "should-not-run" };
     });
 
     const result = await reconcilePullRequests({
-      memory,
-      jev,
+      memory, judge,
       getMergeState: async () =>
         openState({ state: "closed", merged: true }),
     });
@@ -123,7 +122,7 @@ describe("reconcilePullRequests", () => {
     ).toBeUndefined();
   });
 
-  it("asks Jev to pause draft PRs (no review follow-ups)", async () => {
+  it("asks Judge to pause draft PRs (no review follow-ups)", async () => {
     const memory = memoryStub();
     await memory.saveJob({
       eventId: "1",
@@ -137,7 +136,7 @@ describe("reconcilePullRequests", () => {
 
     const result = await reconcilePullRequests({
       memory,
-      jev: scriptedJev(),
+      judge: scriptedJudge(),
       getMergeState: async () =>
         openState({ draft: true, prUrl: "https://github.com/a/b/pull/8", number: 8 }),
     });
@@ -166,7 +165,7 @@ describe("reconcilePullRequests", () => {
 
     const result = await reconcilePullRequests({
       memory,
-      jev: scriptedJev(),
+      judge: scriptedJudge(),
       getMergeState: async () =>
         openState({ draft: false, prUrl: "https://github.com/a/b/pull/9", number: 9 }),
     });
@@ -187,7 +186,7 @@ describe("reconcilePullRequests", () => {
 
     await reconcilePullRequests({
       memory,
-      jev: scriptedJev(),
+      judge: scriptedJudge(),
       getMergeState: async () => null,
     });
 

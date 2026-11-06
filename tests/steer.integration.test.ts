@@ -1,15 +1,15 @@
 /**
- * Mid-run steer + ASK_HUMAN parse + Jev model pick.
+ * Mid-run steer + ASK_HUMAN parse + Judge model pick.
  */
 import { describe, expect, it } from "vitest";
-import { parseAskHuman } from "../src/cloudAgentsCoder.ts";
+import { parseAskHuman } from "../src/cloudAgentCoder.ts";
 import { processHumanReply } from "../src/processHumanReply.ts";
 import { buildNeedsYouNotify } from "../src/needsYouNotify.ts";
 import {
   fakeCoder,
   memoryStub,
   notifierStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -35,7 +35,7 @@ describe("buildNeedsYouNotify", () => {
       ].join("\n"),
       taskPreview: [
         "## Goal",
-        "Live interactive stress for stacked delivery + Manager Ask planner.",
+        "Live interactive stress for stacked delivery + Manager LLM planner.",
         "",
         "## Preference to confirm (grill)",
         "Prefer brand blue for the signup CTA button, label Sign up.",
@@ -89,7 +89,7 @@ describe("processHumanReply steer", () => {
         text: "Use the shared Button component",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier: notifierStub(),
         coder,
       });
@@ -125,7 +125,7 @@ describe("processHumanReply steer", () => {
         text: "green",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier: notifierStub(),
         coder,
         judgmentOverride: {
@@ -144,9 +144,9 @@ describe("processHumanReply steer", () => {
 });
 
 describe("chooseCoderModel", () => {
-  it("maps Jev band onto allowlisted model ids", async () => {
-    const jev = scriptedJev();
-    const pick = await jev.chooseCoderModel({
+  it("maps Judge band onto allowlisted model ids", async () => {
+    const judge = scriptedJudge();
+    const pick = await judge.chooseCoderModel({
       text: "Fix a typo in the README",
       allowlist: {
         cheap: "composer-2",
@@ -162,17 +162,17 @@ describe("chooseCoderModel", () => {
 
 describe("chooseCoderMode", () => {
   it("picks agent for clear small work and plan for heavy work", async () => {
-    const jev = scriptedJev();
+    const judge = scriptedJudge();
     await expect(
-      jev.chooseCoderMode({ text: "Fix typo in README" }),
+      judge.chooseCoderMode({ text: "Fix typo in README" }),
     ).resolves.toMatchObject({ action: "agent" });
     await expect(
-      jev.chooseCoderMode({
+      judge.chooseCoderMode({
         text: "Architect a multi-step redesign with Figma",
       }),
     ).resolves.toMatchObject({ action: "plan" });
     await expect(
-      jev.chooseCoderMode({
+      judge.chooseCoderMode({
         text: "Unsure which approach — how should we tackle this?",
       }),
     ).resolves.toMatchObject({ action: "needs_you" });

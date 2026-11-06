@@ -3,14 +3,13 @@ import {
   answerBriefQuestion,
   wantsBriefOverview,
 } from "../src/briefAnswer.ts";
-import { formatBriefReplyHtml } from "../src/briefFollowUpCompose.ts";
 import { withIsolatedData } from "./helpers.ts";
 
 describe("answerBriefQuestion", () => {
-  it("falls back to a spaced explanation without dumping a PR wall", async () => {
+  it("returns a safe unavailable note when Manager LLM key is missing", async () => {
     await withIsolatedData(async () => {
-      const prev = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-      delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+      const prev = process.env.CLOUD_AGENT_CODER_API_KEY;
+      delete process.env.CLOUD_AGENT_CODER_API_KEY;
       try {
         const body = await answerBriefQuestion({
           humanText: "Explain this ticket further",
@@ -24,19 +23,13 @@ describe("answerBriefQuestion", () => {
             prUrl: "https://github.com/example/x/pull/24",
           },
         });
-        expect(body).toMatch(/GH-23/);
-        expect(body).toMatch(/what it is/i);
-        expect(body).toMatch(/Status/);
-        expect(body).toMatch(/Explain this ticket further/);
+        expect(body).toMatch(/Manager LLM is unavailable/i);
+        expect(body).toMatch(/CLOUD_AGENT_CODER_API_KEY/);
+        expect(body).toMatch(/pull\/24/);
         expect(body).not.toMatch(/CURSOR_AGENT_PR_BODY/);
-        // Blank lines for phone readability
-        expect(body).toMatch(/\n\n/);
-        const html = formatBriefReplyHtml(body);
-        expect(html).toMatch(/<b>/);
-        expect(html).toMatch(/PR #24|pull\/24/);
       } finally {
-        if (prev === undefined) delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-        else process.env.GOOGLE_GENERATIVE_AI_API_KEY = prev;
+        if (prev === undefined) delete process.env.CLOUD_AGENT_CODER_API_KEY;
+        else process.env.CLOUD_AGENT_CODER_API_KEY = prev;
       }
     });
   });

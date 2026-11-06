@@ -1,8 +1,8 @@
 /**
  * Short conversational focus for brief follow-up ("What brand?" after PR 24).
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { readJsonFileOrNull, writeJsonAtomic } from "./jsonFile.ts";
 import { getActive, workspaceDir } from "./workspace.ts";
 
 export type BriefThreadTurn = {
@@ -21,33 +21,34 @@ function threadPath(workspaceId: string) {
   return path.join(workspaceDir(workspaceId), "briefThread.json");
 }
 
+const emptyThread = (): BriefThread => ({
+  turns: [],
+  updatedAt: new Date().toISOString(),
+});
+
+function normalizeThread(parsed: BriefThread): BriefThread {
+  return {
+    ...(parsed.focusTicketId ? { focusTicketId: parsed.focusTicketId } : {}),
+    turns: Array.isArray(parsed.turns) ? parsed.turns.slice(-12) : [],
+    updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+  };
+}
+
 export async function loadBriefThread(): Promise<BriefThread> {
   const { workspaceId } = await getActive();
-  try {
-    const raw = await readFile(threadPath(workspaceId), "utf8");
-    const parsed = JSON.parse(raw) as BriefThread;
-    return {
-      ...(parsed.focusTicketId ? { focusTicketId: parsed.focusTicketId } : {}),
-      turns: Array.isArray(parsed.turns) ? parsed.turns.slice(-12) : [],
-      updatedAt: parsed.updatedAt ?? new Date().toISOString(),
-    };
-  } catch {
-    return { turns: [], updatedAt: new Date().toISOString() };
-  }
+  const parsed = await readJsonFileOrNull<BriefThread>(threadPath(workspaceId));
+  if (parsed === null) return emptyThread();
+  return normalizeThread(parsed);
 }
 
 export async function saveBriefThread(thread: BriefThread): Promise<void> {
   const { workspaceId } = await getActive();
-  const file = threadPath(workspaceId);
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
   const next: BriefThread = {
     ...(thread.focusTicketId ? { focusTicketId: thread.focusTicketId } : {}),
     turns: thread.turns.slice(-12),
     updatedAt: new Date().toISOString(),
   };
-  await writeFile(tmp, JSON.stringify(next, null, 2));
-  await rename(tmp, file);
+  await writeJsonAtomic(threadPath(workspaceId), next);
 }
 
 export async function appendBriefThread(input: {

@@ -16,7 +16,7 @@ export { ageMs, isStaleJob, STALE_QUEUED_MS, STALE_RUNNING_MS };
 
 /**
  * Append `abandoned` for every stale latest running/queued ticket.
- * Safe to call every intake tick — only writes when something is actually stale.
+ * Safe to call every Ticket Intake tick — only writes when something is actually stale.
  */
 export async function clearStaleJobs({
   memory,

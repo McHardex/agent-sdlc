@@ -3,36 +3,28 @@
  * Handles free-text messages and inline-button callbacks (needs_you choices).
  * Works on localhost (no public URL). Slack can call the same processor later.
  */
-import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { dataRoot, getEffectiveSettings } from "./workspace.ts";
+import { readJsonFileOrNull, writeJsonAtomic } from "./jsonFile.ts";
 import { loadPlugs } from "./plugs.ts";
 import { memory } from "./memory.ts";
 import { processHumanReply } from "./processHumanReply.ts";
-import { resolveCoder } from "./resolveCoder.ts";
+import { resolveCloudAgentCoder } from "./resolveCloudAgentCoder.ts";
 import { decodeChoiceCallback } from "./telegramNotifier.ts";
 import { resolveTelegramMessageText } from "./telegramVoice.ts";
 import { log } from "./log.ts";
 
 const OFFSET_FILE = () => path.join(dataRoot(), "telegram-offset.json");
 
-async function readOffset(): Promise<number> {
-  try {
-    const raw = await readFile(OFFSET_FILE(), "utf8");
-    const data = JSON.parse(raw) as { offset?: number };
-    return Number(data.offset) || 0;
-  } catch {
-    return 0;
-  }
+/** Telegram getUpdates offset — missing file starts at 0; corrupt JSON fails closed. */
+export async function readTelegramPollOffset(): Promise<number> {
+  const data = await readJsonFileOrNull<{ offset?: number }>(OFFSET_FILE());
+  if (data === null) return 0;
+  return Number(data.offset) || 0;
 }
 
 async function writeOffset(offset: number) {
-  await mkdir(dataRoot(), { recursive: true });
-  await writeFile(
-    OFFSET_FILE(),
-    JSON.stringify({ offset }, null, 2) + "\n",
-    "utf8",
-  );
+  await writeJsonAtomic(OFFSET_FILE(), { offset });
 }
 
 type TelegramUpdate = {
@@ -62,18 +54,19 @@ export function startTelegramInbox(): void {
     for (;;) {
       try {
         const settings = await getEffectiveSettings();
+        const ns = settings.notifierSettings;
         if (
-          settings.notifier !== "telegram" ||
-          !settings.telegramBotToken ||
-          !settings.telegramChatId
+          ns.kind !== "telegram" ||
+          !ns.botToken.trim() ||
+          !ns.chatId.trim()
         ) {
           await sleep(15_000);
           continue;
         }
 
-        const offset = await readOffset();
+        const offset = await readTelegramPollOffset();
         const url = new URL(
-          `https://api.telegram.org/bot${settings.telegramBotToken}/getUpdates`,
+          `https://api.telegram.org/bot${ns.botToken}/getUpdates`,
         );
         url.searchParams.set("timeout", "25");
         url.searchParams.set("offset", String(offset));
@@ -101,12 +94,12 @@ export function startTelegramInbox(): void {
         const updates = data.result ?? [];
         if (updates.length === 0) continue;
 
-        const allowedChat = settings.telegramChatId.trim();
-        const token = settings.telegramBotToken;
+        const allowedChat = ns.chatId.trim();
+        const token = ns.botToken;
         const plugs = await loadPlugs();
-        let coder: Awaited<ReturnType<typeof resolveCoder>> | undefined;
+        let coder: Awaited<ReturnType<typeof resolveCloudAgentCoder>> | undefined;
         try {
-          coder = await resolveCoder();
+          coder = await resolveCloudAgentCoder();
         } catch {
           coder = undefined;
         }
@@ -147,7 +140,7 @@ export function startTelegramInbox(): void {
                   decoded.kind === "dismiss" ? "skip this" : decoded.value,
                 source: "telegram",
                 memory,
-                jev: plugs.jev,
+                judge: plugs.judge,
                 notifier: plugs.notifier,
                 ...(coder ? { coder } : {}),
                 judgmentOverride: {
@@ -195,7 +188,7 @@ export function startTelegramInbox(): void {
               text: resolved.text,
               source: "telegram",
               memory,
-              jev: plugs.jev,
+              judge: plugs.judge,
               notifier: plugs.notifier,
               ...(coder ? { coder } : {}),
             });

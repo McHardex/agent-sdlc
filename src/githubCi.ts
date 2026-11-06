@@ -1,10 +1,11 @@
 /**
  * CiPort backed by GitHub Checks + commit status APIs.
  * Empty check set ⇒ pass (sandbox repos often have no CI).
- * Soft failures (cancelled / timed_out / …) are marked ambiguous for Jev.
+ * Soft failures (cancelled / timed_out / …) are marked ambiguous for Judge.
  */
 import type { CiPort } from "./ports.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
+import { githubApiGet } from "./githubApi.ts";
 
 export function parsePullRequestUrl(prUrl: string): {
   owner: string;
@@ -47,20 +48,6 @@ function isAdvisoryCheck(name: string): boolean {
   return /bugbot|cursor bot|copilot review/i.test(name);
 }
 
-async function githubGet<T>(url: string, token: string): Promise<T> {
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`GitHub CI API ${res.status}: ${await res.text()}`);
-  }
-  return (await res.json()) as T;
-}
-
 export const githubCi: CiPort = {
   async observePullRequest({ prUrl }) {
     const parsed = parsePullRequestUrl(prUrl);
@@ -71,18 +58,18 @@ export const githubCi: CiPort = {
     const token = resolveGithubToken();
     const { owner, repo, number } = parsed;
 
-    const pr = await githubGet<{ head: { sha: string } }>(
+    const pr = await githubApiGet<{ head: { sha: string } }>(
       `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
       token,
     );
     const sha = pr.head.sha;
 
-    const checks = await githubGet<{ check_runs: CheckRun[] }>(
+    const checks = await githubApiGet<{ check_runs: CheckRun[] }>(
       `https://api.github.com/repos/${owner}/${repo}/commits/${sha}/check-runs`,
       token,
     );
 
-    const status = await githubGet<CombinedStatus>(
+    const status = await githubApiGet<CombinedStatus>(
       `https://api.github.com/repos/${owner}/${repo}/commits/${sha}/status`,
       token,
     );

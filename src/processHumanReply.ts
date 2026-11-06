@@ -1,11 +1,10 @@
 /**
  * Shared handler for natural-language human replies (Telegram, Slack, …).
- * Transport delivers text → Jev judges → manager acts (resume / steer / clarify).
+ * Transport delivers text → Judge judges → manager acts (resume / steer / clarify).
  */
 import { inngest } from "./client.ts";
-import type { CoderPort, JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
-import type { HumanReplyJudgment, JevPort, OpenNeedsYou } from "./jev.ts";
-import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import type { CloudAgentCoderPort, MemoryPort, NotifierPort } from "./ports.ts";
+import type { HumanReplyJudgment, JudgePort } from "./judge.ts";
 import {
   appendThreadTurn,
   composeHumanQuestionReply,
@@ -15,140 +14,34 @@ import {
 import { needsYouChoices } from "./needsYouChoices.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
-import {
-  currentGrillRound,
-  formatGrillRoundAsk,
-  MAX_GRILL_ROUNDS,
-  produceGrillRound,
-} from "./mattGrilling.ts";
-import {
-  formatWayfinderAsk,
-  produceWayfinderRound,
-  wayfinderSettledMarker,
-} from "./mattWayfinder.ts";
-import { ticketOneLiner } from "./needsYouAsk.ts";
-import { understandBriefChat } from "./briefChatUnderstand.ts";
-import {
-  composeBriefContinueAckHtml,
-  formatBriefReplyHtml,
-} from "./briefFollowUpCompose.ts";
-import {
-  appendBriefThread,
-  loadBriefThread,
-} from "./briefThread.ts";
-import {
-  loadLastBrief,
-  resolveBriefItem,
-  type LastBriefItem,
-} from "./lastBrief.ts";
-import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
-import { withJevSpendTicket } from "./jevSpendContext.ts";
+import { wayfinderSettledMarker } from "./mattWayfinder.ts";
+import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { log } from "./log.ts";
+import { handleBriefFollowUp } from "./processHumanReply/briefFollowUp.ts";
+import { tryGrillOrWayfinderContinue } from "./processHumanReply/resumeGates.ts";
+import {
+  carryBrief,
+  claimedRunningJobs,
+  latestJob,
+  openNeedsYouJobs,
+  repoForTicket,
+  steerableJobs,
+  taskTextForTicket,
+} from "./processHumanReply/shared.ts";
 
 export type ProcessHumanReplyInput = {
   text: string;
   source: "telegram" | "slack" | "webhook" | "test";
   memory: MemoryPort;
-  jev: JevPort;
+  judge: JudgePort;
   notifier: NotifierPort;
   /** Required for mid-run steer / followUp on an existing Cloud Agent. */
-  coder?: CoderPort;
+  coder?: CloudAgentCoderPort;
   modelId?: string;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
-  /** Button taps skip Jev — choice is already structured. */
+  /** Button taps skip Judge — choice is already structured. */
   judgmentOverride?: HumanReplyJudgment;
 };
-
-function openNeedsYouJobs(jobs: JobRecord[]): OpenNeedsYou[] {
-  return [...latestByTicketId(jobs).values()]
-    .filter((job) => job.status === "needs_you" && job.ticketId)
-    .map((job) => ({
-      ticketId: job.ticketId!,
-      detail: job.detail,
-      ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
-      ...(job.agentId ? { agentId: job.agentId } : {}),
-      ...(job.agentUrl ? { agentUrl: job.agentUrl } : {}),
-    }));
-}
-
-/** Running jobs that can receive a Cloud Agents steer. */
-function steerableJobs(jobs: JobRecord[]): JobRecord[] {
-  return [...latestByTicketId(jobs).values()].filter(
-    (job) => job.status === "running" && job.ticketId && job.agentId,
-  );
-}
-
-/** Any non-stale running claim (may still be waiting for agentId — F13). */
-function claimedRunningJobs(jobs: JobRecord[]): JobRecord[] {
-  return [...latestByTicketId(jobs).values()].filter(
-    (job) => job.status === "running" && job.ticketId,
-  );
-}
-
-/**
- * Prefer the fullest ticket body for resume — not the short ## Grill ask.
- * Running/queued first, then any historical row that still looks like the issue.
- */
-function taskTextForTicket(jobs: JobRecord[], ticketId: string, fallback: string) {
-  const rows = jobs
-    .filter((job) => job.ticketId === ticketId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-
-  const looksLikeFullTicket = (detail: string) =>
-    /##\s*(Goal|Scope|Acceptance)\b/i.test(detail) ||
-    (/Phase\s*1/i.test(detail) && /Phase\s*2/i.test(detail)) ||
-    (/stacked/i.test(detail) && detail.length > 280);
-
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i]!;
-    if (
-      (row.status === "running" || row.status === "queued") &&
-      row.detail.trim() &&
-      !/^##\s*Grill\b/i.test(row.detail.trim())
-    ) {
-      return row.detail;
-    }
-  }
-
-  let best: string | undefined;
-  for (const row of rows) {
-    const d = row.detail?.trim();
-    if (!d || /^##\s*Grill\b/i.test(d)) continue;
-    if (!looksLikeFullTicket(d)) continue;
-    if (!best || d.length > best.length) best = d;
-  }
-  if (best) return best;
-
-  return fallback;
-}
-
-function repoForTicket(jobs: JobRecord[], ticketId: string): string | undefined {
-  const rows = jobs
-    .filter((job) => job.ticketId === ticketId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  for (let i = rows.length - 1; i >= 0; i--) {
-    if (rows[i]!.repoUrl) return rows[i]!.repoUrl;
-  }
-  return undefined;
-}
-
-/** Keep skim fields across resume / steer rows. */
-function carryBrief(
-  job?: JobRecord,
-): Pick<JobRecord, "summary" | "blurb" | "priority"> {
-  return {
-    ...(job?.summary ? { summary: job.summary } : {}),
-    ...(job?.blurb ? { blurb: job.blurb } : {}),
-    ...(job?.priority ? { priority: job.priority } : {}),
-  };
-}
-
-function latestJob(
-  jobs: JobRecord[],
-  ticketId: string,
-): JobRecord | undefined {
-  return latestByTicketId(jobs).get(ticketId);
-}
 
 export async function processHumanReply(
   input: ProcessHumanReplyInput,
@@ -172,14 +65,11 @@ export async function processHumanReply(
     via: input.judgmentOverride ? "button" : "nl",
   });
 
-  // Button taps skip status/steer routing — honor the structured choice (F8).
   const judgment =
     input.judgmentOverride ??
     null;
 
   if (!judgment) {
-    // Idle NL → Manager Ask understands the message from live facts (no regex).
-    // needs_you path below stays first when something is open.
     if (open.length === 0) {
       return handleBriefFollowUp({
         text,
@@ -195,15 +85,14 @@ export async function processHumanReply(
 
   const judged =
     judgment ??
-    (await withJevSpendTicket(
+    (await withJudgeSpendTicket(
       open.length === 1 ? open[0]!.ticketId : undefined,
-      () => input.jev.judgeHumanReply({ text, openNeedsYou: open }),
+      () => input.judge.judgeHumanReply({ text, openNeedsYou: open }),
     ));
   const ticketId =
     judged.ticketId ||
     (open.length === 1 ? open[0]!.ticketId : undefined);
 
-  // Button with ticketId but needs_you row missing — still act on that ticket.
   if (
     open.length === 0 &&
     ticketId &&
@@ -222,14 +111,13 @@ export async function processHumanReply(
     ];
   }
 
-  log.info("human-reply", "Jev judged the reply", {
+  log.info("human-reply", "Judge judged the reply", {
     action: judged.action,
     ticket: ticketId ?? null,
     reason: judged.reason,
     via: input.judgmentOverride ? "button" : "nl",
   });
 
-  // Button override with no open needs_you already rebuilt `open` above when possible.
   if (open.length === 0) {
     return handleBriefFollowUp({
       text,
@@ -325,13 +213,13 @@ export async function processHumanReply(
         judged.action === "human_question"
           ? [ticketId, "", managerText].join("\n")
           : ping.body,
+      ...(judged.action === "human_question" ? {} : { bodyIsHtml: true as const }),
       ticketId,
       choices: needsYouChoices(decisionOnly(nextDetail)),
     });
     return { status: judged.action, detail: ticketId };
   }
 
-  // resume_coding
   const agentId = job?.agentId || prior?.agentId;
   const repoUrl =
     repoForTicket(jobs, ticketId) ||
@@ -350,7 +238,6 @@ export async function processHumanReply(
     ].join("\n");
 
     try {
-      // Prefer steer into the same conversation; fall back to followUp if idle/unavailable.
       const steered = await input.coder.steer({ agentId, text: steerText });
       await input.memory.saveJob({
         eventId,
@@ -435,91 +322,23 @@ export async function processHumanReply(
 
   const priorWasWayfinder = /##\s*Wayfinder\b/i.test(priorDetail);
 
-  // Multi-round Matt grilling: maybe another frontier round before coding.
-  if (priorWasGrill) {
-    const doneRounds = currentGrillRound(priorDetail);
-    const nextRound = Math.max(1, doneRounds) + 1;
-    if (nextRound <= MAX_GRILL_ROUNDS) {
-      const round = await produceGrillRound({
-        ticketText: baseTask,
-        conversation,
-        round: nextRound,
-      });
-      if (!round.frontierEmpty && round.roundMarkdown.trim()) {
-        const detail = [
-          conversation,
-          "",
-          formatGrillRoundAsk({
-            round: nextRound,
-            roundMarkdown: round.roundMarkdown,
-            decisionsSoFar: round.decisionsSoFar,
-            ticketPreview: ticketOneLiner(baseTask),
-          }),
-        ].join("\n");
-        await input.memory.saveJob({
-          eventId,
-          status: "needs_you",
-          detail,
-          createdAt: new Date().toISOString(),
-          ticketId,
-          repoUrl,
-          ...carryBrief(prior ?? job),
-        });
-        const ping = buildNeedsYouNotify({
-          ticketId,
-          ask: decisionOnly(detail),
-          taskPreview: ticketOneLiner(baseTask),
-          repoUrl,
-        });
-        await input.notifier.notify({
-          title: `Grill round ${nextRound}`,
-          body: ping.body,
-          ticketId,
-          choices: needsYouChoices(decisionOnly(detail)),
-        });
-        return { status: "grill_continue", detail: ticketId };
-      }
-    }
-  }
-
-  // Wayfinder: continue map until clear.
-  if (priorWasWayfinder) {
-    const map = await produceWayfinderRound({
-      ticketText: baseTask,
-      conversation,
-    });
-    if (!map.mapClear) {
-      const detail = [
-        conversation,
-        "",
-        formatWayfinderAsk({
-          mapMarkdown: map.mapMarkdown.trim() || "Still need decisions.",
-          ticketPreview: ticketOneLiner(baseTask),
-        }),
-      ].join("\n");
-      await input.memory.saveJob({
-        eventId,
-        status: "needs_you",
-        detail,
-        createdAt: new Date().toISOString(),
-        ticketId,
-        repoUrl,
-        ...carryBrief(prior ?? job),
-      });
-      const ping = buildNeedsYouNotify({
-        ticketId,
-        ask: decisionOnly(detail),
-        taskPreview: ticketOneLiner(baseTask),
-        repoUrl,
-      });
-      await input.notifier.notify({
-        title: "Wayfinder — more decisions",
-        body: ping.body,
-        ticketId,
-        choices: needsYouChoices(decisionOnly(detail)),
-      });
-      return { status: "wayfinder_continue", detail: ticketId };
-    }
+  const gateResult = await tryGrillOrWayfinderContinue({
+    eventId,
+    ticketId,
+    repoUrl,
+    baseTask,
+    conversation,
+    priorDetail,
+    priorWasGrill,
+    priorWasWayfinder,
+    jobs,
+    prior,
+    job,
+    memory: input.memory,
+    notifier: input.notifier,
+  });
+  if (gateResult) {
+    return gateResult;
   }
 
   const codingText = [
@@ -561,260 +380,4 @@ export async function processHumanReply(
   });
 
   return { status: "resumed", detail: ticketId };
-}
-
-/**
- * Idle Telegram chat: cheap LLM + saved context → reply.
- * needs_you decisions stay on the Jev path above.
- */
-async function handleBriefFollowUp(input: {
-  text: string;
-  jobs: JobRecord[];
-  memory: MemoryPort;
-  notifier: NotifierPort;
-  coder?: CoderPort;
-  modelId?: string;
-  source: string;
-}): Promise<{ status: string; detail?: string }> {
-  const brief = await loadLastBrief();
-  const items = brief?.items ?? [];
-  const thread = await loadBriefThread();
-  const bound =
-    (items.length ? resolveBriefItem(input.text, items) : undefined) ??
-    (thread.focusTicketId
-      ? items.find((i) => i.ticketId === thread.focusTicketId)
-      : undefined);
-  const hintTicketId = bound?.ticketId ?? thread.focusTicketId;
-  const factoryLive = summarizeFactoryLive(input.jobs, hintTicketId);
-
-  const { listStacks } = await import("./stack.ts");
-  const { summarizeStacksForAsk } = await import("./stackMergeGuide.ts");
-  const stackFacts = summarizeStacksForAsk(await listStacks());
-
-  const understood = await understandBriefChat({
-    text: input.text,
-    items,
-    priorTurns: thread.turns,
-    factoryLive,
-    stackFacts,
-    ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
-  });
-
-  const ticketId = understood.ticketId || hintTicketId;
-  log.info("human-reply", "Chat turn", {
-    action: understood.action,
-    ticket: ticketId ?? null,
-    understanding: understood.understanding.slice(0, 160),
-  });
-
-  const reply = understood.reply.trim();
-  await appendBriefThread({
-    ...(ticketId ? { focusTicketId: ticketId } : {}),
-    human: input.text,
-    assistant: reply,
-  });
-
-  if (understood.action === "continue_pr" && ticketId) {
-    const item: LastBriefItem | undefined =
-      items.find((i) => i.ticketId === ticketId) ?? bound;
-    if (item) {
-      return continueBriefPr({
-        text: input.text,
-        note: understood.coderInstruction ?? input.text,
-        ticketId,
-        item,
-        jobs: input.jobs,
-        memory: input.memory,
-        notifier: input.notifier,
-        coder: input.coder,
-        modelId: input.modelId,
-        source: input.source,
-        ackBody: reply,
-      });
-    }
-  }
-
-  await input.notifier.notify({
-    title: ticketId ? `Re · ${ticketId}` : "Factory",
-    body: formatBriefReplyHtml(reply),
-    bodyIsHtml: true,
-    ...(ticketId ? { ticketId } : {}),
-  });
-  return {
-    status:
-      understood.action === "ignore"
-        ? "chat_ignore"
-        : ticketId
-          ? "chat_reply"
-          : "chat_reply",
-    detail: ticketId ?? understood.understanding.slice(0, 80),
-  };
-}
-
-function summarizeFactoryLive(jobs: JobRecord[], focusTicketId?: string): string {
-  const latest = [...latestByTicketId(jobs).values()];
-  const running = latest.filter(
-    (j) => j.status === "running" && !isStaleJob(j) && j.ticketId,
-  );
-  const queued = latest.filter(
-    (j) => j.status === "queued" && !isStaleJob(j) && j.ticketId,
-  );
-  const needsYou = latest.filter(
-    (j) => j.status === "needs_you" && j.ticketId,
-  );
-  const focus = focusTicketId
-    ? latest.find((j) => j.ticketId === focusTicketId)
-    : undefined;
-  const lines = [
-    `Running now: ${
-      running.length
-        ? running
-            .map(
-              (j) =>
-                `${j.ticketId}${j.agentId ? " (coder live)" : " (starting / no agentId yet)"}`,
-            )
-            .join(", ")
-        : "none"
-    }`,
-    `Queued (waiting for a free coder slot): ${
-      queued.length ? queued.map((j) => j.ticketId).join(", ") : "none"
-    }`,
-    `Waiting on you (needs_you): ${
-      needsYou.length
-        ? needsYou
-            .map(
-              (j) =>
-                `${j.ticketId}` +
-                (j.detail ? ` — ${j.detail.replace(/\s+/g, " ").slice(0, 120)}` : ""),
-            )
-            .join("; ")
-        : "none"
-    }`,
-  ];
-  if (running.some((j) => !j.agentId)) {
-    lines.push(
-      "Note: a running job with no agentId is stuck/starting and can block the queue.",
-    );
-  }
-  if (focus) {
-    lines.push(
-      `Focus ticket ${focus.ticketId}: status=${focus.status}` +
-        (focus.detail?.startsWith("http") ? ` detail=${focus.detail}` : ""),
-    );
-  }
-  return lines.join("\n");
-}
-
-async function continueBriefPr(input: {
-  text: string;
-  note?: string;
-  ticketId: string;
-  item: LastBriefItem;
-  jobs: JobRecord[];
-  memory: MemoryPort;
-  notifier: NotifierPort;
-  coder?: CoderPort;
-  modelId?: string;
-  source: string;
-  /** LLM chat reply to show alongside the continue ack. */
-  ackBody?: string;
-}): Promise<{ status: string; detail?: string }> {
-  const { ticketId, item } = input;
-  if (!input.coder) {
-    await input.notifier.notify({
-      title: "Coder unavailable",
-      body: `${ticketId}\nI understood you want more work, but no coder plug is configured.`,
-    });
-    return { status: "missing_coder", detail: ticketId };
-  }
-
-  const live = latestJob(input.jobs, ticketId);
-  const repoUrl =
-    live?.repoUrl || item.repoUrl || repoForTicket(input.jobs, ticketId);
-  const branch = live?.branch || item.branch;
-  const agentId = live?.agentId || item.agentId;
-  const agentUrl = resolveCloudAgentUrl({
-    agentUrl: live?.agentUrl ?? item.agentUrl,
-    agentId,
-  });
-  const prUrl =
-    (live?.status === "pr_opened" || live?.status === "pr_paused") &&
-    live.detail.startsWith("http")
-      ? live.detail
-      : item.prUrl;
-  const instruction = (input.note?.trim() || input.text).slice(0, 800);
-
-  if (!repoUrl || !branch) {
-    await input.notifier.notify({
-      title: "Need PR context",
-      body: [
-        `I want to continue ${ticketId}, but I’m missing the branch/repo from memory.`,
-        prUrl
-          ? `Open the PR and comment there, or reply after the next sync:\n${prUrl}`
-          : "Open the PR on GitHub and leave a review comment.",
-      ].join("\n"),
-    });
-    return { status: "brief_continue_missing_context", detail: ticketId };
-  }
-
-  try {
-    await input.coder.followUp({
-      repoUrl,
-      branch,
-      comment: [
-        "Human follow-up from brief chat:",
-        instruction,
-        "",
-        "Continue on this PR branch. Do not open a second PR.",
-      ].join("\n"),
-      ...(agentId ? { agentId } : {}),
-      ...(prUrl ? { prUrl } : {}),
-      ...(input.modelId ? { modelId: input.modelId } : {}),
-    });
-
-    if (prUrl) {
-      await input.memory.saveJob({
-        eventId: `${input.source}-brief-continue-${ticketId}-${Date.now()}`,
-        status: "pr_opened",
-        detail: prUrl,
-        createdAt: new Date().toISOString(),
-        ticketId,
-        ...carryBrief(live),
-        repoUrl,
-        branch,
-        ...(agentId ? { agentId } : {}),
-        ...(agentUrl ? { agentUrl } : {}),
-      });
-    }
-
-    await appendBriefThread({
-      focusTicketId: ticketId,
-      human: input.text,
-      assistant: `Continuing on ${ticketId}: ${instruction}`,
-    });
-
-    const ack =
-      input.ackBody?.trim() ||
-      composeBriefContinueAckHtml({
-        ticketId,
-        instruction,
-        ...(prUrl ? { prUrl } : {}),
-        ...(agentUrl ? { agentUrl } : {}),
-      });
-    await input.notifier.notify({
-      title: "Continuing on the PR",
-      body: input.ackBody?.trim()
-        ? formatBriefReplyHtml(ack)
-        : ack,
-      bodyIsHtml: true,
-    });
-    return { status: "brief_continued", detail: ticketId };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await input.notifier.notify({
-      title: "Could not continue",
-      body: `${ticketId}\n${message.slice(0, 300)}`,
-    });
-    return { status: "brief_continue_failed", detail: message };
-  }
 }

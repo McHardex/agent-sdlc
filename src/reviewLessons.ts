@@ -1,12 +1,12 @@
 /**
  * Append recurring review nits into factory-review-lessons.md so future
- * coder briefs and Jev context see them.
+ * coder briefs and Judge context see them.
  */
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { managerAskObject } from "./managerAsk.ts";
+import { managerLlmObject } from "./managerLlm.ts";
 import { log } from "./log.ts";
 
 const DEFAULT_LESSONS_REL = "docs/factory-review-lessons.md";
@@ -65,7 +65,7 @@ export async function maybeAppendReviewLesson(input: {
   prUrl?: string;
   cwd?: string;
 }): Promise<{ appended: boolean; lesson?: string }> {
-  // Hermetic vitest: skip live Manager Ask unless forced.
+  // Hermetic vitest: skip live Manager LLM unless forced.
   if (
     process.env.VITEST === "true" &&
     process.env.AGENT_SDLC_FORCE_LESSONS !== "1"
@@ -78,7 +78,7 @@ export async function maybeAppendReviewLesson(input: {
 
   let decision: z.infer<typeof LessonDecideSchema>;
   try {
-    decision = await managerAskObject({
+    decision = await managerLlmObject({
       system: [
         "You turn recurring PR review nits into durable factory lessons.",
         "shouldAppend=true only for reusable process/style/safety rules that future PRs should follow.",

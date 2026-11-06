@@ -5,11 +5,11 @@ import {
   recordPrSpend,
   recordTypesafeSpend,
 } from "../src/budget.ts";
-import { createJevAi } from "../src/jevAi.ts";
-import { withJevSpendTicket } from "../src/jevSpendContext.ts";
+import { createTypeSafeJudge } from "../src/typeSafeJudge.ts";
+import { withJudgeSpendTicket } from "../src/judgeSpendContext.ts";
 import { withIsolatedData } from "./helpers.ts";
 
-describe("TypeSafe / Jev spend ledger", () => {
+describe("TypeSafe / Judge spend ledger", () => {
   it("prices input tokens at list rate", () => {
     expect(estimateTypesafeUsd(1_000_000)).toBeCloseTo(0.042, 5);
     expect(estimateTypesafeUsd(0)).toBe(0);
@@ -43,7 +43,7 @@ describe("TypeSafe / Jev spend ledger", () => {
 
   it("records usage from TypeSafe responses onto the active ticket", async () => {
     await withIsolatedData(async () => {
-      const jev = createJevAi({
+      const judge = createTypeSafeJudge({
         systemOne: async () => ({
           answers: {
             label: { type: "choice", choice: "ready_to_code", confidence: 0.9 },
@@ -53,8 +53,8 @@ describe("TypeSafe / Jev spend ledger", () => {
         }),
       });
 
-      await withJevSpendTicket("GH-9", async () => {
-        await jev.classify({ text: "Add a button" });
+      await withJudgeSpendTicket("GH-9", async () => {
+        await judge.classify({ text: "Add a button" });
       });
 
       const spend = await getSpendBreakdown();

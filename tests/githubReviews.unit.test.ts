@@ -26,7 +26,7 @@ describe("isIgnorableReviewComment", () => {
     ).toBe(true);
   });
 
-  it("keeps Bugbot / cursor review findings for Jev", () => {
+  it("keeps Bugbot / cursor review findings for Judge", () => {
     expect(
       isIgnorableReviewComment({
         user: "cursor[bot]",

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FACTORY_SKILL_IDS } from "./skillPlaybooks.ts";
+import { readJsonFileOrNull } from "./jsonFile.ts";
 import { log } from "./log.ts";
 import type { MemoryPort, NotifierPort } from "./ports.ts";
 import { dataRoot } from "./workspace.ts";
@@ -22,12 +23,8 @@ function statePath(): string {
   return path.join(dataRoot(), STATE_FILE);
 }
 
-function readState(): SkillsCheckState | null {
-  try {
-    return JSON.parse(fs.readFileSync(statePath(), "utf8")) as SkillsCheckState;
-  } catch {
-    return null;
-  }
+async function readState(): Promise<SkillsCheckState | null> {
+  return readJsonFileOrNull<SkillsCheckState>(statePath());
 }
 
 function writeState(state: SkillsCheckState): void {
@@ -76,7 +73,7 @@ export async function runFactorySkillsCheck(input: {
   /** Force even if interval not elapsed (tests / manual). */
   force?: boolean;
 }): Promise<{ checked: boolean; updates: boolean; detail: string }> {
-  const prev = readState();
+  const prev = await readState();
   const now = Date.now();
   if (
     !input.force &&

@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { routeAttention } from "../src/attentionRouter.ts";
 import { listPendingDigests } from "../src/digest.ts";
 import {
-  jevWithNotify,
+  judgeWithNotify,
   notifierStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -26,7 +26,7 @@ describe("routeAttention", () => {
       },
     };
     await routeAttention({
-      jev: scriptedJev(),
+      judge: scriptedJudge(),
       notifier,
       outcome: "needs_you",
       title: "I need a decision from you",
@@ -41,7 +41,7 @@ describe("routeAttention", () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const judgment = await routeAttention({
-        jev: jevWithNotify(scriptedJev(), () => "now"),
+        judge: judgeWithNotify(scriptedJudge(), () => "now"),
         notifier,
         outcome: "pr_opened",
         title: "PR ready",
@@ -58,7 +58,7 @@ describe("routeAttention", () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const judgment = await routeAttention({
-        jev: jevWithNotify(scriptedJev(), () => "digest"),
+        judge: judgeWithNotify(scriptedJudge(), () => "digest"),
         notifier,
         outcome: "queued",
         title: "Waiting in queue",
@@ -77,7 +77,7 @@ describe("routeAttention", () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const judgment = await routeAttention({
-        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        judge: judgeWithNotify(scriptedJudge(), () => "silent"),
         notifier,
         outcome: "ignored_noise",
         title: "Noise",
@@ -90,13 +90,13 @@ describe("routeAttention", () => {
     });
   });
 
-  it("force-pings needs_you / pr_opened / paused_budget even if Jev says digest", async () => {
+  it("force-pings needs_you / pr_opened / paused_budget even if Judge says digest", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       for (const outcome of ["needs_you", "pr_opened", "paused_budget"] as const) {
         notifier.titles.length = 0;
         const judgment = await routeAttention({
-          jev: jevWithNotify(scriptedJev(), () => "digest"),
+          judge: judgeWithNotify(scriptedJudge(), () => "digest"),
           notifier,
           outcome,
           title: `Force ${outcome}`,

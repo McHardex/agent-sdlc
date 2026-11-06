@@ -1,9 +1,9 @@
 /**
- * Telegram / notifier chat — cheap Manager Ask with live factory context.
+ * Telegram / notifier chat — cheap Manager LLM with live factory context.
  * One turn: understand the human, answer from facts. No regex routing.
  */
 import { z } from "zod";
-import { managerAskObject } from "./managerAsk.ts";
+import { managerLlmObject } from "./managerLlm.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import { log } from "./log.ts";
@@ -88,7 +88,7 @@ export async function understandBriefChat(input: {
     })
     .join("\n");
 
-  const object = await managerAskObject({
+  const object = await managerLlmObject({
     system: SYSTEM,
     schema: BriefChatUnderstandingSchema,
     user: [

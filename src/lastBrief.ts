@@ -1,8 +1,9 @@
 /**
  * Last morning-briefing snapshot — so Telegram can answer / act on brief items.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { log } from "./log.ts";
+import { readJsonFileOrNull, writeJsonAtomic } from "./jsonFile.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { Priority } from "./ports.ts";
 import { getActive, workspaceDir } from "./workspace.ts";
@@ -36,31 +37,31 @@ function briefPath(workspaceId: string) {
   return path.join(workspaceDir(workspaceId), "lastBrief.json");
 }
 
+function parseLastBrief(raw: LastBrief, file: string): LastBrief {
+  if (!raw?.sentAt || !Array.isArray(raw.items)) {
+    log.error("lastBrief", "Invalid lastBrief.json shape", { file });
+    throw new Error(`Invalid lastBrief.json: ${file}`);
+  }
+  return {
+    ...raw,
+    items: raw.items.map((item) => {
+      const agentUrl = resolveCloudAgentUrl(item);
+      return agentUrl ? { ...item, agentUrl } : item;
+    }),
+  };
+}
+
 export async function saveLastBrief(brief: LastBrief): Promise<void> {
   const { workspaceId } = await getActive();
-  const file = briefPath(workspaceId);
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(brief, null, 2));
-  await rename(tmp, file);
+  await writeJsonAtomic(briefPath(workspaceId), brief);
 }
 
 export async function loadLastBrief(): Promise<LastBrief | null> {
   const { workspaceId } = await getActive();
-  try {
-    const raw = await readFile(briefPath(workspaceId), "utf8");
-    const parsed = JSON.parse(raw) as LastBrief;
-    if (!parsed?.sentAt || !Array.isArray(parsed.items)) return null;
-    return {
-      ...parsed,
-      items: parsed.items.map((item) => {
-        const agentUrl = resolveCloudAgentUrl(item);
-        return agentUrl ? { ...item, agentUrl } : item;
-      }),
-    };
-  } catch {
-    return null;
-  }
+  const file = briefPath(workspaceId);
+  const parsed = await readJsonFileOrNull<LastBrief>(file);
+  if (parsed === null) return null;
+  return parseLastBrief(parsed, file);
 }
 
 /**

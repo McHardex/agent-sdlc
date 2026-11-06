@@ -25,7 +25,7 @@ import { loadPlugs } from "./plugs.ts";
 import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
-import type { JevPort } from "./jev.ts";
+import type { JudgePort } from "./judge.ts";
 
 function allowedPrUrl(prUrl: string): boolean {
   // Skip demo placeholders left in local job memory from early tests.
@@ -57,12 +57,12 @@ async function openPrJobs(jobs: JobRecord[]): Promise<JobRecord[]> {
   const orphans = jobs.filter((job) => !job.ticketId && isOpenPrJob(job));
 
   // Every open stack-layer PR must stay watched (Bugbot / humans on any layer).
-  const { stackWatchCandidates } = await import("./promoteStacks.ts");
-  const { loadStack } = await import("./stack.ts");
+  const { stackWatchCandidates } = await import("./promoteStackedPrs.ts");
+  const { loadStackedPrManifest } = await import("./stackedPrs.ts");
   const stackRows: JobRecord[] = [];
   for (const cand of await stackWatchCandidates()) {
     if (!allowedPrUrl(cand.prUrl)) continue;
-    const stack = await loadStack(cand.ticketId);
+    const stack = await loadStackedPrManifest(cand.ticketId);
     const layer = stack?.layers.find((l) => l.index === cand.layerIndex);
     if (!stack || !layer?.branch || !layer.prUrl) continue;
     if (
@@ -106,8 +106,7 @@ export async function pollAndSendReviews({
   listComments = listPullRequestComments,
   getMergeState = getPullRequestMergeState,
   listSeen = listSeenReviewCommentIds,
-  markSeen = markReviewCommentsSeen,
-  jev,
+  markSeen = markReviewCommentsSeen, judge,
   send = (events: Parameters<typeof inngest.send>[0]) => inngest.send(events),
 }: {
   memory?: MemoryPort;
@@ -115,7 +114,7 @@ export async function pollAndSendReviews({
   getMergeState?: typeof getPullRequestMergeState;
   listSeen?: typeof listSeenReviewCommentIds;
   markSeen?: typeof markReviewCommentsSeen;
-  jev?: JevPort;
+  judge?: JudgePort;
   send?: (events: Parameters<typeof inngest.send>[0]) => Promise<unknown>;
 } = {}) {
   if (!(await isAcceptingWork())) {
@@ -136,12 +135,11 @@ export async function pollAndSendReviews({
   }
 
   log.info("reviews", "Looking for new review comments and merge conflicts");
-  const plugs = jev ? null : await loadPlugs();
-  const resolvedJev = jev ?? plugs!.jev;
-  // Hard-close merged/closed; Jev decides draft/pause/watch before we poll.
+  const plugs = judge ? null : await loadPlugs();
+  const resolvedJudge = judge ?? plugs!.judge;
+  // Hard-close merged/closed; Judge decides draft/pause/watch before we poll.
   await reconcilePullRequests({
-    memory,
-    jev: resolvedJev,
+    memory, judge: resolvedJudge,
     ...(plugs?.notifier ? { notifier: plugs.notifier } : {}),
     getMergeState,
   });

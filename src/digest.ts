@@ -1,20 +1,20 @@
 /**
- * Deferred notify items Jev classified as `digest`.
+ * Deferred notify items Judge classified as `digest`.
  * Morning briefing drains pending digests for the active workspace.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { getActive, workspaceDir } from "./workspace.ts";
+import { readJsonEnvelopeOrEmpty, writeJsonAtomic } from "./jsonFile.ts";
 
 export type DigestItem = {
   id: string;
   title: string;
   body: string;
   outcome: string;
-  /** Why Jev held this for digest (attention router). */
+  /** Why Judge held this for digest (attention router). */
   reason?: string;
-  /** Jev priority when known — surfaces in morning briefing. */
+  /** Judge priority when known — surfaces in morning briefing. */
   priority?: "P0" | "P1" | "P2";
   createdAt: string;
   deliveredAt?: string;
@@ -25,21 +25,14 @@ function digestPath(workspaceId: string) {
 }
 
 async function load(workspaceId: string): Promise<DigestItem[]> {
-  try {
-    const raw = await readFile(digestPath(workspaceId), "utf8");
-    const data = JSON.parse(raw) as { items?: DigestItem[] };
-    return data.items ?? [];
-  } catch {
-    return [];
-  }
+  return readJsonEnvelopeOrEmpty<DigestItem>(digestPath(workspaceId), "items", {
+    logTag: "digest",
+    corruptError: "Corrupt digest queue",
+  });
 }
 
 async function save(workspaceId: string, items: DigestItem[]) {
-  const file = digestPath(workspaceId);
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify({ items }, null, 2));
-  await rename(tmp, file);
+  await writeJsonAtomic(digestPath(workspaceId), { items });
 }
 
 export async function enqueueDigest(input: {

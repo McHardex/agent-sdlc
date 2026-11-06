@@ -1,6 +1,6 @@
-import { resolveCoder } from "./resolveCoder.ts";
+import { resolveCloudAgentCoder } from "./resolveCloudAgentCoder.ts";
 
-const coder = await resolveCoder();
+const coder = await resolveCloudAgentCoder();
 
 const result = await coder.followUp({
   repoUrl: "https://github.com/housinganywhere/agent-sdlc-sandbox.git",

@@ -2,7 +2,8 @@
  * Local notify catcher for UC1 proof when Slack is not configured.
  * Writes the last payload to `.data/last-notify.json`.
  *
- *   NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify
+ *   NOTIFIER=webhook
+ *   NOTIFIER_WEBHOOK_URL=http://127.0.0.1:8788/notify
  *   npx tsx src/notifySink.ts
  */
 import { createServer } from "node:http";

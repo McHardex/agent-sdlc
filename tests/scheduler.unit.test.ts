@@ -113,6 +113,8 @@ describe("scheduler", () => {
   });
 
   it("pickNextQueued skips dependents and prefers higher priority", () => {
+    // Injected clock — ages are relative to `now`, never wall-clock / calendar dates.
+    const now = 1_700_000_000_000;
     const jobs: JobRecord[] = [
       job({
         eventId: "run",
@@ -121,7 +123,7 @@ describe("scheduler", () => {
         ticketId: "GH-A",
         repoUrl: "https://github.com/example/test.git",
         agentId: "bc-alive",
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(now).toISOString(),
       }),
       job({
         eventId: "dep",
@@ -130,7 +132,7 @@ describe("scheduler", () => {
         ticketId: "GH-B",
         priority: "P0",
         repoUrl: "https://github.com/example/test.git",
-        createdAt: "2026-11-02T12:01:00.000Z",
+        createdAt: new Date(now - 60_000).toISOString(),
       }),
       job({
         eventId: "ok",
@@ -139,10 +141,10 @@ describe("scheduler", () => {
         ticketId: "GH-C",
         priority: "P1",
         repoUrl: "https://github.com/example/test.git",
-        createdAt: "2026-11-02T12:02:00.000Z",
+        createdAt: new Date(now - 30_000).toISOString(),
       }),
     ];
-    const next = pickNextQueued({ jobs });
+    const next = pickNextQueued({ jobs, now });
     expect(next?.ticketId).toBe("GH-C");
   });
 });

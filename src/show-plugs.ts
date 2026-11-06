@@ -10,7 +10,7 @@ const summary = await describePlugs();
 console.log("UC1 plugs (active workspace)");
 console.log({
   ...summary,
-  design: "not a port — coder MCPs only (put links in the ticket if needed)",
-  jevRole: "decision PA (classify / notify / PR / CI) → routes coder",
-  hasJevClassify: typeof plugs.jev.classify === "function",
+  design: "not a port — Cloud Agent Coder MCPs only (put links in the ticket if needed)",
+  judgeRole: "decision PA (classify / notify / PR / CI) → routes Cloud Agent Coder",
+  hasJudgeClassify: typeof plugs.judge.classify === "function",
 });

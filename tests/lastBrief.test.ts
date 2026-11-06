@@ -1,4 +1,9 @@
+import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import {
+  ensureDefaultWorkspace,
+  workspaceDir,
+} from "../src/workspace.ts";
 import {
   loadLastBrief,
   resolveBriefItem,
@@ -43,6 +48,24 @@ describe("lastBrief", () => {
       const loaded = await loadLastBrief();
       expect(loaded?.items).toHaveLength(3);
       expect(loaded?.items[0]?.ticketId).toBe("GH-30");
+    });
+  });
+
+  it("throws on corrupt lastBrief.json", async () => {
+    await withIsolatedData(async () => {
+      const ws = await ensureDefaultWorkspace();
+      const file = `${workspaceDir(ws.id)}/lastBrief.json`;
+      await writeFile(file, "{ not json", "utf8");
+      await expect(loadLastBrief()).rejects.toThrow(/Corrupt JSON/);
+    });
+  });
+
+  it("throws when JSON omits required fields", async () => {
+    await withIsolatedData(async () => {
+      const ws = await ensureDefaultWorkspace();
+      const file = `${workspaceDir(ws.id)}/lastBrief.json`;
+      await writeFile(file, JSON.stringify({ items: [] }), "utf8");
+      await expect(loadLastBrief()).rejects.toThrow(/Invalid lastBrief/);
     });
   });
 

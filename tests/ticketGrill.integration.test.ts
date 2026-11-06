@@ -10,11 +10,11 @@ import {
 } from "../src/ticketGrill.ts";
 import {
   fakeCoder,
-  jevWithNotify,
+  judgeWithNotify,
   memoryStub,
   notifierStub,
   permissiveCi,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -32,7 +32,7 @@ describe("ticketGrill helpers", () => {
 });
 
 describe("runJob ticket grill", () => {
-  it("asks before coding when Jev grill says ask", async () => {
+  it("asks before coding when Judge grill says ask", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const result = await runJob({
@@ -46,7 +46,7 @@ describe("runJob ticket grill", () => {
         monthlyCapUsd: 100,
         coder: fakeCoder(),
         ci: permissiveCi,
-        jev: jevWithNotify(scriptedJev(), () => "now"),
+        judge: judgeWithNotify(scriptedJudge(), () => "now"),
         memory: memoryStub(),
         notifier,
       });
@@ -74,7 +74,7 @@ describe("runJob ticket grill", () => {
         monthlyCapUsd: 100,
         coder: fakeCoder(),
         ci: permissiveCi,
-        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        judge: judgeWithNotify(scriptedJudge(), () => "silent"),
         memory: memoryStub(),
         notifier: notifierStub(),
       });

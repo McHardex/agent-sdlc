@@ -1,6 +1,6 @@
 /**
  * Ticket grill helpers — async refinement before the expensive coder.
- * Jev only chooses clear vs ask; the manager owns the question text.
+ * Judge only chooses clear vs ask; the manager owns the question text.
  */
 
 const GRILL_MARK = "## Grill";

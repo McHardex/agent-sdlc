@@ -5,23 +5,23 @@ import type { JobRecord, MemoryPort, NotifierPort } from "../src/ports.ts";
 import type {
   CiJudgeAction,
   CiJudgment,
-  JevPort,
+  JudgePort,
   NotifyAction,
   OutcomeKind,
   PrWatchAction,
   PrWatchJudgment,
-} from "../src/jev.ts";
-import type { SystemOneFn } from "../src/jevAi.ts";
-import { createJevAi } from "../src/jevAi.ts";
+} from "../src/judge.ts";
+import type { SystemOneFn } from "../src/typeSafeJudge.ts";
+import { createTypeSafeJudge } from "../src/typeSafeJudge.ts";
 import {
   deriveAcceptanceCriteria,
   formatCriteriaFallbackSection,
 } from "../src/acceptance.ts";
 import { ensureDefaultWorkspace } from "../src/workspace.ts";
-import type { CoderPort } from "../src/ports.ts";
+import type { CloudAgentCoderPort } from "../src/ports.ts";
 import { createScriptedCi, permissiveCi } from "../src/ci.ts";
 
-/** DoD-passing fake PR body for hermetic tests only. */
+/** PR-readiness-passing fake PR body for hermetic tests only. */
 export function fakePrBody(task: string): string {
   return [
     "Opened by test coder.",
@@ -99,7 +99,7 @@ export function notifierStub(): NotifierPort & { titles: string[]; bodies: strin
   };
 }
 
-export function fakeCoder(): CoderPort {
+export function fakeCoder(): CloudAgentCoderPort {
   return {
     async startTask({ task }) {
       return fakeStartTaskResult({ task });
@@ -113,7 +113,10 @@ export function fakeCoder(): CoderPort {
   };
 }
 
-/** Fixed stack layers for hermetic tests (no Cursor Ask / no heuristic). */
+/**
+ * Fixed stacked-PR layers for hermetic tests.
+ * Pass as `stackedPrPlanner` into runJob — do not use env vars.
+ */
 export function scriptedStackPlanner(
   layers: Array<{
     title: string;
@@ -332,15 +335,15 @@ export const scriptedSystemOne: SystemOneFn = async ({ state, questions }) => {
   };
 };
 
-export function scriptedJev(): JevPort {
-  return createJevAi({ systemOne: scriptedSystemOne });
+export function scriptedJudge(): JudgePort {
+  return createTypeSafeJudge({ systemOne: scriptedSystemOne });
 }
 
 /** Force notify decisions for runJob paths under test. */
-export function jevWithNotify(
-  base: JevPort,
+export function judgeWithNotify(
+  base: JudgePort,
   notify: (outcome: OutcomeKind) => NotifyAction,
-): JevPort {
+): JudgePort {
   return {
     ...base,
     shouldNotify: async ({ outcome }) => {
@@ -350,20 +353,20 @@ export function jevWithNotify(
   };
 }
 
-export function jevWithPrJudge(
-  base: JevPort,
+export function judgeWithPrJudge(
+  base: JudgePort,
   judge: (draft: boolean) => PrWatchJudgment,
-): JevPort {
+): JudgePort {
   return {
     ...base,
     judgePullRequest: async ({ github }) => judge(Boolean(github.draft)),
   };
 }
 
-export function jevWithCiJudge(
-  base: JevPort,
+export function judgeWithCiJudge(
+  base: JudgePort,
   judge: () => CiJudgment,
-): JevPort {
+): JudgePort {
   return {
     ...base,
     judgeCi: async () => judge(),

@@ -1,9 +1,10 @@
 /**
  * TrackerPort backed by GitHub Issues.
- * Coding repo always comes from the issue’s own repository (html_url / search hit),
- * never from a global TRACKER_REPO_URL lock.
+ * Production binding uses one workspace coding repo (`codingRepoUrl` / `TRACKER_DEFAULT_REPO_URL`).
+ * Each ticket’s repoUrl still comes from that issue’s repository context.
  */
 import type { Ticket, TrackerPort } from "./ports.ts";
+import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
 
 export type GithubIssue = {
@@ -115,64 +116,21 @@ export function issueToTicket({
   };
 }
 
-export function canUseGithubTracker(): boolean {
+/** True when GITHUB_TOKEN is set, an explicit token is passed, or `gh auth` works. */
+export function canUseGithubTracker(preferredToken?: string): boolean {
+  if (preferredToken?.trim()) return true;
+  if (process.env.GITHUB_TOKEN?.trim()) return true;
   try {
     resolveGithubToken();
     return true;
   } catch {
-    return Boolean(process.env.GITHUB_TOKEN?.trim());
+    return false;
   }
 }
 
 /**
- * Default tracker: search open issues with the agent label across every repo
- * the token can see. Each ticket’s repoUrl comes from that issue’s repository.
- */
-export function createGitHubLabeledIssuesTracker({
-  label = "agent",
-  token,
-  fetchImpl = fetch,
-}: {
-  label?: string;
-  token?: string;
-  fetchImpl?: typeof fetch;
-} = {}): TrackerPort {
-  return {
-    async listAssigned() {
-      const auth = token ?? resolveGithubToken();
-      const q = `label:${label} is:issue is:open`;
-      const params = new URLSearchParams({
-        q,
-        per_page: "50",
-        sort: "updated",
-      });
-      const res = await fetchImpl(
-        `https://api.github.com/search/issues?${params}`,
-        {
-          headers: {
-            Authorization: `Bearer ${auth}`,
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-          },
-        },
-      );
-      if (!res.ok) {
-        throw new Error(
-          `GitHub search issues API ${res.status}: ${await res.text()}`,
-        );
-      }
-
-      const data = (await res.json()) as { items?: GithubIssue[] };
-      return (data.items ?? [])
-        .filter((issue) => issue.pull_request === undefined)
-        .map((issue) => issueToTicket({ issue }));
-    },
-  };
-}
-
-/**
- * Single-repo Issues list (tests / narrow demos). Prefer labeled search in prod.
- * repoUrl on each ticket still comes from that repo’s context, not a separate env.
+ * Single workspace coding repo — open labeled issues only (production binding via resolveTrackerPort).
+ * repoUrl on each ticket comes from that repo’s context, not a separate env.
  */
 export function createGitHubIssuesTracker({
   ownerRepo,
@@ -198,15 +156,9 @@ export function createGitHubIssuesTracker({
       });
       if (label) params.set("labels", label);
 
-      const res = await fetchImpl(
+      const res = await githubApiFetch(
         `https://api.github.com/repos/${owner}/${repo}/issues?${params}`,
-        {
-          headers: {
-            Authorization: `Bearer ${auth}`,
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-          },
-        },
+        { token: auth, fetchImpl },
       );
       if (!res.ok) {
         throw new Error(

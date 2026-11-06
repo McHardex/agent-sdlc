@@ -1,7 +1,7 @@
 /**
- * Real brief Q&A — Manager Ask (Cursor) + GitHub PR/issue facts + live factory pulse.
+ * Real brief Q&A — Manager LLM (Cursor) + GitHub PR/issue facts + live factory pulse.
  */
-import { managerAskChat } from "./managerAsk.ts";
+import { managerLlmChat } from "./managerLlm.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { LastBriefItem } from "./lastBrief.ts";
 import type { BriefThreadTurn } from "./briefThread.ts";
@@ -52,7 +52,7 @@ export async function answerBriefQuestion(input: {
       : "(none)";
 
   try {
-    return await managerAskChat({
+    return await managerLlmChat({
       system: SYSTEM,
       user: [
         `Ticket: ${input.item.ticketId}`,
@@ -84,9 +84,9 @@ export async function answerBriefQuestion(input: {
     });
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
-    log.warn("brief-answer", "Manager Ask unavailable", { err });
+    log.warn("brief-answer", "Manager LLM unavailable", { err });
     return [
-      "Manager Ask is unavailable right now (same Cursor key as coding).",
+      "Manager LLM is unavailable right now (same Cursor key as coding).",
       err.slice(0, 200),
       "",
       "Retry in a moment — no invented summary.",
@@ -105,7 +105,7 @@ export async function answerBriefOverview(input: {
 }): Promise<string> {
   const items = input.items.slice(0, 12);
   try {
-    return await managerAskChat({
+    return await managerLlmChat({
       system: [
         "You are the Software Factory operator assistant in Telegram.",
         "The human wants an explanation of the briefing tickets / open PRs — not one wall of text.",
@@ -137,9 +137,9 @@ export async function answerBriefOverview(input: {
     });
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
-    log.warn("brief-answer", "Manager Ask unavailable for overview", { err });
+    log.warn("brief-answer", "Manager LLM unavailable for overview", { err });
     return [
-      "Manager Ask is unavailable right now.",
+      "Manager LLM is unavailable right now.",
       err.slice(0, 200),
       "",
       "Retry in a moment — no invented overview.",

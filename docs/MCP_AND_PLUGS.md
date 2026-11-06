@@ -6,46 +6,48 @@ The **manager** (this app) speaks **ports**. Vendors plug in as **adapters**. Th
 
 ```
 Ingress (webhooks / poll / human replies)
-    → Manager (budget, queue, Jev, job loop, Manager Ask)
-    → TrackerPort / CoderPort / NotifierPort / CiPort / MemoryPort
+    → Manager (budget, queue, Judge, job loop, Manager LLM)
+    → TrackerPort / CloudAgentCoderPort / NotifierPort / CiPort / MemoryPort
     → Adapters (swap these)
 ```
 
 See the system diagram in [architecture-onion.html](architecture-onion.html).
 
-## Jev protects the coder’s time
+## Judge protects Cloud Agent Coder’s time
 
 ```
 Signal (ticket / review / CI / PR state)
-    → Jev (typed: go / wait / ask human / ignore)
+    → Judge (typed: go / wait / ask human / ignore)
     → Manager routes
-    → CoderPort (one continuous run when possible)
-    → Observe → Jev again …
+    → Cloud Agent Coder / CloudAgentCoderPort (one continuous run when possible)
+    → Observe → Judge again …
 ```
 
-**Jev** = decision PA (cheap). **Coder** = expensive doer (minutes), behind `CoderPort`.  
-Pairing rule: **never trade an extra coder round-trip for a Jev call.**
+**Judge** = decision PA (cheap). **Cloud Agent Coder** = the hosted Cursor Cloud Agent that opens the pull request (expensive doer, minutes), behind `CloudAgentCoderPort`.  
+Pairing rule: **never trade an extra Cloud Agent Coder round-trip for a Judge call.**
 
 | Layer | What we do |
 |---|---|
-| Before coding | Jev classify — skip noise / ask human / then one `startTask` |
+| Before coding | Judge classify — skip noise / ask human / then one `startTask` |
 | Between existing turns | Reviews / soft CI / PR watch — skip noise & paused PRs |
-| Human replies (`needs_you`) | Notify adapter NL or buttons → `processHumanReply` → **Jev** `judgeHumanReply` |
-| Brief / idle chat | Open-ended NL → **Manager Ask** (`briefChatUnderstand`) — **not Jev** |
-| Stacked PRs | Jev `chooseDeliveryShape` → **Manager Ask** planner → one coder layer at a time; promote on CI green |
-| Manager Ask | Cursor SDK local `Agent.prompt` (`tools: []`) — structured JSON/text only |
+| Human replies (`needs_you`) | Notify adapter NL or buttons → `processHumanReply` → **Judge** `judgeHumanReply` |
+| Brief / idle chat | Open-ended NL → **Manager LLM** (`briefChatUnderstand`) — **not Judge** |
+| Stacked PRs | Judge `chooseDeliveryShape` → **Manager LLM** planner → one Cloud Agent Coder layer at a time; promote on CI green |
+| Pre-PR Matt (heavy) | `runJob` appends `formatVerifyBrief` → Cloud Agent runs `matt-pocock-code-review` Spec+Standards on its own diff (playbook in brief; open PR last). **No Manager LLM.** Light band and Judge **P2** skip. |
+| Post-PR quality gate | **Manager LLM** + Matt playbook after PR opens (`qualityGate.ts`) — unchanged second layer |
+| Manager LLM | Cursor SDK local `Agent.prompt` (`tools: []`) — structured JSON/text only (plans, grill, post-PR quality gate, brief chat — **not** pre-PR Matt) |
 
-Hard facts stay outside Jev (merged PR, hard-red CI). Soft calls go to Jev.
+Hard facts stay outside Judge (merged PR, hard-red CI). Soft calls go to Judge.
 
 ## Task sources (TrackerPort)
 
 | Source | Status |
 |---|---|
-| GitHub Issues (`agent` label; repo from issue) | **Default today** — search + webhooks |
+| GitHub Issues (`agent` label) | **Default today** — **single workspace coding repo** (`codingRepoUrl` or `TRACKER_DEFAULT_REPO_URL`); lists open labeled issues in that repo only (no cross-repo label search). Webhooks are scoped to the same owner/repo. |
 | Polling | 15m cron backup |
-| GitHub webhooks (`GITHUB_WEBHOOK_SECRET`) | Primary when set |
+| GitHub webhooks (`TICKET_INTAKE_WEBHOOK_SECRET`) | Primary when set |
 | Jira Cloud API + JQL | Optional when **you** own the site |
-| Company Jira (many boards) | **Planned:** Automation → POST our intake webhook (no org API token). Not built yet. |
+| Company Jira (many boards) | **Planned:** Automation → POST our Ticket Intake webhook (no org API token). Not built yet. |
 
 ## NotifierPort
 
@@ -56,29 +58,33 @@ Hard facts stay outside Jev (merged PR, hard-red CI). Soft calls go to Jev.
 | Slack incoming webhook URL | Quick personal hook |
 | Slack app OAuth (channel or DM) | **Planned** after stable host — not built yet |
 
-## CoderPort
+## Cloud Agent Coder (`CloudAgentCoderPort`)
+
+**Cloud Agent Coder** is the hosted Cursor Cloud Agent that opens the pull request.
 
 | Adapter | Status |
 |---|---|
-| Cursor Cloud Agents | **Default today** |
-| Other hosted coder | Swap later — same port |
+| Cursor Cloud Agents | **Default today** (`cloudAgentCoder.ts`, `resolveCloudAgentCoder.ts`) |
+| Other hosted coder | Swap later — same `CloudAgentCoderPort` |
 
-**MCPs live on the coder adapter**, configured on that host — not as control-plane fields or brief injection. Ticket text may include links; this app does not parse or special-case them.
+**Pre-PR Matt (in-agent):** for heavy verify band, `runJob` appends `formatVerifyBrief` from `verifyContract.ts` (required phase + playbook excerpt) and logs `prePrMattRequired` before `startTask`. The Cloud Agent runs `matt-pocock-code-review` Spec+Standards on its own diff, fixes until clean, then opens the PR last. Light band and Judge **P2** skip. There is **no** Manager harness call on this path — post-PR `qualityGate.ts` stays separate. See [MATT_SKILLS.md](./MATT_SKILLS.md).
+
+**MCPs live on the Cloud Agent Coder adapter**, configured on that host — not as control-plane fields or brief injection. Ticket text may include links; this app does not parse or special-case them.
 
 ## Reviews
 
-Webhook + 15m poll → `processReview`: Jev with ticket/PR/diff/commenter context → coder `followUp` only if actionable **and** PR is watchable.  
-`pr_paused` / closed / noise → coder not called.
+Webhook + 15m poll → `processReview`: Judge with ticket/PR/diff/commenter context → Cloud Agent Coder `followUp` only if actionable **and** PR is watchable.  
+`pr_paused` / closed / noise → Cloud Agent Coder not called.
 
 ## Binding (today)
 
-| Env / workspace | Port | Adapter |
+| Env / workspace | Port | Adapter today (swappable) |
 |---|---|---|
-| `gh` / `GITHUB_TOKEN` | Tracker | GitHub issues |
-| `GITHUB_WEBHOOK_SECRET` | Intake | Webhooks + cron backup |
-| `CURSOR_API_KEY` | Coder (+ Manager Ask) | Cloud Agents / Ask |
-| Telegram / workspace | Notifier | Telegram bot |
-| `SLACK_WEBHOOK_URL` | Notifier | Slack incoming webhook |
-| `NOTIFY_WEBHOOK_URL` | Notifier | Generic webhook / local sink |
-| `JEV_API_KEY` | Jev | TypeSafe decision PA |
-| workspace `ciMode` | Ci | GitHub checks (+ Jev on ambiguous) or permissive |
+| `GITHUB_TOKEN` | TrackerPort (GitHub Issues) | Machine-level GitHub PAT for issue fetch (or `gh auth login`) |
+| `TRACKER` + `TRACKER_*` + workspace tracker settings | TrackerPort | Kind / label / Jira site; Jira API token on workspace |
+| `TICKET_INTAKE_WEBHOOK_SECRET` | Ticket Intake | GitHub webhook HMAC + 15m poll |
+| `CLOUD_AGENT_CODER_API_KEY` | CloudAgentCoderPort + Manager LLM | Cursor Cloud Agents / Ask (shared key) |
+| `NOTIFIER` + `NOTIFIER_*` | NotifierPort | Telegram / Slack / webhook / console |
+| `JUDGE_API_KEY` | JudgePort | TypeSafe Judge |
+| `VOICE_STT_API_KEY` | Voice STT (inbox notes) | Today: Google Gemini AI Studio |
+| workspace `ciMode` | CiPort | GitHub checks (+ Judge on ambiguous) or permissive |

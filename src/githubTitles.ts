@@ -3,11 +3,14 @@
  * Failures return undefined — briefing still sends without enrichment.
  */
 import { resolveGithubToken } from "./githubAuth.ts";
+import { githubApiHeaders } from "./githubApi.ts";
 import { githubIssueNumber } from "./githubIssueComment.ts";
+import { parseEnvPositiveInt } from "./envParse.ts";
 import { parseOwnerRepo } from "./githubTracker.ts";
 
-const GITHUB_GET_TIMEOUT_MS = Number(
-  process.env.GITHUB_TITLE_TIMEOUT_MS?.trim() || 4_000,
+const GITHUB_GET_TIMEOUT_MS = parseEnvPositiveInt(
+  process.env.TICKET_INTAKE_TITLE_TIMEOUT_MS,
+  4_000,
 );
 
 async function githubGet(
@@ -24,11 +27,7 @@ async function githubGet(
   const timer = setTimeout(() => ctrl.abort(), GITHUB_GET_TIMEOUT_MS);
   try {
     const res = await fetchImpl(`https://api.github.com${path}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
+      headers: githubApiHeaders(token),
       signal: ctrl.signal,
     });
     if (!res.ok) return undefined;

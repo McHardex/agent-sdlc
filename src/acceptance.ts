@@ -1,5 +1,5 @@
 /**
- * Acceptance criteria helpers for DoD / PR bodies.
+ * Acceptance criteria helpers for PR Readiness Check / PR bodies.
  * Coverage is content-based: criteria text must appear somewhere in the body.
  * We do not require a heading named "Acceptance" — repos use Test plan, Checklist, etc.
  */

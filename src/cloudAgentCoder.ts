@@ -1,0 +1,932 @@
+/**
+ * Cloud Agent Coder — the hosted Cursor Cloud Agent that opens the pull request.
+ * CloudAgentCoderPort backed by Cursor Cloud Agents API (v1): creates an agent with
+ * autoCreatePR, polls until a PR URL appears.
+ */
+import "dotenv/config";
+import type { CloudAgentCoderPort } from "./ports.ts";
+import {
+  deriveAcceptanceCriteria,
+  formatCriteriaFallbackSection,
+} from "./acceptance.ts";
+import { githubIssueClosingLine } from "./prTemplate.ts";
+import { githubApiFetch } from "./githubApi.ts";
+import { resolveGithubToken } from "./githubAuth.ts";
+import { log } from "./log.ts";
+import {
+  prBodyHasHeavyMattVerification,
+  type VerifyBand,
+} from "./verifyContract.ts";
+
+const API = "https://api.cursor.com/v1";
+const POLL_MS = 5_000;
+const MAX_WAIT_MS = 25 * 60_000;
+/** Heartbeat while waiting on Cloud Agent — avoid a silent 5s poll loop. */
+const HEARTBEAT_MS = 30_000;
+
+type CreateAgentResponse = {
+  agent: { id: string; url?: string; latestRunId?: string };
+  run: { id: string; status: string };
+};
+
+type RunResponse = {
+  id: string;
+  status: string;
+  result?: string;
+  git?: {
+    branches?: Array<{
+      repoUrl?: string;
+      branch?: string;
+      prUrl?: string;
+    }>;
+  };
+};
+
+/** Workspace override for the active coder instance (one workspace at a time). */
+let cloudAgentCoderApiKeyOverride: string | undefined;
+
+export function setCursorApiKeyOverride(key: string | undefined) {
+  cloudAgentCoderApiKeyOverride = key?.trim() || undefined;
+}
+
+function resolveCursorApiKey(override?: string): string {
+  const key =
+    override?.trim() ||
+    cloudAgentCoderApiKeyOverride ||
+    process.env.CLOUD_AGENT_CODER_API_KEY?.trim();
+  if (!key) throw new Error("CLOUD_AGENT_CODER_API_KEY is required for Cloud Agents coder");
+  return key;
+}
+
+async function cursorFetch(
+  path: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const authHeader = `Basic ${Buffer.from(`${resolveCursorApiKey()}:`).toString("base64")}`;
+  return fetch(`${API}${path}`, {
+    ...init,
+    headers: {
+      Authorization: authHeader,
+      Accept: "application/json",
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+}
+
+function normalizeRepoUrl(repoUrl: string): string {
+  return repoUrl.replace(/\.git$/, "").replace(/\/$/, "");
+}
+
+/**
+ * Branch Cloud Agents start from.
+ * Explicit `CLOUD_AGENT_CODER_STARTING_REF` wins, then the repo's GitHub default branch.
+ * New repositories use `main`; that is the fallback when the default cannot be read.
+ */
+export async function resolveStartingRef(repoUrl: string): Promise<string> {
+  const fromEnv = process.env.CLOUD_AGENT_CODER_STARTING_REF?.trim();
+  if (fromEnv) return fromEnv;
+
+  const path = new URL(normalizeRepoUrl(repoUrl)).pathname.replace(/^\//, "");
+  try {
+    const token = resolveGithubToken();
+    const res = await githubApiFetch(`https://api.github.com/repos/${path}`, {
+      token,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { default_branch?: string };
+      if (data.default_branch) return data.default_branch;
+    }
+  } catch {
+    // fall through
+  }
+  return "main";
+}
+
+/** Marker the manager watches for mid-run product questions. */
+export const ASK_HUMAN_MARK = "ASK_HUMAN:";
+
+export function parseAskHuman(text: string | undefined | null): string | null {
+  if (!text) return null;
+  const idx = text.indexOf(ASK_HUMAN_MARK);
+  if (idx < 0) return null;
+  const rest = text.slice(idx + ASK_HUMAN_MARK.length).trim();
+  const line = rest.split(/\n/)[0]?.trim() || rest.trim();
+  return line.slice(0, 500) || null;
+}
+
+/** Light/standard tickets auto-open PR on agent create; heavy waits until Matt is clean. */
+export function autoCreatePrOnAgentStart(verifyBand?: VerifyBand): boolean {
+  return verifyBand !== "heavy";
+}
+
+function buildPrompt({
+  task,
+  phase,
+  verifyBand,
+}: {
+  task: string;
+  phase: "plan" | "implement";
+  verifyBand?: VerifyBand;
+}): string {
+  const criteria = deriveAcceptanceCriteria(task);
+  const closes = githubIssueClosingLine(task);
+  const agentVerification = formatCriteriaFallbackSection(criteria);
+
+  if (phase === "plan") {
+    return [
+      task,
+      "",
+      "## Control-plane: Plan mode",
+      "Explore the repository and draft a concrete implementation plan.",
+      "Do not open a PR and do not make large code changes yet.",
+      "Cover approach, files likely touched, risks, and open questions.",
+      "If the brief references external tools (design links, docs, etc.), use available MCPs when helpful.",
+      "",
+      "## If you need a human decision",
+      `Do not invent product preferences. End the run with a single line starting with ${ASK_HUMAN_MARK} followed by one clear question.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  const autoPr = autoCreatePrOnAgentStart(verifyBand);
+  return [
+    task,
+    "",
+    "## Control-plane requirements",
+    "Implement the ticket in this repository.",
+    autoPr
+      ? "Open exactly one pull request when done (autoCreatePR is on)."
+      : "autoCreatePR is OFF until pre-PR Matt Spec+Standards is clean — do not open a PR before that loop finishes.",
+    closes
+      ? `The FIRST line of the PR body MUST be exactly: ${closes}`
+      : null,
+    "PR body MUST include this acceptance checklist:",
+    agentVerification,
+    "PR body MUST also include a filled ## Verification section (band + commands or files checked).",
+    "Follow the ## Verify band section in this brief exactly — heavy requires matt-pocock-code-review before open; light skips that phase.",
+    "Opening the pull request is the LAST step of your sequence. Do not open the PR until the Verify band phase is complete.",
+    "A separate manager quality gate will run after the PR opens — do not claim ready if Verification is empty.",
+    "If the brief references external tools (design links, docs, etc.), use available MCPs when helpful.",
+    "Do not invent unrelated features.",
+    "",
+    "## If you need a human decision",
+    `Do not invent product preferences. End the run with a single line starting with ${ASK_HUMAN_MARK} followed by one clear question.`,
+    "Example:",
+    `${ASK_HUMAN_MARK} Should the checkout CTA be blue or green?`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function fetchPrBody(prUrl: string): Promise<string> {
+  const match = prUrl.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/,
+  );
+  if (!match) return "";
+  const [, owner, repo, number] = match;
+  const token = resolveGithubToken();
+  const res = await githubApiFetch(
+    `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
+    { token },
+  );
+  if (!res.ok) {
+    throw new Error(`fetch PR body failed: ${res.status} ${await res.text()}`);
+  }
+  const data = (await res.json()) as { body?: string | null };
+  return data.body ?? "";
+}
+
+async function waitForRun({
+  agentId,
+  runId,
+  needPr,
+}: {
+  agentId: string;
+  runId: string;
+  needPr: boolean;
+}): Promise<{
+  prUrl?: string;
+  branch?: string;
+  needsHuman?: { question: string };
+  resultText?: string;
+}> {
+  const started = Date.now();
+  let lastStatus = "";
+  let lastHeartbeat = 0;
+  log.info("coder", "Waiting for the cloud coder to finish", {
+    agentId,
+    needPullRequest: needPr,
+  });
+
+  while (Date.now() - started < MAX_WAIT_MS) {
+    const res = await cursorFetch(`/agents/${agentId}/runs/${runId}`);
+    if (!res.ok) {
+      throw new Error(`poll run failed: ${res.status} ${await res.text()}`);
+    }
+    const run = (await res.json()) as RunResponse;
+    const branchEntry =
+      run.git?.branches?.find((b) => b.prUrl) ?? run.git?.branches?.[0];
+    const elapsedSec = Math.round((Date.now() - started) / 1000);
+    const ask = parseAskHuman(run.result);
+
+    if (run.status !== lastStatus) {
+      log.info("coder", "Cloud coder update", {
+        agentId,
+        status: run.status,
+        seconds: elapsedSec,
+        hasPullRequest: Boolean(branchEntry?.prUrl),
+        askHuman: Boolean(ask),
+      });
+      lastStatus = run.status;
+    } else if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
+      log.debug("coder", "Still waiting on the cloud coder", {
+        agentId,
+        status: run.status,
+        seconds: elapsedSec,
+      });
+      lastHeartbeat = Date.now();
+    }
+
+    if (needPr && branchEntry?.prUrl && !ask) {
+      log.info("coder", "Pull request showed up", {
+        agentId,
+        prUrl: branchEntry.prUrl,
+        branch: branchEntry.branch ?? "unknown",
+        seconds: elapsedSec,
+      });
+      return {
+        prUrl: branchEntry.prUrl,
+        branch: branchEntry.branch ?? "unknown",
+        resultText: run.result,
+      };
+    }
+
+    if (
+      run.status === "ERROR" ||
+      run.status === "CANCELLED" ||
+      run.status === "EXPIRED"
+    ) {
+      throw new Error(
+        `Cloud Agent run ${run.status}: ${run.result ?? "no result"}`,
+      );
+    }
+
+    if (run.status === "FINISHED") {
+      if (ask) {
+        log.info("coder", "Cloud coder needs a human decision", {
+          agentId,
+          question: ask.slice(0, 120),
+          seconds: elapsedSec,
+        });
+        return {
+          ...(branchEntry?.prUrl ? { prUrl: branchEntry.prUrl } : {}),
+          ...(branchEntry?.branch ? { branch: branchEntry.branch } : {}),
+          needsHuman: { question: ask },
+          resultText: run.result,
+        };
+      }
+      if (needPr && !branchEntry?.prUrl) {
+        throw new Error(
+          `Cloud Agent finished without PR: ${run.result ?? "no result"}`,
+        );
+      }
+      log.info("coder", "Cloud coder finished", {
+        agentId,
+        prUrl: branchEntry?.prUrl ?? null,
+        branch: branchEntry?.branch ?? null,
+        seconds: elapsedSec,
+      });
+      return {
+        ...(branchEntry?.prUrl ? { prUrl: branchEntry.prUrl } : {}),
+        ...(branchEntry?.branch ? { branch: branchEntry.branch } : {}),
+        resultText: run.result,
+      };
+    }
+
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+  throw new Error(`Cloud Agent timed out after ${MAX_WAIT_MS}ms`);
+}
+
+export function canUseCloudAgentCoder(apiKey?: string): boolean {
+  return Boolean(
+    apiKey?.trim() ||
+      cloudAgentCoderApiKeyOverride ||
+      process.env.CLOUD_AGENT_CODER_API_KEY?.trim(),
+  );
+}
+
+/** Coder bound to a specific API key (workspace override). */
+export function createCloudAgentCoder({
+  apiKey,
+}: {
+  apiKey?: string;
+} = {}): CloudAgentCoderPort {
+  return {
+    async startTask(args) {
+      const prev = cloudAgentCoderApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentCoder.startTask(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+    async followUp(args) {
+      const prev = cloudAgentCoderApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentCoder.followUp(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+    async steer(args) {
+      const prev = cloudAgentCoderApiKeyOverride;
+      setCursorApiKeyOverride(apiKey ?? prev);
+      try {
+        return await cloudAgentCoder.steer(args);
+      } finally {
+        setCursorApiKeyOverride(prev);
+      }
+    },
+  };
+}
+
+type AgentUsageReport = {
+  usage: {
+    totalTokens: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  };
+  cost: {
+    rawCostCents: number;
+    chargedCents: number;
+  };
+};
+
+/**
+ * Fetch real usage + billed cost from Cloud Agents.
+ * Prefer `cost.chargedCents` / `rawCostCents` over guessing USD.
+ * Cost can lag briefly after a run finishes — retry once if still empty.
+ */
+async function fetchAgentUsage({
+  agentId,
+  runId,
+}: {
+  agentId: string;
+  runId: string;
+}): Promise<AgentUsageReport | undefined> {
+  const once = async (): Promise<AgentUsageReport | undefined> => {
+    const res = await cursorFetch(
+      `/agents/${agentId}/usage?runId=${encodeURIComponent(runId)}`,
+    );
+    if (!res.ok) {
+      log.warn("coder", "Could not read usage or cost", {
+        agentId,
+        status: res.status,
+      });
+      return undefined;
+    }
+    const data = (await res.json()) as {
+      totalUsage?: {
+        totalTokens?: number;
+        inputTokens?: number;
+        outputTokens?: number;
+        cacheReadTokens?: number;
+        cacheWriteTokens?: number;
+      };
+      cost?: { rawCostCents?: number; chargedCents?: number };
+    };
+    const u = data.totalUsage;
+    return {
+      usage: {
+        totalTokens: u?.totalTokens ?? 0,
+        inputTokens: u?.inputTokens ?? 0,
+        outputTokens: u?.outputTokens ?? 0,
+        cacheReadTokens: u?.cacheReadTokens ?? 0,
+        cacheWriteTokens: u?.cacheWriteTokens ?? 0,
+      },
+      cost: {
+        rawCostCents: data.cost?.rawCostCents ?? 0,
+        chargedCents: data.cost?.chargedCents ?? 0,
+      },
+    };
+  };
+
+  try {
+    // Cost often lags after FINISHED — retry with backoff before giving up.
+    const waitsMs = [0, 3_000, 8_000, 15_000];
+    let report: AgentUsageReport | undefined;
+    for (const wait of waitsMs) {
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      report = (await once()) ?? report;
+      const empty =
+        !report ||
+        (report.cost.chargedCents <= 0 &&
+          report.cost.rawCostCents <= 0 &&
+          report.usage.totalTokens <= 0);
+      if (!empty) break;
+    }
+    if (!report) return undefined;
+
+    const stillEmpty =
+      report.cost.chargedCents <= 0 &&
+      report.cost.rawCostCents <= 0 &&
+      report.usage.totalTokens <= 0;
+    if (stillEmpty) {
+      log.warn("coder", "Usage API still empty after retries — reconcile vs Cursor dashboard", {
+        agentId,
+        runId,
+      });
+    }
+
+    log.info("coder", "Usage and cost for this run", {
+      agentId,
+      ...report.usage,
+      chargedCents: report.cost.chargedCents,
+      rawCostCents: report.cost.rawCostCents,
+    });
+    return report;
+  } catch (error) {
+    log.warn("coder", "Could not read usage or cost", {
+      agentId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
+
+function modelPayload(modelId?: string): { model?: { id: string } } {
+  const id = modelId?.trim();
+  return id ? { model: { id } } : {};
+}
+
+type RunWaitResult = Awaited<ReturnType<typeof waitForRun>>;
+
+async function followUpRun({
+  agentId,
+  promptText,
+  modelId,
+  needPr,
+}: {
+  agentId: string;
+  promptText: string;
+  modelId?: string;
+  needPr: boolean;
+}): Promise<RunWaitResult & { runId: string }> {
+  const followRes = await cursorFetch(`/agents/${agentId}/runs`, {
+    method: "POST",
+    body: JSON.stringify({
+      prompt: { text: promptText },
+      mode: "agent",
+      ...modelPayload(modelId),
+    }),
+  });
+  if (!followRes.ok) {
+    throw new Error(
+      `Cloud Agent follow-up failed: ${followRes.status} ${await followRes.text()}`,
+    );
+  }
+  const followed = (await followRes.json()) as { run: { id: string } };
+  const waited = await waitForRun({
+    agentId,
+    runId: followed.run.id,
+    needPr,
+  });
+  return { runId: followed.run.id, ...waited };
+}
+
+const HEAVY_MATT_PR_BODY_FIXUPS = 2;
+
+const HEAVY_MATT_NEEDS_HUMAN =
+  "PR ## Verification must show pre-PR Matt Spec+Standards completion (heavy band). Update the PR body or finish Matt on the branch.";
+
+/** Exported for unit tests — heavy band must not treat the PR as ready without Matt evidence. */
+export function heavyBandPrMattVerificationReady(prBody: string): boolean {
+  return prBodyHasHeavyMattVerification(prBody);
+}
+
+async function ensureHeavyMattVerificationOnPr(input: {
+  agentId: string;
+  modelId?: string;
+  prUrl: string;
+  final: RunWaitResult;
+  runId: string;
+}): Promise<{ final: RunWaitResult; runId: string }> {
+  let { final, runId } = input;
+  for (let attempt = 0; attempt <= HEAVY_MATT_PR_BODY_FIXUPS; attempt++) {
+    const prBody = await fetchPrBody(input.prUrl);
+    if (heavyBandPrMattVerificationReady(prBody)) {
+      return { final, runId };
+    }
+    if (attempt >= HEAVY_MATT_PR_BODY_FIXUPS) {
+      log.warn("coder", "Heavy band PR missing Matt Verification after fixups", {
+        agentId: input.agentId,
+        prUrl: input.prUrl,
+      });
+      return {
+        final: {
+          ...final,
+          prUrl: input.prUrl,
+          needsHuman: { question: HEAVY_MATT_NEEDS_HUMAN },
+        },
+        runId,
+      };
+    }
+    log.info("coder", "Heavy band — ask coder to fill Matt Verification on PR", {
+      agentId: input.agentId,
+      attempt: attempt + 1,
+    });
+    const fixed = await followUpRun({
+      agentId: input.agentId,
+      promptText: [
+        "The pull request body is missing filled ## Verification for heavy-band pre-PR Matt.",
+        "Required: Spec and Standards lines with real summaries (not placeholders), or explicit completed pre-PR Matt review.",
+        "",
+        "Run matt-pocock-code-review on your diff vs main if needed, then update the existing PR description only.",
+        "Do not open a second pull request.",
+      ].join("\n"),
+      modelId: input.modelId,
+      needPr: false,
+    });
+    runId = fixed.runId;
+    final = { ...final, ...fixed, prUrl: input.prUrl };
+    if (fixed.needsHuman) {
+      return { final, runId };
+    }
+  }
+  return { final, runId };
+}
+
+/** Heavy band: implement + Matt on branch first; explicit follow-up opens the PR last. */
+async function openPullRequestAfterHeavyMatt(input: {
+  verifyBand?: VerifyBand;
+  agentId: string;
+  task: string;
+  modelId?: string;
+  final: RunWaitResult;
+  runId: string;
+}): Promise<{ final: RunWaitResult; runId: string }> {
+  if (autoCreatePrOnAgentStart(input.verifyBand)) {
+    return { final: input.final, runId: input.runId };
+  }
+  if (input.verifyBand !== "heavy") {
+    return { final: input.final, runId: input.runId };
+  }
+
+  let { final, runId } = input;
+
+  if (final.prUrl) {
+    return ensureHeavyMattVerificationOnPr({
+      agentId: input.agentId,
+      modelId: input.modelId,
+      prUrl: final.prUrl,
+      final,
+      runId,
+    });
+  }
+
+  log.info("coder", "Heavy verify band — open PR after pre-PR Matt", {
+    agentId: input.agentId,
+  });
+  const openPrompt = [
+    "Pre-PR work on this branch should be complete:",
+    "checks green, matt-pocock-code-review Spec+Standards clean, ## Verification drafted.",
+    "",
+    "Open exactly one pull request now (last step).",
+    "PR body MUST include filled ## Verification (band heavy, Spec + Standards summary).",
+    "If a PR already exists for this branch, update its body — do not open a second PR.",
+    "",
+    "Brief reminder:",
+    input.task.slice(0, 4000),
+  ].join("\n");
+  const opened = await followUpRun({
+    agentId: input.agentId,
+    promptText: openPrompt,
+    modelId: input.modelId,
+    needPr: true,
+  });
+  runId = opened.runId;
+  final = opened;
+
+  if (final.needsHuman) {
+    return { final, runId };
+  }
+  if (!final.prUrl) {
+    throw new Error(
+      "Heavy verify band: open-PR follow-up finished without a PR URL",
+    );
+  }
+
+  return ensureHeavyMattVerificationOnPr({
+    agentId: input.agentId,
+    modelId: input.modelId,
+    prUrl: final.prUrl,
+    final,
+    runId,
+  });
+}
+
+export const cloudAgentCoder: CloudAgentCoderPort = {
+  async startTask({
+    repoUrl,
+    task,
+    modelId,
+    mode = "agent",
+    startingRef: startingRefOverride,
+    verifyBand,
+  }) {
+    const url = normalizeRepoUrl(repoUrl);
+    const startingRef =
+      startingRefOverride?.trim() || (await resolveStartingRef(url));
+    const planFirst = mode === "plan";
+    const autoCreatePR = autoCreatePrOnAgentStart(verifyBand);
+    const prompt = buildPrompt({
+      task,
+      phase: planFirst ? "plan" : "implement",
+      verifyBand,
+    });
+
+    log.info("coder", "Starting the cloud coder", {
+      repoUrl: url,
+      baseBranch: startingRef,
+      mode: planFirst ? "plan" : "agent",
+      modelId: modelId?.trim() || "(cursor-default)",
+      verifyBand: verifyBand ?? "(default-light)",
+      autoCreatePR,
+      task: task.replace(/\s+/g, " ").slice(0, 100),
+    });
+
+    const createRes = await cursorFetch("/agents", {
+      method: "POST",
+      body: JSON.stringify({
+        prompt: { text: prompt },
+        repos: [{ url, startingRef }],
+        autoCreatePR,
+        skipReviewerRequest: true,
+        mode: planFirst ? "plan" : "agent",
+        name: task.replace(/\s+/g, " ").slice(0, 100),
+        ...modelPayload(modelId),
+      }),
+    });
+
+    if (!createRes.ok) {
+      throw new Error(
+        `create Cloud Agent failed: ${createRes.status} ${await createRes.text()}`,
+      );
+    }
+
+    const created = (await createRes.json()) as CreateAgentResponse;
+    log.info("coder", "Cloud coder is running", {
+      agentId: created.agent.id,
+      url: created.agent.url ?? null,
+      runId: created.run.id,
+      mode: planFirst ? "plan" : "agent",
+    });
+
+    let runId = created.run.id;
+    let final = await waitForRun({
+      agentId: created.agent.id,
+      runId,
+      // Plan never needs a PR; heavy implement finishes Matt before open PR.
+      needPr: !planFirst && autoCreatePR,
+    });
+
+    if (final.needsHuman) {
+      const report = await fetchAgentUsage({
+        agentId: created.agent.id,
+        runId,
+      });
+      return {
+        branch: final.branch ?? "unknown",
+        agentId: created.agent.id,
+        ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+        activeRunId: runId,
+        ...(final.prUrl ? { prUrl: final.prUrl } : {}),
+        needsHuman: final.needsHuman,
+        ...(report?.usage ? { usage: report.usage } : {}),
+        ...(report?.cost ? { cost: report.cost } : {}),
+      };
+    }
+
+    // After planning, switch to agent mode and implement on the same agent.
+    if (planFirst) {
+      log.info("coder", "Plan finished — asking coder to implement", {
+        agentId: created.agent.id,
+      });
+      const implementPrompt = [
+        buildPrompt({ task, phase: "implement", verifyBand }),
+        "",
+        "## After planning",
+        autoCreatePR
+          ? "Implement the plan you just drafted. Open exactly one PR when done."
+          : "Implement the plan you just drafted. Finish Matt Spec+Standards before opening a PR.",
+      ].join("\n");
+
+      const implemented = await followUpRun({
+        agentId: created.agent.id,
+        promptText: implementPrompt,
+        modelId,
+        needPr: autoCreatePR,
+      });
+      runId = implemented.runId;
+      final = implemented;
+
+      if (final.needsHuman) {
+        const report = await fetchAgentUsage({
+          agentId: created.agent.id,
+          runId,
+        });
+        return {
+          branch: final.branch ?? "unknown",
+          agentId: created.agent.id,
+          ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+          activeRunId: runId,
+          ...(final.prUrl ? { prUrl: final.prUrl } : {}),
+          needsHuman: final.needsHuman,
+          ...(report?.usage ? { usage: report.usage } : {}),
+          ...(report?.cost ? { cost: report.cost } : {}),
+        };
+      }
+    }
+
+    ({ final, runId } = await openPullRequestAfterHeavyMatt({
+      verifyBand,
+      agentId: created.agent.id,
+      task,
+      modelId,
+      final,
+      runId,
+    }));
+
+    if (final.needsHuman) {
+      const report = await fetchAgentUsage({
+        agentId: created.agent.id,
+        runId,
+      });
+      return {
+        branch: final.branch ?? "unknown",
+        agentId: created.agent.id,
+        ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+        activeRunId: runId,
+        ...(final.prUrl ? { prUrl: final.prUrl } : {}),
+        needsHuman: final.needsHuman,
+        ...(report?.usage ? { usage: report.usage } : {}),
+        ...(report?.cost ? { cost: report.cost } : {}),
+      };
+    }
+
+    const report = await fetchAgentUsage({
+      agentId: created.agent.id,
+      runId,
+    });
+
+    if (!final.prUrl) throw new Error("Cloud Agent returned no PR URL");
+
+    const prBody = await fetchPrBody(final.prUrl);
+    return {
+      prUrl: final.prUrl,
+      prBody,
+      branch: final.branch ?? "unknown",
+      agentId: created.agent.id,
+      ...(created.agent.url ? { agentUrl: created.agent.url } : {}),
+      activeRunId: runId,
+      ...(report?.usage ? { usage: report.usage } : {}),
+      ...(report?.cost ? { cost: report.cost } : {}),
+    };
+  },
+
+  async followUp({
+    repoUrl,
+    branch,
+    comment,
+    agentId,
+    prUrl,
+    modelId,
+    mode,
+  }) {
+    const url = normalizeRepoUrl(repoUrl);
+    const promptText = [
+      "Follow-up on the existing PR/branch.",
+      "Push commits to this branch; do not open a second PR.",
+      comment,
+      "",
+      `If you still need a human decision, end with ${ASK_HUMAN_MARK} and one clear question.`,
+    ].join("\n");
+
+    log.info("coder", "Asking the cloud coder to follow up", {
+      repoUrl: url,
+      branch,
+      prUrl: prUrl ?? null,
+      mode: mode ?? "agent",
+      modelId: modelId?.trim() || "(cursor-default)",
+      comment: comment.slice(0, 100),
+      continuingAgent: Boolean(agentId),
+    });
+
+    if (agentId) {
+      const followRes = await cursorFetch(`/agents/${agentId}/runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: { text: promptText },
+          ...(mode ? { mode } : {}),
+          ...modelPayload(modelId),
+        }),
+      });
+      if (!followRes.ok) {
+        throw new Error(
+          `Cloud Agent follow-up failed: ${followRes.status} ${await followRes.text()}`,
+        );
+      }
+      const created = (await followRes.json()) as { run: { id: string } };
+      log.info("coder", "Follow-up started on the same agent", {
+        agentId,
+        runId: created.run.id,
+      });
+      const waited = await waitForRun({
+        agentId,
+        runId: created.run.id,
+        needPr: false,
+      });
+      return {
+        pushed: true as const,
+        ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+      };
+    }
+
+    const createRes = await cursorFetch("/agents", {
+      method: "POST",
+      body: JSON.stringify({
+        prompt: { text: promptText },
+        repos: prUrl
+          ? [{ url, prUrl }]
+          : [{ url, startingRef: branch }],
+        workOnCurrentBranch: !prUrl,
+        autoCreatePR: false,
+        skipReviewerRequest: true,
+        name: `follow-up ${branch}`.slice(0, 100),
+        ...(mode ? { mode } : {}),
+        ...modelPayload(modelId),
+      }),
+    });
+
+    if (!createRes.ok) {
+      throw new Error(
+        `create Cloud Agent follow-up failed: ${createRes.status} ${await createRes.text()}`,
+      );
+    }
+
+    const created = (await createRes.json()) as CreateAgentResponse;
+    log.info("coder", "Follow-up started with a new agent", {
+      agentId: created.agent.id,
+    });
+    const waited = await waitForRun({
+      agentId: created.agent.id,
+      runId: created.run.id,
+      needPr: false,
+    });
+    return {
+      pushed: true as const,
+      ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+    };
+  },
+
+  async steer({ agentId, text }) {
+    const promptText = text.trim();
+    if (!promptText) {
+      throw new Error("steer requires non-empty text");
+    }
+    log.info("coder", "Steering the cloud coder", {
+      agentId,
+      preview: promptText.slice(0, 100),
+    });
+    const res = await cursorFetch(`/agents/${agentId}/runs`, {
+      method: "POST",
+      body: JSON.stringify({
+        prompt: { text: promptText },
+        delivery: "steer",
+      }),
+    });
+    if (res.status === 403) {
+      throw new Error(
+        "Cloud Agent steer unavailable on this account (403) — use followUp when the run is idle",
+      );
+    }
+    if (!res.ok) {
+      throw new Error(
+        `Cloud Agent steer failed: ${res.status} ${await res.text()}`,
+      );
+    }
+    const data = (await res.json()) as {
+      delivery?: "steered" | "queued";
+    };
+    const delivery = data.delivery === "queued" ? "queued" : "steered";
+    log.info("coder", "Steer delivered", { agentId, delivery });
+    return { delivery };
+  },
+};

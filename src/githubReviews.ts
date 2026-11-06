@@ -1,6 +1,7 @@
 /**
  * Read new human comments on an open PR (conversation + review threads).
  */
+import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
 import { parsePullRequestUrl } from "./githubCi.ts";
 
@@ -22,13 +23,7 @@ async function githubGet<T>({
   token: string;
   fetchImpl: typeof fetch;
 }): Promise<T> {
-  const res = await fetchImpl(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
+  const res = await githubApiFetch(url, { token, fetchImpl });
   if (res.status === 404) {
     // Missing / inaccessible PR (demo URLs, other orgs, deleted branches).
     return [] as T;
@@ -52,7 +47,7 @@ export function isBotCommenter(user: string): boolean {
 /**
  * Comments we should never wake the review worker for:
  * factory self-notices, empty noise, dependency bump bots.
- * Review bots (Bugbot / cursor) are NOT ignored — Jev judges them with PR context.
+ * Review bots (Bugbot / cursor) are NOT ignored — Judge judges them with PR context.
  */
 export function isIgnorableReviewComment({
   body,

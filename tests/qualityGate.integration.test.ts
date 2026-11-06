@@ -1,34 +1,36 @@
 /**
- * Pre-PR quality gate — Verification DoD + defense followUp + retry cap.
+ * Post-PR Manager LLM quality gate — Verification + PR Readiness Check + quality-gate followUp + retry cap.
+ * (Pre-PR Matt Spec+Standards is the in-agent verifyContract brief phase — separate.)
  */
 import { describe, expect, it } from "vitest";
 import { runJob } from "../src/runJob.ts";
-import type { CoderPort, StartTaskResult } from "../src/ports.ts";
-import type { DefenseReview } from "../src/defenseReview.ts";
+import type { CloudAgentCoderPort, StartTaskResult } from "../src/ports.ts";
+import type { QualityGateReview } from "../src/qualityGate.ts";
 import {
   fakeCoder,
+  fakePrBody,
   fakeStartTaskResult,
-  jevWithNotify,
+  judgeWithNotify,
   memoryStub,
   notifierStub,
   permissiveCi,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
 function baseJob(overrides: {
-  coder: CoderPort;
-  defenseReview?: (input: {
+  coder: CloudAgentCoderPort;
+  qualityGate?: (input: {
     prUrl: string;
     task: string;
     verifyBand: "light" | "heavy";
-  }) => Promise<DefenseReview>;
+  }) => Promise<QualityGateReview>;
   fetchPrBody?: (prUrl: string) => Promise<string>;
   text?: string;
 }) {
   return {
     eventId: `quality-${Date.now()}-${Math.random()}`,
-    text: overrides.text ?? "AC: Add a hello helper",
+    text: overrides.text ?? "Fix typo in docs/README.md wording",
     repoUrl: "https://github.com/example/test.git",
     dailySpendUsd: 0,
     dailyCapUsd: 50,
@@ -38,22 +40,20 @@ function baseJob(overrides: {
     skipDeliveryShape: true as const,
     coder: overrides.coder,
     ci: permissiveCi,
-    jev: jevWithNotify(scriptedJev(), () => "silent"),
+    judge: judgeWithNotify(scriptedJudge(), () => "silent"),
     memory: memoryStub(),
     notifier: notifierStub(),
-    ...(overrides.defenseReview
-      ? { defenseReview: overrides.defenseReview }
-      : {}),
+    ...(overrides.qualityGate ? { qualityGate: overrides.qualityGate } : {}),
     ...(overrides.fetchPrBody ? { fetchPrBody: overrides.fetchPrBody } : {}),
   };
 }
 
-describe("quality gate — defense + retry cap", () => {
-  it("followUps when defense finds issues, then ready when clean", async () => {
+describe("quality gate — findings + retry cap", () => {
+  it("followUps when quality gate finds issues, then ready when clean", async () => {
     await withIsolatedData(async () => {
-      let defenseCalls = 0;
+      let gateCalls = 0;
       const followUps: string[] = [];
-      const coder: CoderPort = {
+      const coder: CloudAgentCoderPort = {
         ...fakeCoder(),
         async startTask({ task }) {
           return fakeStartTaskResult({ task, prNumber: 42 });
@@ -67,9 +67,9 @@ describe("quality gate — defense + retry cap", () => {
       const result = await runJob(
         baseJob({
           coder,
-          defenseReview: async () => {
-            defenseCalls += 1;
-            if (defenseCalls === 1) {
+          qualityGate: async () => {
+            gateCalls += 1;
+            if (gateCalls === 1) {
               return {
                 clean: false,
                 findings: ["Missing null check in hello helper"],
@@ -82,49 +82,53 @@ describe("quality gate — defense + retry cap", () => {
       );
 
       expect(result.status).toBe("pr_opened");
-      expect(defenseCalls).toBe(2);
-      expect(followUps.some((c) => /Defense review/i.test(c))).toBe(true);
+      expect(gateCalls).toBe(2);
+      expect(followUps.some((c) => /Post-PR quality gate/i.test(c))).toBe(true);
       expect(followUps.some((c) => /Missing null check/i.test(c))).toBe(true);
     });
   });
 
-  it("asks the human after defense keeps failing (retry cap)", async () => {
-    await withIsolatedData(async () => {
-      const coder: CoderPort = {
-        ...fakeCoder(),
-        async startTask({ task }) {
-          return fakeStartTaskResult({ task, prNumber: 43 });
-        },
-        async followUp() {
-          return { pushed: true as const };
-        },
-      };
+  it(
+    "asks the human after quality gate keeps failing (retry cap)",
+    async () => {
+      await withIsolatedData(async () => {
+        const coder: CloudAgentCoderPort = {
+          ...fakeCoder(),
+          async startTask({ task }) {
+            return fakeStartTaskResult({ task, prNumber: 43 });
+          },
+          async followUp() {
+            return { pushed: true as const };
+          },
+        };
 
-      const result = await runJob(
-        baseJob({
-          coder,
-          defenseReview: async () => ({
-            clean: false,
-            findings: ["Still broken"],
-            summary: "dirty",
+        const result = await runJob(
+          baseJob({
+            coder,
+            qualityGate: async () => ({
+              clean: false,
+              findings: ["Still broken"],
+              summary: "dirty",
+            }),
           }),
-        }),
-      );
+        );
 
-      expect(result.status).toBe("needs_you");
-      expect(result.detail).toMatch(/coder failed 3 times/i);
-    });
-  });
+        expect(result.status).toBe("needs_you");
+        expect(result.detail).toMatch(/3 review-fix rounds/i);
+      });
+    },
+    20_000,
+  );
 
   it("followUps for missing Verification then passes after body refresh", async () => {
     await withIsolatedData(async () => {
-      const task = "AC: Add a hello helper";
+      const task = "Fix typo in docs/README.md wording";
       let bodies = 0;
       const opened: StartTaskResult = {
         ...fakeStartTaskResult({ task, prNumber: 44 }),
         prBody: "## Agent verification\n- [x] Add a hello helper",
       };
-      const coder: CoderPort = {
+      const coder: CloudAgentCoderPort = {
         ...fakeCoder(),
         async startTask() {
           return opened;
@@ -138,22 +142,14 @@ describe("quality gate — defense + retry cap", () => {
         baseJob({
           coder,
           text: task,
-          defenseReview: async () => ({
+          qualityGate: async () => ({
             clean: true,
             findings: [],
             summary: "clean",
           }),
           fetchPrBody: async () => {
             bodies += 1;
-            return [
-              "## Agent verification",
-              "- [x] Add a hello helper",
-              "",
-              "## Verification",
-              "- Band: light",
-              "- Checked files: src/hello.ts",
-              "- Result: matches ticket",
-            ].join("\n");
+            return fakePrBody(task);
           },
         }),
       );

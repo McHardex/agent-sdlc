@@ -14,7 +14,7 @@ export function createSlackNotifier({
   fetchImpl?: typeof fetch;
 }): NotifierPort {
   if (!webhookUrl.trim()) {
-    throw new Error("SLACK_WEBHOOK_URL is required for Slack NotifierPort");
+    throw new Error("notifier webhookUrl is required for Slack NotifierPort");
   }
 
   return {

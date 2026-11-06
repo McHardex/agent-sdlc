@@ -208,7 +208,7 @@ export async function buildFactoryStatusBody(
         summary: ctx.summary,
         blurb: ctx.blurb,
         priority: job.priority,
-        trailingHtml: esc(job.agentId ? "Coder live" : "Starting…"),
+        trailingHtml: esc(job.agentId ? "Cloud Agent Coder" : "Starting…"),
         spendLine: spendForTicket(ticketLabel(job), spend),
       }),
     );

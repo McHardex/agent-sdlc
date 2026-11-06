@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeStatusAsk } from "../src/factoryStatus.ts";
 
+// buildFactoryStatusBody is exercised via processHumanReply integration paths;
+// looksLikeStatusAsk gates the fast factory-status reply in handleBriefFollowUp.
+
 describe("looksLikeStatusAsk", () => {
   it("matches common operator status questions", () => {
     expect(looksLikeStatusAsk("what's next?")).toBe(true);

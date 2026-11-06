@@ -1,5 +1,5 @@
 /**
- * Live NL stress for understand-first brief chat (Gemini → processHumanReply).
+ * Live NL stress for understand-first brief chat (Manager LLM → processHumanReply).
  * Does not kick a real Cloud Agent — coder.followUp is stubbed and recorded.
  * Memory is filtered to drop stale needs_you so idle brief path is exercised.
  */
@@ -9,7 +9,7 @@ import { memory } from "./memory.ts";
 import { loadPlugs } from "./plugs.ts";
 import { loadLastBrief } from "./lastBrief.ts";
 import { saveBriefThread } from "./briefThread.ts";
-import type { CoderPort, JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
+import type { CloudAgentCoderPort, JobRecord, MemoryPort, NotifierPort } from "./ports.ts";
 
 type Case = {
   id: string;
@@ -118,7 +118,7 @@ async function main() {
     },
   };
 
-  const coder: CoderPort = {
+  const coder: CloudAgentCoderPort = {
     async startTask() {
       throw new Error("stress stub: startTask not used");
     },
@@ -154,7 +154,7 @@ async function main() {
       text: c.text,
       source: "webhook",
       memory: mem,
-      jev: plugs.jev,
+      judge: plugs.judge,
       notifier,
       coder,
     });

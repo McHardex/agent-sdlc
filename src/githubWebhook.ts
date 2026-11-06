@@ -1,6 +1,6 @@
 /**
  * GitHub webhook → Inngest events (tickets + review comments).
- * Replaces polling when GITHUB_WEBHOOK_SECRET is configured.
+ * Primary when TICKET_INTAKE_WEBHOOK_SECRET is set; 15m poll remains backup (ticketIntakeWorker).
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { inngest } from "./client.ts";
@@ -43,11 +43,46 @@ export function verifyGithubSignature({
 }
 
 let cachedAgentLabel = "agent";
+/** Lowercase `owner/repo` from workspace codingRepoUrl (or TRACKER_DEFAULT_REPO_URL). */
+let cachedCodingRepoFullName: string | null = null;
 
 export async function refreshWebhookAgentLabel() {
   const settings = await getEffectiveSettings();
   cachedAgentLabel = settings.trackerLabel || "agent";
+  const codingRepo = settings.codingRepoUrl.trim();
+  if (codingRepo) {
+    try {
+      const { owner, repo } = parseOwnerRepo(codingRepo);
+      cachedCodingRepoFullName = `${owner}/${repo}`.toLowerCase();
+    } catch {
+      cachedCodingRepoFullName = null;
+    }
+  } else {
+    cachedCodingRepoFullName = null;
+  }
   return cachedAgentLabel;
+}
+
+function webhookRepoAllowed(
+  repositoryFullName: string | undefined,
+): { allowed: boolean; detail: string } {
+  const got = repositoryFullName?.trim().toLowerCase() ?? "";
+  if (!cachedCodingRepoFullName) {
+    return {
+      allowed: false,
+      detail: "skipped_no_coding_repo",
+    };
+  }
+  if (!got) {
+    return { allowed: false, detail: "repository missing" };
+  }
+  if (got !== cachedCodingRepoFullName) {
+    return {
+      allowed: false,
+      detail: `skipped_wrong_repo (expected ${cachedCodingRepoFullName}, got ${got})`,
+    };
+  }
+  return { allowed: true, detail: "" };
 }
 
 function agentLabel(): string {
@@ -116,10 +151,18 @@ async function handleIssueEvent({
   if (!issue || issue.pull_request) {
     return { handled: false, detail: "not an issue" };
   }
-  // Repo comes from the webhook payload (install the webhook on repos you want).
+  // Repo must match workspace codingRepoUrl (single-repo UC1).
   const fullName = repo?.full_name?.trim();
-  if (!fullName) {
-    return { handled: false, detail: "repository missing" };
+  const repoGate = webhookRepoAllowed(fullName);
+  if (!repoGate.allowed) {
+    log.info("github-webhook", "Ignoring issue event — repo out of scope", {
+      fullName: fullName ?? "",
+      detail: repoGate.detail,
+    });
+    return {
+      handled: true,
+      detail: repoGate.detail,
+    };
   }
 
   const labelOk =
@@ -191,6 +234,18 @@ async function handleReviewEvent({
   }
 
   const repo = payload.repository as { full_name?: string } | undefined;
+  const repoGate = webhookRepoAllowed(repo?.full_name);
+  if (!repoGate.allowed) {
+    log.info("github-webhook", "Ignoring review event — repo out of scope", {
+      eventName,
+      fullName: repo?.full_name ?? "",
+      detail: repoGate.detail,
+    });
+    return {
+      handled: true,
+      detail: repoGate.detail,
+    };
+  }
 
   let commentBody = "";
   let commentId = "";

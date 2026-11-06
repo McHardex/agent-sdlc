@@ -1,5 +1,5 @@
 import type { CiObservation, CiPort } from "./ports.ts";
-import type { JevPort } from "./jev.ts";
+import type { JudgePort } from "./judge.ts";
 
 /**
  * Default local adapter: treat “no CI configured” as pass.
@@ -20,7 +20,7 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Poll CI until it leaves pending (or attempts exhaust).
- * Used so stacked layers promote in-process — not via intake/review cron.
+ * Used so stacked layers promote in-process — not via Ticket Intake/review cron.
  * Hermetic example.com PRs return immediately unless `force` (tests).
  */
 export async function waitForCiObservation({
@@ -85,28 +85,27 @@ export function createScriptedCi(
 }
 
 /**
- * Wrap a CiPort so ambiguous observations go through Jev.
+ * Wrap a CiPort so ambiguous observations go through Judge.
  * Clear pass / fail / pending are returned unchanged.
  */
 export function createJudgingCi({
-  ci,
-  jev,
+  ci, judge,
 }: {
   ci: CiPort;
-  jev: JevPort;
+  judge: JudgePort;
 }): CiPort {
   return {
     async observePullRequest(input) {
       const observation = await ci.observePullRequest(input);
       if (!observation.ambiguous) return observation;
 
-      const judgment = await jev.judgeCi({
+      const judgment = await judge.judgeCi({
         prUrl: input.prUrl,
         observation,
       });
       return {
         outcome: judgment.action,
-        detail: `${observation.detail} → jev:${judgment.action} (${judgment.reason})`,
+        detail: `${observation.detail} → judge:${judgment.action} (${judgment.reason})`,
         ...(observation.failedCheckNames
           ? { failedCheckNames: observation.failedCheckNames }
           : {}),

@@ -1,15 +1,15 @@
 /**
  * Layer 2 — attention router for PR/results.
- * Jev chooses now | digest | silent (+ why); the manager delivers or holds.
+ * Judge chooses now | digest | silent (+ why); the manager delivers or holds.
  */
 import { enqueueDigest } from "./digest.ts";
-import type { NotifyJudgment, OutcomeKind } from "./jev.ts";
-import type { JevPort } from "./jev.ts";
+import type { NotifyJudgment, OutcomeKind } from "./judge.ts";
+import type { JudgePort } from "./judge.ts";
 import { log } from "./log.ts";
 import type { NotifierPort, NotifyChoice, Priority } from "./ports.ts";
 
 export type RouteAttentionInput = {
-  jev: JevPort;
+  judge: JudgePort;
   notifier: NotifierPort;
   outcome: OutcomeKind;
   title: string;
@@ -27,7 +27,7 @@ export type RouteAttentionInput = {
 
 /**
  * Outcomes that must interrupt the human — never digest/silent.
- * Stress F4/F5/F9: Jev soft-routed these to digest and operators saw nothing.
+ * Stress F4/F5/F9: Judge soft-routed these to digest and operators saw nothing.
  */
 const FORCE_NOTIFY_NOW = new Set<OutcomeKind>([
   "needs_you",
@@ -35,12 +35,12 @@ const FORCE_NOTIFY_NOW = new Set<OutcomeKind>([
   "paused_budget",
 ]);
 
-/** Ask Jev, then notify now, enqueue digest, or stay silent. Returns the judgment. */
+/** Ask Judge, then notify now, enqueue digest, or stay silent. Returns the judgment. */
 export async function routeAttention(
   input: RouteAttentionInput,
 ): Promise<NotifyJudgment> {
   const {
-    jev,
+    judge,
     notifier,
     outcome,
     title,
@@ -78,7 +78,7 @@ export async function routeAttention(
     return ping(judgment);
   }
 
-  const judgment = await jev.shouldNotify({
+  const judgment = await judge.shouldNotify({
     outcome,
     title,
     body,

@@ -6,12 +6,12 @@ import { processHumanReply } from "../src/processHumanReply.ts";
 import {
   memoryStub,
   notifierStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
 describe("processHumanReply", () => {
-  it("resumes coding when Jev says resume_coding", async () => {
+  it("resumes coding when Judge says resume_coding", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const notifier = notifierStub();
@@ -30,7 +30,7 @@ describe("processHumanReply", () => {
         text: "Use blue",
         source: "test",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
         send: async (events) => {
           sent.push(events);
@@ -64,7 +64,7 @@ describe("processHumanReply", () => {
         text: "skip this",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier: notifierStub(),
         send: async () => ({}),
       });
@@ -81,7 +81,7 @@ describe("processHumanReply", () => {
         text: "hello",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("status");
@@ -106,7 +106,7 @@ describe("processHumanReply", () => {
         text: "What is the label on the CTA?",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
 
@@ -120,7 +120,7 @@ describe("processHumanReply", () => {
     });
   });
 
-  it("honors button judgmentOverride without calling Jev", async () => {
+  it("honors button judgmentOverride without calling Judge", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const sent: unknown[] = [];
@@ -137,7 +137,7 @@ describe("processHumanReply", () => {
         text: "green",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier: notifierStub(),
         judgmentOverride: {
           action: "resume_coding",

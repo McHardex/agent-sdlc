@@ -35,7 +35,7 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 | S24 | CI pending | pass | #35 Bugbot pending while `test` green; PR stayed ready (pending ≠ block) |
 | S25 | Forced merge conflict | pass | Main bait `7e69f16` dirtied #36/#33; poll → conflict followUp to coder |
 | S26 | CI red → followUp → green | pass | #35 red → followUp → `52115a8` → test green |
-| S27 | Coder ASK_HUMAN | partial | Jev classify → needs_you + Telegram before coder ran (good brake); coder `ASK_HUMAN:` marker not exercised |
+| S27 | Coder ASK_HUMAN | partial | Judge classify → needs_you + Telegram before coder ran (good brake); coder `ASK_HUMAN:` marker not exercised |
 | S28 | Webhook kill → poll | pass | Killed cloudflared; `pollAndSendTickets` still sent GH-37 + GH-38 |
 | S29 | Overnight soak | pass (compressed) | 3m soak + poll heartbeats + cron-like briefing Telegram; no stuck jobs |
 | S30 | Double-reply | partial / F12 | Both replies `resumed` + dual Telegram; one coder run — should ignore 2nd |
@@ -45,7 +45,7 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ## Cost ledger
 
-| Wave | Ticket | Jev path | Model | Mode | Outcome | Attention | API $ | Cursor dash $ | Notes |
+| Wave | Ticket | Judge path | Model | Mode | Outcome | Attention | API $ | Cursor dash $ | Notes |
 |------|--------|----------|-------|------|---------|-----------|-------|---------------|-------|
 | | | | | | | | | | |
 
@@ -60,14 +60,14 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 |---|---------|----------|----------|
 | F1 | Telegram NL while a job is `running` always steers the coder — status questions (“Still running?”) were injected into GH-26 | High UX | S13 adjacent |
 | F2 | GH-26 plan→ASK_HUMAN→steer answer left agent **IDLE** with “plan ready; waiting on execute”; no implement followUp / no PR; control plane still shows `running` | High | S10/S27 |
-| F3 | `abandoned` does not block re-intake — GH-26 was re-queued and started a **second** plan run after F2 clear | Medium | intake |
+| F3 | `abandoned` does not block Ticket Intake again — GH-26 was re-queued and started a **second** plan run after F2 clear | Medium | ticket-intake |
 | F4 | **`needs_you` routed to `digest`** — **fixed:** `routeAttention` force-now for `needs_you` | High | S5/S20/attention |
 | F5 | **`pr_opened` routed to `digest`** — **fixed:** force-now for `pr_opened` | High UX | S1/S20 |
 | F6 | **No status channel in Telegram** — **fixed:** status asks + idle NL reply with factory status (still no proactive push except briefing) | Critical UX | operator loop |
 | F7 | **Review `needs_you` not saved to memory** — **fixed** during stress (`processReview` `saveJob(needs_you)`) | Critical | S16 |
 | F8 | **Telegram buttons appear to do nothing** — **fixed** with F7 (buttons resolve open needs_you again) | Critical | Telegram |
 | F9 | **`paused_budget` never Telegram-pings** — **fixed:** force-now + `maybeNotify` on pause | High UX | S19 |
-| F10 | **Budget ignores Jev (TypeSafe) spend** — **fixed:** TypeSafe `usage.input_tokens` ledgered at list price ($0.042/MTok), attributed per ticket when known; digest shows Cursor + Jev | High | budget |
+| F10 | **Budget ignores Judge (TypeSafe) spend** — **fixed:** TypeSafe `usage.input_tokens` ledgered at list price ($0.042/MTok), attributed per ticket when known; digest shows Cursor + Judge | High | budget |
 | F11 | **Budget pause does not flip operator `runState`** — **fixed:** `setRunState("paused")` on `paused_budget` | Critical | S19 |
 | F12 | **Double-reply both resume** — two near-simultaneous `resume_coding` on same needs_you both returned `resumed` + two “Thanks — coding again” Telegram pings; cleared via `abandoned` then queue (one run won) | High | S30 |
 | F13 | **`running` claim without `agentId`** — **fixed:** reply “Coder is starting” instead of silent ignore; status asks still work | Critical | S31 |
@@ -107,7 +107,7 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ### Wave Ops
 - S21 briefing Telegram’d; S22 pause/start; S28 webhook kill → poll still took GH-37/38.
-- S23 → PR #39; S3/S8 pass on GH-37; S27 partial (Jev ask, not coder ASK_HUMAN); S30/F12; S31/F13.
+- S23 → PR #39; S3/S8 pass on GH-37; S27 partial (Judge ask, not coder ASK_HUMAN); S30/F12; S31/F13.
 - **F9–F11:** budget pause silent + GUI stayed `running` (user-visible stuck-looking factory).
 - **S29:** soak started with GUI `running` — leave overnight.
 
@@ -124,30 +124,30 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 
 ## Round 2 — regression on existing PRs (2026-11-02)
 
-Baseline: `9f447e7` (brief Q&A + voice + Jev spend) + stress cap `DAILY_CAP_USD=40` via env.  
+Baseline: `9f447e7` (brief Q&A + voice + Judge spend) + stress cap `DAILY_CAP_USD=40` via env.  
 Open PRs reused: #24, #29, #33–#36, #39, #41 (no new tickets).
 
 | ID | Scenario | Status | Notes |
 |----|----------|--------|-------|
-| R2-S21 | Morning briefing | pass | `send-briefing` → Telegram 2 parts; 8 review cards; Cursor $6.23 + live Jev micro-spend |
+| R2-S21 | Morning briefing | pass | `send-briefing` → Telegram 2 parts; 8 review cards; Cursor $6.23 + live Judge micro-spend |
 | R2-Brief | Brief Q&A (text) | pass | “Summarize PR 39…” → Gemini reply on GH-38 (then evolved to understand-first) |
 | R2-Voice | Brief Q&A (voice) | pass | Earlier live: voice → transcript → fast answer on GH-23 (user-confirmed) |
 | R2-Status | Status / what’s next | pass | Factory status HTML with spend + 8 ready |
-| R2-S15 | Review LGTM | pass | PR #34 LGTM → Jev noise → `ignored_noise` / silent (no coder) |
+| R2-S15 | Review LGTM | pass | PR #34 LGTM → Judge noise → `ignored_noise` / silent (no coder) |
 | R2-S14 | Review actionable | pass | PR #39 ask → followUp → coder finished ~24s → Telegram `now` |
 | R2-S25 | Conflict follow-up | pass (kick) | PR #35 dirty → conflict followUp sent to Cloud Agent (in flight after kick) |
 | R2-Reconcile | PR watch | pass | 8 open PRs reconciled `watch`; poll cron healthy |
 
 ### Round 2 notes
 - Inngest must be up on `:8288` or `reviewIntake` ECONNREFUSED (hit once, then recovered).
-- **Brief chat (post-R2):** Gemini **understand first** (`briefChatUnderstand`) — not Jev. Intents: status / answer / `continue_pr` / clarify. Close/merge still cannot be done from chat (answer says so); coding follow-ups from chat use `continue_pr` → `coder.followUp`.
+- **Brief chat (post-R2):** Gemini **understand first** (`briefChatUnderstand`) — not Judge. Intents: status / answer / `continue_pr` / clarify. Close/merge still cannot be done from chat (answer says so); coding follow-ups from chat use `continue_pr` → `coder.followUp`.
 - Restore day-to-day: restart plane **without** `DAILY_CAP_USD=40` (defaults to $5).
 
 ---
 
 ## Round 2b — NL understand-first spring (2026-11-02)
 
-Removed unused Jev `judgeBriefFollowUp` (no duplicate path). Live Gemini → `processHumanReply` against `lastBrief` (8 items); coder stubbed (no Cloud Agent spend).
+Removed unused Judge `judgeBriefFollowUp` (no duplicate path). Live Gemini → `processHumanReply` against `lastBrief` (8 items); coder stubbed (no Cloud Agent spend).
 
 | ID | Ask | Result |
 |----|-----|--------|
@@ -164,7 +164,7 @@ Removed unused Jev `judgeBriefFollowUp` (no duplicate path). Live Gemini → `pr
 
 ## Round 2c — Stacked PR orchestrator (2026-11-02)
 
-Hermetic `runJob` lifecycle (coder stubbed — no Cloud Agent spend) + optional live Jev shape / Gemini planner.
+Hermetic `runJob` lifecycle (coder stubbed — no Cloud Agent spend) + optional live Judge shape / Gemini planner.
 
 Synthetic ticket: *Add database schema and API contracts for signup, then wire the frontend form… Phase 1 / Phase 2.*
 
@@ -175,24 +175,24 @@ Synthetic ticket: *Add database schema and API contracts for signup, then wire t
 | promote-on-green | Stacked + CI pass | Layer 2 starts with `startingRef=…-s01`, brief has `-s02` + Grill settled |
 | reconcile-promote | Tip turns green via reconcile | Promotes next layer from open tip |
 | brief-gui-labels | Position string | `GH-42 · layer 2/3` |
-| live-jev-shape | Real Jev | tiny=`single_pr` multi=`stacked` (ideal) |
+| live-judge-shape | Real Judge | tiny=`single_pr` multi=`stacked` (ideal) |
 | live-gemini-planner | Real Gemini | 3 layers (schema → core → frontend) |
 
-**Hermetic 5/5; live 2/2.** Re-run: `npx tsx src/smoke-stack-stress.ts`  
-Vitest: `tests/stack.stress.integration.test.ts`
+**Hermetic 5/5; live 2/2.** Re-run: `npx tsx src/smoke-stacked-pr-stress.ts`  
+Vitest: `tests/stackedPr.stress.integration.test.ts`
 
 ---
 
 ## S32 — Live stacked PR (2026-11-02)
 
-Real path: GitHub issue → intake → Jev → stack → Cloud Agent → Telegram. Plane restarted with stack code + `DAILY_CAP_USD=40`.
+Real path: GitHub issue → intake → Judge → stack → Cloud Agent → Telegram. Plane restarted with stack code + `DAILY_CAP_USD=40`.
 
 | Step | Result |
 |------|--------|
 | Issue | [GH-42](https://github.com/McHardex/agent-sdlc/issues/42) `agent` — signup settings schema/API/UI (discardable) |
-| Intake | Sent only GH-42 (older agent issues skipped as `pr_opened`) |
+| Ticket Intake | Sent only GH-42 (older agent issues skipped as `pr_opened`) |
 | Classify / grill / mode | ready_to_code · grill clear · agent |
-| Delivery shape | **`stacked`** (`jev:stacked`) |
+| Delivery shape | **`stacked`** (`judge:stacked`) |
 | Planner | Gemini overloaded/timeout → **heuristic 2 layers** |
 | Layer 1 | Cloud Agent `bc-077bdd13…` → [PR #43](https://github.com/McHardex/agent-sdlc/pull/43) |
 | Manifest | `stacks/GH-42.json` — L1 `pr_opened`, L2 `planned` (held while CI pending) |
@@ -213,19 +213,19 @@ Real path: GitHub issue → intake → Jev → stack → Cloud Agent → Telegra
 - Reviews on any stack PR → auto coder follow-up on that layer (no human needed for “please fix”).
 - **Never auto-merge.** When a bottom-up prefix is `ci_green`, Telegram sends a merge guide (order + UI/`gh` steps). Ask “how do I merge the stack?” for the same card.
 
-Promote layer 2 when #43 CI is green (intake reconcile / `syncStacksAfterReconcile`). Discard GH-42 / #43 after the wave.
+Promote layer 2 when #43 CI is green (Ticket Intake reconcile / `syncStackedPrsAfterReconcile`). Discard GH-42 / #43 after the wave.
 
 ---
 
-## S33 — Interactive Manager Ask + stack (2026-11-02)
+## S33 — Interactive Manager LLM + stack (2026-11-02)
 
 Gemini removed from manager Ask paths. Cursor SDK local Ask warmed on boot (`composer-2.5`).
 
 | Step | Result |
 |------|--------|
 | Issue | [GH-46](https://github.com/McHardex/agent-sdlc/issues/46) — CTA blue vs green + multi-phase stack |
-| Intake | Sent GH-46 only |
+| Ticket Intake | Sent GH-46 only |
 | Classify | **`needs_you`** (product decision in ticket) → Telegram **now** |
-| Operator | **Reply on Telegram** with color/label → resume → expect stacked + Manager Ask plan → layer 1 coder |
+| Operator | **Reply on Telegram** with color/label → resume → expect stacked + Manager LLM plan → layer 1 coder |
 
 Warm log: `Warmed Cursor local Ask executor { model: 'composer-2.5' }`.

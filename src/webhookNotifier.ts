@@ -15,7 +15,7 @@ export function createWebhookNotifier({
   fetchImpl?: typeof fetch;
 }): NotifierPort {
   if (!url.trim()) {
-    throw new Error("NOTIFY_WEBHOOK_URL is required for webhook NotifierPort");
+    throw new Error("notifier webhookUrl is required for webhook NotifierPort");
   }
 
   return {

@@ -1,4 +1,4 @@
-/** Console NotifierPort — default when NOTIFY_WEBHOOK_URL is unset. */
+/** Console NotifierPort — default when notifier kind is console or credentials missing. */
 import type { NotifierPort } from "./ports.ts";
 import { log } from "./log.ts";
 import { htmlToPlain } from "./telegramFormat.ts";

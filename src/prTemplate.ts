@@ -67,7 +67,7 @@ export function buildPrBody({
 }): { prBody: string; usedTemplate: boolean; appendedFallback: boolean } {
   const criteria = deriveAcceptanceCriteria(task);
   const fallback = formatCriteriaFallbackSection(criteria);
-  const agentNote = "_Opened by agent-sdlc CoderPort._";
+  const agentNote = "_Opened by agent-sdlc Cloud Agent Coder._";
   const closes = githubIssueClosingLine(task);
 
   const withClosing = (body: string) => {

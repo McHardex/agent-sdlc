@@ -1,574 +1,1511 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Factory onion — how agent-sdlc works</title>
-  <style>
-    :root {
-      --bg: #f4f0e8;
-      --ink: #1a1814;
-      --muted: #5c564c;
-      --line: #c9c0b0;
-      --panel: #fffdf8;
-      --ring0: #2c4a3e;
-      --ring1: #3d6b5a;
-      --ring2: #c45c26;
-      --ring3: #8a6b2f;
-      --ring4: #4a5f7a;
-      --ring5: #6b4f6e;
-      --focus: #1a1814;
-      --port: #3d6b5a;
-      --adapter: #4a5f7a;
-      --mgr: #8a6b2f;
+<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ticket Intake, Judge, and a fixed code path turn tickets into ready pull requests</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"><style>:root{--bg: #f6f5f2;--surface: #ffffff;--surface-2: #f0eeea;--text: #1d1c1a;--dim: #6f6c66;--faint: #a29e96;--border: #e6e3dd;--border-bright: #c4bfb5;--dot: #d9d5cd;--node: #ffffff;--line: #8a867e;--accent: #2f5bd3;--accent-soft: color-mix(in srgb,var(--accent) 12%,transparent);--add: #1f7a3a;--del: #c0392b;--mod: #a36a00;--plan: #6b4fc8;--code-bg: #efece7;--shadow: 0 1px 2px rgb(0 0 0 / .04),0 4px 14px rgb(0 0 0 / .05);--sans: "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;--mono: "IBM Plex Mono",ui-monospace,monospace;--ease: cubic-bezier(.2,.7,.2,1);--radius: 10px}@media (prefers-color-scheme: dark){:root{--bg: #131312;--surface: #1a1a19;--surface-2: #242422;--text: #ebe9e4;--dim: #a09c94;--faint: #6e6a63;--border: #2b2a28;--border-bright: #4a4843;--dot: #2c2b29;--node: #1f1f1d;--line: #8f8b83;--accent: #86a6ff;--add: #56c27a;--del: #ef6d61;--mod: #e3a742;--plan: #ab95f2;--code-bg: #262523;--shadow: 0 1px 2px rgb(0 0 0 / .3),0 6px 18px rgb(0 0 0 / .3)}figure.code .line span{color: var(--shiki-dark) !important}}*{box-sizing: border-box}html,body{margin: 0;height: 100%}body{background: var(--bg);color: var(--text);font: 15px/1.6 var(--sans);-webkit-font-smoothing: antialiased;font-feature-settings: "ss02"}button{font: inherit;color: inherit;background: none;border: 0;padding: 0;cursor: pointer}:is(button,a):focus-visible{outline: 2px solid var(--accent);outline-offset: 2px;border-radius: 4px}/* Map boxes never draw the browser's focus ring; a focused box looks selected, as when picked from a card. */
+    .stage :is(.node, .cluster):focus {
+      outline: none;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-      background:
-        radial-gradient(ellipse at 20% 0%, #ebe4d6 0%, transparent 50%),
-        radial-gradient(ellipse at 90% 100%, #e2d8c8 0%, transparent 45%),
-        var(--bg);
-      color: var(--ink);
-      line-height: 1.5;
-      min-height: 100vh;
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
     }
-    .wrap {
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 1.5rem 1.25rem 3rem;
+
+    a:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
-    header h1 {
-      font-size: clamp(1.6rem, 4vw, 2.1rem);
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      margin: 0 0 0.35rem;
+
+    code {
+      font: .86em var(--mono);
+      background: var(--code-bg);
+      padding: .1em .35em;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
     }
-    header .lede {
-      margin: 0;
-      color: var(--muted);
-      font-size: 1.05rem;
-      max-width: 44em;
+
+    a>code {
+      color: var(--text);
+      box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent) 55%, transparent);
     }
-    .story, .arch {
-      margin-top: 1.35rem;
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 2px;
-      padding: 1rem 1.15rem 1.15rem;
+
+    a:hover>code {
+      color: var(--accent);
     }
-    .story h2, .arch h2 {
-      margin: 0 0 0.5rem;
-      font-size: 1.05rem;
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-weight: 600;
-      letter-spacing: 0.02em;
+
+    a:has(> code):hover {
+      text-decoration: none;
     }
-    .arch .arch-lede {
-      margin: 0 0 1rem;
-      color: var(--muted);
-      font-size: 0.98rem;
-      max-width: 48em;
+
+    /* A bare citation such as (src/x.ts:12) reads as a footnote, not as code. */
+    code.path,
+    a>code.path {
+      background: none;
+      padding: 0;
+      font-size: .78em;
+      color: var(--dim);
     }
-    .story ol {
-      margin: 0;
-      padding-left: 1.25rem;
+
+    a:hover>code.path {
+      color: var(--accent);
     }
-    .story li {
-      margin: 0.4rem 0;
-      color: var(--ink);
-    }
-    .story .who {
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-size: 0.78rem;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-    .hint {
-      margin: 1rem 0 0;
-      font-size: 0.92rem;
-      color: var(--muted);
-    }
-    .arch-flow {
-      width: 100%;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    .arch-flow svg {
-      display: block;
-      width: 100%;
-      min-width: 640px;
-      height: auto;
-    }
-    .arch-note {
-      margin: 0.85rem 0 0;
-      font-size: 0.92rem;
-      color: var(--muted);
-    }
-    .arch-note code {
-      font-family: ui-monospace, Menlo, monospace;
-      font-size: 0.88em;
-    }
-    .layout {
+
+    .app {
       display: grid;
-      gap: 1.5rem;
-      margin-top: 1.5rem;
+      grid-template-columns: minmax(0, 1fr) clamp(380px, 32vw, 500px);
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100vh;
+      height: 100dvh;
     }
-    @media (min-width: 860px) {
-      .layout {
-        grid-template-columns: minmax(280px, 420px) 1fr;
-        align-items: start;
-      }
+
+    /* Header */
+
+    .head {
+      grid-column: 1 / -1;
+      padding: 18px 28px 16px;
+      border-bottom: 1px solid var(--border);
     }
-    .onion-stage {
-      width: 100%;
-      aspect-ratio: 1;
-      max-width: 420px;
-      margin: 0 auto;
-      position: sticky;
-      top: 0.75rem;
+
+    .scope,
+    .crumbs {
+      margin: 0 0 6px;
+      font-size: 12.5px;
+      color: var(--dim);
     }
-    .onion-stage svg {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    .ring {
-      cursor: pointer;
-      transition: opacity 0.15s ease, stroke-width 0.15s ease;
-    }
-    .ring:hover { opacity: 0.92; }
-    .ring[aria-pressed="true"] {
-      stroke: var(--focus);
-      stroke-width: 3;
-      filter: brightness(1.05);
-    }
-    .ring-label {
-      pointer-events: none;
-      fill: #fffdf8;
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
-    .core-label {
-      pointer-events: none;
-      fill: #fffdf8;
-      font-family: "Iowan Old Style", Georgia, serif;
-      font-size: 13px;
-      font-weight: 600;
-      text-anchor: middle;
-    }
-    .panel {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 2px;
-      padding: 1.15rem 1.25rem 1.45rem;
-      min-height: 320px;
-    }
-    .panel .eyebrow {
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--muted);
-      margin: 0 0 0.4rem;
-    }
-    .panel h2 {
-      margin: 0 0 0.75rem;
-      font-size: 1.4rem;
-      font-weight: 600;
-    }
-    .panel .what {
-      font-size: 1.08rem;
-      margin: 0 0 0.85rem;
-    }
-    .panel .not {
-      margin: 0 0 1rem;
-      padding: 0.65rem 0.75rem;
-      background: #f0ebe1;
-      border-left: 3px solid var(--line);
-      font-size: 0.98rem;
-      color: var(--ink);
-    }
-    .panel h3 {
-      margin: 1rem 0 0.4rem;
-      font-size: 0.95rem;
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-    .panel ul {
-      margin: 0;
-      padding-left: 1.15rem;
-    }
-    .panel li { margin: 0.45rem 0; }
-    .panel .example {
-      margin-top: 0.85rem;
-      padding-top: 0.85rem;
-      border-top: 1px solid var(--line);
-      font-size: 1.02rem;
-    }
-    .panel .example strong {
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-size: 0.78rem;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--muted);
-      display: block;
-      margin-bottom: 0.35rem;
-      font-weight: 600;
-    }
-    .panel .files {
-      margin-top: 1rem;
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 0.75rem;
-      color: var(--muted);
-      line-height: 1.55;
-    }
-    .legend {
+
+    .crumbs {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.55rem 1rem;
-      margin-top: 1.25rem;
-      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-    .legend span {
-      display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 4px 10px;
     }
-    .dot {
-      width: 0.65rem;
-      height: 0.65rem;
-      border-radius: 50%;
+
+    .scope .mode {
       display: inline-block;
-    }
-    footer {
-      margin-top: 2rem;
-      font-size: 0.88rem;
-      color: var(--muted);
-    }
-    footer code {
-      font-family: ui-monospace, Menlo, monospace;
-      font-size: 0.84em;
-    }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <header>
-      <h1>The factory onion</h1>
-      <p class="lede">
-        This page explains <strong>agent-sdlc</strong> — a small <em>manager</em> app that turns tickets into pull requests
-        while protecting your attention. The product is the loop and the <strong>ports</strong> (Tracker, Coder, Notifier, …).
-        GitHub, Telegram, Cursor, Slack, Jira are <strong>adapters you can swap</strong> — not the identity of the factory.
-        Read the architecture, then the story, then click any ring.
-      </p>
-      <p class="lede" style="margin-top:0.65rem">
-        Need every feature (grill, slots, defense, stacks, reviews…)? →
-        <a href="architecture-detailed.html" style="color:#2c4a3e">Detailed architecture inventory</a>.
-      </p>
-    </header>
-
-    <section class="arch" aria-label="System architecture">
-      <h2>Architecture — how everything connects</h2>
-      <p class="arch-lede">
-        Signals come in at the left. The manager (this app) decides and runs the job loop.
-        It only talks to <strong>ports</strong>. Each port is wired to an <strong>adapter</strong> today;
-        tomorrow you can unplug that adapter and plug another without rewriting the loop.
-      </p>
-      <div class="arch-flow">
-        <svg viewBox="0 0 920 420" role="img" aria-labelledby="arch-title">
-          <title id="arch-title">Ingress to manager to ports to adapters</title>
-          <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#5c564c" />
-            </marker>
-          </defs>
-
-          <!-- Column labels -->
-          <text x="70" y="28" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">INGRESS</text>
-          <text x="290" y="28" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">MANAGER (this app)</text>
-          <text x="520" y="28" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">PORTS</text>
-          <text x="760" y="28" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">ADAPTERS (swap)</text>
-
-          <!-- Ingress -->
-          <rect x="20" y="50" width="120" height="150" rx="4" fill="#fffdf8" stroke="#1a1814" stroke-width="1.5" />
-          <text x="80" y="78" text-anchor="middle" fill="#1a1814" font-family="Iowan Old Style, Georgia, serif" font-size="14" font-weight="600">Signals in</text>
-          <text x="80" y="104" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Webhooks</text>
-          <text x="80" y="122" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Poll backup</text>
-          <text x="80" y="140" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Human replies</text>
-          <text x="80" y="168" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">tickets · reviews · CI</text>
-
-          <!-- Manager box -->
-          <rect x="190" y="50" width="200" height="320" rx="4" fill="#f7f1e6" stroke="#8a6b2f" stroke-width="1.5" />
-          <text x="290" y="78" text-anchor="middle" fill="#1a1814" font-family="Iowan Old Style, Georgia, serif" font-size="15" font-weight="600">Control plane</text>
-
-          <rect x="210" y="95" width="160" height="48" rx="3" fill="#3d6b5a" />
-          <text x="290" y="118" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="13" font-weight="600">Jev</text>
-          <text x="290" y="134" text-anchor="middle" fill="#d8e8e0" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">decide / ask / ignore</text>
-
-          <rect x="210" y="160" width="160" height="48" rx="3" fill="#c45c26" />
-          <text x="290" y="183" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="13" font-weight="600">Job loop</text>
-          <text x="290" y="199" text-anchor="middle" fill="#f5e6dc" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">budget · slot · DoD · CI</text>
-
-          <rect x="210" y="225" width="160" height="48" rx="3" fill="#8a6b2f" />
-          <text x="290" y="248" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="13" font-weight="600">Manager Ask</text>
-          <text x="290" y="264" text-anchor="middle" fill="#efe6d0" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">plan · defense · chat</text>
-
-          <rect x="210" y="290" width="160" height="48" rx="3" fill="#fffdf8" stroke="#1a1814" stroke-width="1" />
-          <text x="290" y="313" text-anchor="middle" fill="#1a1814" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">Workers</text>
-          <text x="290" y="329" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">Inngest ticket + review</text>
-
-          <!-- Ports column -->
-          <rect x="450" y="50" width="140" height="320" rx="4" fill="#fffdf8" stroke="#3d6b5a" stroke-width="1.5" />
-          <text x="520" y="78" text-anchor="middle" fill="#1a1814" font-family="Iowan Old Style, Georgia, serif" font-size="14" font-weight="600">Ports</text>
-
-          <rect x="465" y="95" width="110" height="36" rx="3" fill="#3d6b5a" />
-          <text x="520" y="118" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">TrackerPort</text>
-
-          <rect x="465" y="145" width="110" height="36" rx="3" fill="#3d6b5a" />
-          <text x="520" y="168" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">CoderPort</text>
-
-          <rect x="465" y="195" width="110" height="36" rx="3" fill="#3d6b5a" />
-          <text x="520" y="218" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">NotifierPort</text>
-
-          <rect x="465" y="245" width="110" height="36" rx="3" fill="#3d6b5a" />
-          <text x="520" y="268" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">CiPort</text>
-
-          <rect x="465" y="295" width="110" height="36" rx="3" fill="#3d6b5a" />
-          <text x="520" y="318" text-anchor="middle" fill="#fffdf8" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">MemoryPort</text>
-
-          <!-- Adapters -->
-          <rect x="640" y="50" width="260" height="320" rx="4" fill="#fffdf8" stroke="#4a5f7a" stroke-width="1.5" />
-          <text x="770" y="78" text-anchor="middle" fill="#1a1814" font-family="Iowan Old Style, Georgia, serif" font-size="14" font-weight="600">Adapters</text>
-          <text x="770" y="96" text-anchor="middle" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10">today · later</text>
-
-          <text x="655" y="120" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10" font-weight="600">TRACKER</text>
-          <text x="655" y="138" fill="#1a1814" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12">Today: GitHub Issues</text>
-          <text x="655" y="154" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Later: Jira push / API</text>
-
-          <text x="655" y="185" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10" font-weight="600">CODER</text>
-          <text x="655" y="203" fill="#1a1814" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12">Today: Cursor Cloud Agents</text>
-          <text x="655" y="219" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Later: other hosted coder</text>
-          <text x="655" y="235" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">MCPs live on the coder</text>
-
-          <text x="655" y="266" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10" font-weight="600">NOTIFIER</text>
-          <text x="655" y="284" fill="#1a1814" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12">Today: Telegram / webhook</text>
-          <text x="655" y="300" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="11">Later: Slack app (channel/DM)</text>
-
-          <text x="655" y="331" fill="#5c564c" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="10" font-weight="600">CI · MEMORY</text>
-          <text x="655" y="349" fill="#1a1814" font-family="Avenir Next, Segoe UI, system-ui, sans-serif" font-size="12">Checks adapter · local .data</text>
-
-          <!-- Arrows -->
-          <line x1="140" y1="125" x2="188" y2="185" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="390" y1="185" x2="448" y2="160" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="575" y1="113" x2="638" y2="130" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="575" y1="163" x2="638" y2="200" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="575" y1="213" x2="638" y2="278" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="575" y1="263" x2="638" y2="340" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-          <line x1="575" y1="313" x2="638" y2="348" stroke="#5c564c" stroke-width="1.5" marker-end="url(#arrow)" />
-        </svg>
-      </div>
-      <p class="arch-note">
-        This is <strong>not</strong> a Telegram hub or a GitHub-only bot. Those names appear under Adapters because that is what we wire <em>today</em>.
-        Company Jira without an org API key: Automation on chosen boards → POST to our intake webhook.
-        Work Slack: OAuth app → pick channel or DM (needs a stable host URL). See <code>README.md</code>.
-      </p>
-    </section>
-
-    <section class="story" aria-label="One ticket from start to finish">
-      <h2>One ticket, start to finish (example with today’s adapters)</h2>
-      <ol>
-        <li><span class="who">You · </span>Create a ticket in whatever tracker is plugged in. Today that is often a GitHub issue with label <code>agent</code>.</li>
-        <li><span class="who">Ingress · </span>Webhook or poll delivers the ticket into the manager.</li>
-        <li><span class="who">Jev · </span>Decision helper: code it, ask you, or ignore?</li>
-        <li><span class="who">Job loop · </span>Claims a coder slot, calls <strong>CoderPort</strong> (today: Cursor Cloud Agents). The coder opens a pull request.</li>
-        <li><span class="who">Quality · </span>Verification in the PR body + Manager Ask defense before a ready ping.</li>
-        <li><span class="who">NotifierPort · </span>You get a message on whatever notify adapter is plugged (today: Telegram, Slack webhook, or terminal). Merge when happy.</li>
-      </ol>
-      <p class="hint">Three roles: <strong>you</strong>, <strong>manager (this app)</strong>, <strong>coder (hosted agent behind CoderPort)</strong>. Jev and Manager Ask help the manager — they do not push commits.</p>
-    </section>
-
-    <p class="hint">Click a colored ring. The panel explains that layer — ports first, today’s adapters second.</p>
-
-    <div class="layout">
-      <div class="onion-stage" aria-label="Architecture onion diagram">
-        <svg viewBox="0 0 400 400" role="img" aria-labelledby="onion-title">
-          <title id="onion-title">Factory architecture as onion layers</title>
-          <circle class="ring" data-layer="edges" cx="200" cy="200" r="188" fill="#6b4f6e" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="false" aria-label="Outside world" />
-          <circle class="ring" data-layer="plugs" cx="200" cy="200" r="152" fill="#4a5f7a" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="false" aria-label="Ports and adapters" />
-          <circle class="ring" data-layer="manager" cx="200" cy="200" r="118" fill="#8a6b2f" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="false" aria-label="Manager Ask" />
-          <circle class="ring" data-layer="loop" cx="200" cy="200" r="86" fill="#c45c26" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="false" aria-label="Job loop" />
-          <circle class="ring" data-layer="jev" cx="200" cy="200" r="56" fill="#3d6b5a" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="false" aria-label="Jev" />
-          <circle class="ring" data-layer="core" cx="200" cy="200" r="30" fill="#2c4a3e" stroke="#fffdf8" stroke-width="2" tabindex="0" role="button" aria-pressed="true" aria-label="The big idea" />
-          <text class="core-label" x="200" y="204">You</text>
-          <text class="ring-label" x="200" y="162" text-anchor="middle">Jev</text>
-          <text class="ring-label" x="200" y="128" text-anchor="middle">Job loop</text>
-          <text class="ring-label" x="200" y="96" text-anchor="middle">Ask</text>
-          <text class="ring-label" x="200" y="64" text-anchor="middle">Ports</text>
-          <text class="ring-label" x="200" y="28" text-anchor="middle">World</text>
-        </svg>
-      </div>
-
-      <aside class="panel" id="detail" aria-live="polite"></aside>
-    </div>
-
-    <div class="legend" aria-hidden="true">
-      <span><i class="dot" style="background:var(--ring0)"></i>Core</span>
-      <span><i class="dot" style="background:var(--ring1)"></i>Jev</span>
-      <span><i class="dot" style="background:var(--ring2)"></i>Job loop</span>
-      <span><i class="dot" style="background:var(--ring3)"></i>Manager Ask</span>
-      <span><i class="dot" style="background:var(--ring4)"></i>Ports</span>
-      <span><i class="dot" style="background:var(--ring5)"></i>Outside</span>
-    </div>
-
-    <footer>
-      Companion to <code>README.md</code> (the runbook). Detailed inventory:
-      <a href="architecture-detailed.html">architecture-detailed.html</a>.
-      Open in any browser — no server. Update these when the factory grows.
-    </footer>
-  </div>
-
-  <script>
-    const LAYERS = {
-      core: {
-        eyebrow: "Center · why this exists",
-        title: "Your attention is the scarce thing",
-        what: "Coding agents are cheap to spin up. Your focus is not. This project is a tiny software factory: it notices work, decides whether to spend a coder, runs that coder through a port, and only interrupts you when a human call is needed.",
-        not: "This app is not “the Telegram bot” or “the GitHub bot.” Those are adapters. This app is the manager of the loop. It also does not write your product code — the coder adapter does.",
-        does: [
-          "You describe work in a tracker (whatever TrackerPort is wired to).",
-          "The factory picks it up, calls CoderPort, and ends with a pull request plus a notify.",
-          "You hear about it when the PR is ready, or when something needs your judgment.",
-          "Goal: fewer “are you still watching the agent?” moments, more “here is a PR — merge or comment.”",
-        ],
-        example: "Personal projects today: GitHub Issues + Cursor Cloud Agents + Telegram. At work later: Jira Automation into the same intake + Slack OAuth notify + the same job loop — without rewriting the manager.",
-        files: "Idea · README.md · docs/CONTINUITY.md · src/ports.ts",
-      },
-      jev: {
-        eyebrow: "Ring 1 · the decision helper",
-        title: "Jev — “should we code, ask, or ignore?”",
-        what: "Jev is a judgment service (TypeSafe). A careful assistant who never opens an editor. Before spending money on a coder — and again when review comments arrive — the factory asks Jev a small multiple-choice question.",
-        not: "Jev is not the coder and not a chat hub. It does not create branches or PRs.",
-        does: [
-          "On a new ticket: ready to code, needs_you, or noise?",
-          "Grill: brief clear enough, or one product question first?",
-          "Mode: plan first, or implement now?",
-          "Shape: one PR, or a stack of smaller PRs?",
-          "Attention: ping now, morning digest, or silent — with a why.",
-          "On review comments: given ticket goal + PR/diff + human vs bot — fix, ignore, or ask you? Never blind fix from comment text alone.",
-        ],
-        example: "“LGTM” → noise. “Rename submitBtn to primaryCta” with a clear ticket → coder followUp. “Which blue?” → needs_you on whichever NotifierPort you use.",
-        files: "src/jev.ts · src/jevAi.ts · JEV_API_KEY",
-      },
-      loop: {
-        eyebrow: "Ring 2 · the assembly line",
-        title: "The job loop — after “code it”",
-        what: "runJob is a fixed checklist. Same steps every time. Retries are capped (~3) so a broken PR cannot burn the budget forever. The loop calls ports; it does not hard-code Telegram or Cursor.",
-        not: "Not a free-form chat with the agent. Managed pipeline: start → proof → defense → CI → notify.",
-        does: [
-          "Budget check. Claim a coder slot (locked so workers do not race).",
-          "Optional stacked delivery: plan layers, code the tip only.",
-          "CoderPort.startTask with verify rules (light vs heavy).",
-          "Require a filled Verification section in the PR body (DoD).",
-          "Defense (Manager Ask) vs ticket/diff. Dirty → same coder followUp.",
-          "CiPort + merge conflicts. Too many failures → needs_you.",
-          "NotifierPort only after Verification + clean defense.",
-          "Later comments: processReview → Jev with context → CoderPort.followUp or ignore.",
-        ],
-        example: "Docs typo → light verify → short Verification → defense → ready. Rate limit in src/ → heavy verify → defense may request a fix → then ready.",
-        files: "src/runJob.ts · src/processReview.ts · src/dod.ts · src/verifyContract.ts · src/defenseReview.ts · src/scheduler.ts · src/slotLock.ts",
-      },
-      manager: {
-        eyebrow: "Ring 3 · short answers, not coding",
-        title: "Manager Ask — structured help for the manager",
-        what: "A local Cursor agent with tools off: text or small JSON only. Used when the manager needs a structured opinion without a full coding run. Same key family as today’s coder adapter — still not “the product is Cursor.”",
-        not: "Not a second coding agent. Does not open PRs. Defense is Ask (fresh eyes), not the coder grading itself.",
-        does: [
-          "Stack planner: split a large ticket into atomic layers.",
-          "Brief chat: understand free-form questions from live factory facts.",
-          "Defense review before ready.",
-          "Review lessons: should this nit become a durable rule?",
-          "If Ask is down: wait/retry — no fake plans.",
-        ],
-        example: "You ask “status on the login rename?” Ask answers with PR + agent links from memory. After a PR opens, Ask may say “missing Verification” before you are pinged.",
-        files: "src/managerAsk.ts · src/stackPlanner.ts · src/briefChatUnderstand.ts · src/reviewLessons.ts · src/defenseReview.ts",
-      },
-      plugs: {
-        eyebrow: "Ring 4 · ports and adapters",
-        title: "Ports are the architecture; adapters are wiring",
-        what: "The job loop talks only to ports (Coder, Tracker, CI, Memory, Notifier). Adapters implement those ports for a vendor. Tests fake every plug. Production wires real ones. Swap adapters without rewriting runJob.",
-        not: "Adapters are not the product name. Do not say “we are a Telegram app.” Say “NotifierPort is Telegram today.”",
-        does: [
-          "TrackerPort — today GitHub Issues; company later: Jira Automation → our webhook (no org API key) or personal Jira API when you own the site.",
-          "CoderPort — today Cursor Cloud Agents; later another hosted coder. MCPs live on the coder, not in this app.",
-          "NotifierPort — today Telegram / Slack incoming webhook / generic webhook / console; later Slack OAuth app with channel or DM.",
-          "CiPort — check observations (GitHub checks today).",
-          "MemoryPort — local .data jobs and stack manifests.",
-        ],
-        example: "Hermetic tests inject a fake CoderPort that returns a pretend PR URL. Production uses the same runJob with the real Cloud Agents adapter.",
-        files: "src/ports.ts · src/plugs.ts · adapter modules under src/",
-      },
-      edges: {
-        eyebrow: "Ring 5 · ingress and humans",
-        title: "Outside the manager",
-        what: "People and systems at the edge. The factory is a small always-on process that listens (ingress) and speaks (notify). Hosting a stable public URL unlocks real Slack/Jira webhooks without a laptop tunnel.",
-        not: "The factory is not GitHub, Slack, Telegram, or the coder’s UI. Those stay themselves.",
-        does: [
-          "You: create tickets, answer needs_you, merge PRs, optional operator GUI (start/pause, stacks).",
-          "Ingress: webhooks + poll backup + human reply paths.",
-          "Workers: Inngest ticket + review functions.",
-          "Morning briefing: ready / needs you / paused.",
-          "Budget: caps from real coder spend when the adapter reports cost.",
-        ],
-        example: "Local: plane on :3000 + Inngest. Label a ticket. Intake fires. Notifier buzzes. You review the PR on the forge of your choice.",
-        files: "src/index.ts · src/worker.ts · src/intake.ts · src/operatorApi.ts · Inngest",
-      },
-    };
-
-    const detail = document.getElementById("detail");
-    const rings = Array.from(document.querySelectorAll(".ring"));
-
-    function show(id) {
-      const L = LAYERS[id];
-      if (!L) return;
-      rings.forEach((r) => {
-        r.setAttribute("aria-pressed", r.dataset.layer === id ? "true" : "false");
-      });
-      detail.innerHTML =
-        '<p class="eyebrow">' + L.eyebrow + "</p>" +
-        "<h2>" + L.title + "</h2>" +
-        '<p class="what">' + L.what + "</p>" +
-        '<p class="not"><strong>Not this:</strong> ' + L.not + "</p>" +
-        "<h3>What it actually does</h3>" +
-        "<ul>" + L.does.map((b) => "<li>" + b + "</li>").join("") + "</ul>" +
-        '<div class="example"><strong>Concrete example</strong>' + L.example + "</div>" +
-        '<p class="files">' + L.files + "</p>";
+      margin-inline-end: 8px;
+      padding: 0 7px;
+      border-radius: 5px;
+      background: var(--text);
+      color: var(--bg);
+      font: 600 10.5px/1.7 var(--sans);
+      letter-spacing: .06em;
+      text-transform: uppercase;
     }
 
-    rings.forEach((r) => {
-      const activate = () => show(r.dataset.layer);
-      r.addEventListener("click", activate);
-      r.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          activate();
-        }
-      });
-    });
+    .kpi b {
+      color: var(--text);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
 
-    show("core");
-  </script>
-</body>
-</html>
+    .ins {
+      color: var(--add);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rem {
+      color: var(--del);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .head.deep :is(.scope, .verdict),
+    .crumbs:empty {
+      display: none;
+    }
+
+    /* The bottom line, readable before anything else on the page. */
+    .verdict {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin: 10px 0 0;
+      padding: 4px 14px 4px 10px;
+      border: 1px solid var(--border-bright);
+      border-radius: 999px;
+      background: var(--surface);
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .verdict::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .verdict .chip {
+      margin-inline-start: 0;
+    }
+
+    .crumbs .back {
+      padding: 1px 10px 1px 8px;
+      border: 1px solid var(--border-bright);
+      border-radius: 999px;
+      color: var(--text);
+    }
+
+    .crumbs .back:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .crumbs .crumb {
+      max-width: 32ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .crumbs .crumb:hover {
+      color: var(--text);
+    }
+
+    .crumbs .crumb+.crumb::before {
+      content: "/";
+      margin-inline-end: 10px;
+      color: var(--faint);
+    }
+
+    h1 {
+      margin: 0;
+      max-width: 70ch;
+      font-size: 1.4rem;
+      line-height: 1.3;
+      font-weight: 600;
+      letter-spacing: -.015em;
+      text-wrap: balance;
+    }
+
+    /* Map */
+
+    .stage {
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px) 0 0 / 22px 22px, var(--bg);
+    }
+
+    .stage.dragging {
+      cursor: grabbing;
+    }
+
+    .canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+    }
+
+    .canvas.glide {
+      transition: transform .45s var(--ease);
+    }
+
+    .canvas pre.mermaid {
+      margin: 0;
+    }
+
+    .canvas svg {
+      overflow: visible;
+    }
+
+    .mermaidTooltip,
+    .canvas pre.mermaid:not(.current),
+    .panel>.layer:not(.current),
+    .part>.layer {
+      display: none;
+    }
+
+    .canvas pre.mermaid.current {
+      animation: rise .35s var(--ease) both;
+    }
+
+    .stage :is(.node, .cluster) rect,
+    :is(.part, .zoomed) .node rect {
+      rx: 8px;
+      ry: 8px;
+    }
+
+    .stage .cluster rect {
+      rx: 12px;
+      ry: 12px;
+    }
+
+    .stage .node> :is(rect, polygon, path, ellipse),
+    .stage .node>.label-container :is(rect, path, polygon, ellipse) {
+      fill: var(--node) !important;
+      stroke: var(--border-bright) !important;
+      stroke-width: 1px !important;
+    }
+
+    .stage .cluster>rect {
+      fill: color-mix(in srgb, var(--surface-2) 55%, transparent) !important;
+      stroke: var(--border) !important;
+      stroke-width: 1px !important;
+    }
+
+    .stage .flowchart-link {
+      stroke: var(--line) !important;
+      stroke-width: 1.3px !important;
+    }
+
+    .stage marker path {
+      fill: var(--line) !important;
+      stroke: none !important;
+    }
+
+    .stage :is(.nodeLabel, .cluster-label),
+    .stage :is(.nodeLabel, .cluster-label) :is(span, p) {
+      color: var(--text) !important;
+      fill: var(--text) !important;
+      font-weight: 500;
+    }
+
+    .stage .cluster-label :is(span, p) {
+      color: var(--dim) !important;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .01em;
+    }
+
+    .stage .edgeLabel,
+    .stage .edgeLabel :is(span, p) {
+      color: var(--dim) !important;
+      background-color: var(--bg) !important;
+      font-size: 13px !important;
+    }
+
+    .stage .edgeLabel rect {
+      fill: var(--bg) !important;
+      opacity: 1 !important;
+    }
+
+    /* Boxes that open a part: a firmer edge; boxes that open a layer: a second sheet behind. */
+    .stage :is(.linked, .opens-parent) {
+      cursor: pointer;
+    }
+
+    .stage .node.linked> :is(rect, polygon, path, ellipse),
+    .stage .node.linked>.label-container :is(rect, path, polygon, ellipse) {
+      stroke: var(--text) !important;
+      stroke-width: 1.25px !important;
+    }
+
+    .stage .cluster.linked>rect {
+      stroke: var(--border-bright) !important;
+    }
+
+    .stage .has-layer> :is(rect, polygon, path, .label-container) {
+      filter: drop-shadow(3px 3px 0 var(--surface)) drop-shadow(1px 1px 0 var(--border-bright));
+    }
+
+    .stage :is(.node, .cluster):is(.added, .changed, .removed, .planned)> :is(rect, polygon, path, ellipse),
+    .stage .node:is(.added, .changed, .removed, .planned)>.label-container :is(rect, path, polygon, ellipse) {
+      stroke: var(--status) !important;
+      stroke-width: 1.5px !important;
+      fill: color-mix(in srgb, var(--status) 9%, var(--node)) !important;
+    }
+
+    .stage .added {
+      --status: var(--add);
+    }
+
+    .stage .changed {
+      --status: var(--mod);
+    }
+
+    .stage .removed {
+      --status: var(--del);
+    }
+
+    .stage .planned {
+      --status: var(--plan);
+    }
+
+    .stage .removed> :is(rect, polygon, path, ellipse) {
+      stroke-dasharray: 4 3;
+    }
+
+    /* Planned: not built yet, so drawn as a sketch. */
+    .stage .planned> :is(rect, polygon, path, ellipse) {
+      stroke-dasharray: 7 4;
+    }
+
+    .stage .removed .nodeLabel {
+      text-decoration: line-through;
+      opacity: .7;
+    }
+
+    .stage .outside> :is(rect, polygon, path, ellipse) {
+      stroke-dasharray: 3 3 !important;
+      fill: transparent !important;
+    }
+
+    .stage .linked:is(:hover, .is-hover, .is-key, :focus-visible)> :is(rect, polygon, path, ellipse, .label-container) {
+      stroke: var(--accent) !important;
+      stroke-width: 2px !important;
+    }
+
+    .stage :is(rect, path, polygon, circle, ellipse).linked:is(:hover, .is-hover, .is-key, :focus-visible) {
+      stroke: var(--accent) !important;
+      stroke-width: 2px !important;
+    }
+
+    .stage .linked.is-key {
+      filter: drop-shadow(0 0 8px var(--accent-soft)) drop-shadow(0 0 2px var(--accent-soft));
+    }
+
+    .stage.has-focus :is(.node, .cluster, .edgePaths, .edgeLabels) {
+      transition: opacity .25s var(--ease);
+    }
+
+    .stage.has-focus :is(.node:not(.is-key, .in-key), .edgePaths, .edgeLabels) {
+      opacity: .35;
+    }
+
+    .stage .badge {
+      pointer-events: none;
+    }
+
+    .stage .badge circle {
+      fill: var(--text) !important;
+      stroke: var(--bg) !important;
+      stroke-width: 2px !important;
+    }
+
+    .stage .is-key .badge circle {
+      fill: var(--accent) !important;
+    }
+
+    .stage .badge text {
+      fill: var(--bg) !important;
+      stroke: none !important;
+      font: 600 11px var(--sans);
+    }
+
+    .zoom {
+      position: absolute;
+      inset-inline-start: 16px;
+      bottom: 16px;
+      display: flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: var(--shadow);
+      font-size: 12.5px;
+    }
+
+    .zoom button {
+      padding: 5px 11px;
+      color: var(--dim);
+    }
+
+    .zoom button:hover {
+      color: var(--text);
+    }
+
+    .zoom output {
+      min-width: 42px;
+      text-align: center;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .zoom button[data-zoom="0"] {
+      border-inline-start: 1px solid var(--border);
+    }
+
+    /* Before and after: the old way and the new way on the same canvas. */
+    .views {
+      position: absolute;
+      top: 14px;
+      inset-inline-start: 16px;
+      display: flex;
+      gap: 2px;
+      padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      box-shadow: var(--shadow);
+      font-size: 13px;
+    }
+
+    .views[hidden] {
+      display: none;
+    }
+
+    .views button {
+      padding: 4px 14px;
+      border-radius: 999px;
+      color: var(--dim);
+      font-weight: 500;
+    }
+
+    .views button:hover {
+      color: var(--text);
+    }
+
+    .views button[aria-pressed="true"] {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    .legend {
+      position: absolute;
+      top: 16px;
+      inset-inline-end: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      margin: 0;
+      padding: 6px 12px;
+      list-style: none;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--dim);
+    }
+
+    .legend:empty {
+      display: none;
+    }
+
+    .legend li::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-inline-end: 6px;
+      border: 1.5px solid var(--status, var(--faint));
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--status, var(--faint)) 14%, transparent);
+      vertical-align: -1px;
+    }
+
+    .legend :is(.removed, .outside, .planned)::before {
+      border-style: dashed;
+    }
+
+    .stage-hint {
+      position: absolute;
+      inset-inline-end: 18px;
+      bottom: 20px;
+      max-width: calc(100% - 260px);
+      margin: 0;
+      text-align: end;
+      font-size: 12px;
+      color: var(--faint);
+    }
+
+    /* Panel */
+
+    .panel {
+      border-inline-start: 1px solid var(--border);
+      background: var(--surface);
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+
+    .tour {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 10px 18px;
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .tour button {
+      padding: 3px 9px;
+      border-radius: 6px;
+      color: var(--dim);
+    }
+
+    .tour button:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .tour [data-step="home"] {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .tour button:disabled {
+      opacity: .35;
+      cursor: default;
+    }
+
+    .tour .count {
+      margin-inline-start: auto;
+      margin-inline-end: 8px;
+      color: var(--faint);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tour kbd {
+      font: inherit;
+    }
+
+    .overview,
+    .part {
+      padding: 24px 24px 40px;
+    }
+
+    .panel.focused .overview,
+    .part {
+      display: none;
+    }
+
+    .part.active {
+      display: block;
+      animation: rise .3s var(--ease) both;
+    }
+
+    .question {
+      margin: 0 0 8px;
+      font-size: 13px;
+      color: var(--dim);
+    }
+
+    .answer {
+      margin: 0 0 22px;
+      font-size: 1.08rem;
+      line-height: 1.6;
+      text-wrap: pretty;
+    }
+
+    .ref {
+      color: inherit;
+      text-decoration: underline 1px color-mix(in srgb, var(--accent) 45%, transparent);
+      text-underline-offset: 4px;
+    }
+
+    .ref:hover {
+      color: var(--accent);
+      text-decoration-color: var(--accent);
+    }
+
+    .facts {
+      list-style: none;
+      margin: 0 0 30px;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+    }
+
+    .facts li {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .facts li:nth-child(odd) {
+      border-inline-end: 1px solid var(--border);
+    }
+
+    .facts li>* {
+      display: block;
+      height: 100%;
+      padding: 12px 14px 12px 0;
+      color: var(--dim);
+      font-size: 13px;
+      line-height: 1.4;
+      text-decoration: none;
+    }
+
+    .facts li:nth-child(even)>* {
+      padding-inline-start: 14px;
+    }
+
+    .facts b {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--text);
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -.01em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .facts a:hover {
+      color: var(--accent);
+    }
+
+    .facts a:hover b {
+      color: var(--accent);
+    }
+
+    .kicker {
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--faint);
+      letter-spacing: .02em;
+    }
+
+    .claims {
+      list-style: none;
+      margin: 0 -10px;
+      padding: 0;
+    }
+
+    .claims button {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      text-align: start;
+      line-height: 1.45;
+    }
+
+    .claims button:hover {
+      background: var(--surface-2);
+    }
+
+    .claims button:hover .num {
+      background: var(--accent);
+    }
+
+    .num {
+      flex: none;
+      display: inline-grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      margin-top: 1px;
+      border-radius: 50%;
+      background: var(--text);
+      color: var(--bg);
+      font: 600 11px/1 var(--sans);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .claims .inside,
+    .dive small {
+      margin-inline-start: auto;
+      padding-inline-start: 8px;
+      font-size: 12.5px;
+      color: var(--faint);
+      white-space: nowrap;
+    }
+
+    .claims .inside {
+      align-self: center;
+    }
+
+    .part h2 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 6px 10px;
+      margin: 0 0 16px;
+      font-size: 1.1rem;
+      line-height: 1.4;
+      font-weight: 600;
+      letter-spacing: -.01em;
+      text-wrap: balance;
+    }
+
+    .part h2 .num {
+      margin-top: 3px;
+      background: var(--accent);
+    }
+
+    .part>ul,
+    .part>ol,
+    .deeper :is(ul, ol) {
+      margin: 0 0 16px;
+      padding-inline-start: 18px;
+    }
+
+    .part li {
+      margin: 8px 0;
+      padding-inline-start: 2px;
+    }
+
+    .part li::marker {
+      color: var(--faint);
+    }
+
+    .part p {
+      margin: 0 0 14px;
+    }
+
+    .callout {
+      padding: 10px 14px;
+      border-inline-start: 2px solid var(--border-bright);
+      color: var(--dim);
+    }
+
+    /* Cards */
+
+    .deeper {
+      margin: 10px 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      scroll-margin-top: 56px;
+      transition: border-color .2s;
+    }
+
+    .deeper[open] {
+      padding-bottom: 6px;
+      border-color: var(--border-bright);
+    }
+
+    .deeper>summary {
+      list-style: none;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .deeper>summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .deeper>summary::before {
+      content: "";
+      flex: none;
+      width: 6px;
+      height: 6px;
+      margin-top: .55em;
+      border-right: 1.5px solid var(--faint);
+      border-bottom: 1.5px solid var(--faint);
+      transform: rotate(-45deg);
+      transition: transform .2s var(--ease);
+    }
+
+    /* In a right-to-left page a closed card's arrow points left. */ [dir="rtl"] .deeper:not([open])>summary::before{transform: rotate(135deg)}code,figure.code{direction: ltr;unicode-bidi: isolate}.deeper[open]>summary::before{transform: rotate(45deg)}.deeper>summary:hover{color: var(--accent)}.deeper>:not(summary){margin-inline-start: 14px;margin-inline-end: 14px}.dive{display: flex;align-items: center;gap: 10px;width: 100%;margin: 20px 0 4px;padding: 12px 14px;border: 1px solid var(--border-bright);border-radius: var(--radius);text-align: start;font-weight: 500;transition: border-color .15s,color .15s}.dive::before{content: "";width: 14px;height: 11px;border: 1.5px solid currentColor;border-radius: 2px;box-shadow: 3px -3px 0 -1.5px var(--surface),3px -3px 0 0 currentColor;margin-inline-end: 2px}.dive:hover{border-color: var(--accent);color: var(--accent)}.copy-ref{margin-inline-start: auto;padding: 0 6px;border-radius: 4px;font: 500 12px var(--sans);color: var(--faint);opacity: 0;transition: opacity .15s}:is(summary,h2):is(:hover,:focus-within) .copy-ref,.copy-ref.copied{opacity: 1}.copy-ref:hover{color: var(--accent);background: var(--surface-2)}.selection-tip{position: fixed;z-index: 5;display: flex;flex-direction: column;gap: 6px;padding: 4px;background: var(--surface);border: 1px solid var(--border-bright);border-radius: 10px;box-shadow: var(--shadow);font-size: 13px}.selection-tip[hidden]{display: none}.selection-tip .row{display: flex;gap: 2px}.selection-tip button{padding: 4px 10px;border-radius: 7px;color: var(--text);font-weight: 500;white-space: nowrap}.selection-tip button:hover{background: var(--surface-2);color: var(--accent)}.selection-tip textarea{width: min(300px,70vw);min-height: 64px;padding: 8px;border: 1px solid var(--border);border-radius: 7px;background: var(--bg);color: var(--text);font: 13px/1.45 var(--sans);resize: vertical}.selection-tip textarea:focus{outline: none;border-color: var(--accent);box-shadow: 0 0 0 3px var(--accent-soft)}.selection-tip textarea[hidden]{display: none}.is-new>:is(summary,h2)::after{content: var(--new-label,"new");align-self: center;padding: 0 7px;border-radius: 999px;background: var(--accent-soft);color: var(--accent);font: 600 11px/1.7 var(--sans)}.flash{animation: flash 1.2s var(--ease)}.chip{display: inline-block;flex: none;align-self: center;margin-inline-start: 2px;padding: 0 8px;border-radius: 999px;background: color-mix(in srgb,var(--chip,var(--dim)) 12%,transparent);color: var(--chip,var(--dim));font: 600 11.5px/1.75 var(--sans);vertical-align: 1px;white-space: nowrap}.chip.add{--chip: var(--add)}.chip.del{--chip: var(--del)}.chip:is(.mod,.risk){--chip: var(--mod)}.chip.plan{--chip: var(--plan)}.chip.risk::before{content: "! "}figure.code{margin: 0 0 14px;border: 1px solid var(--border);border-radius: var(--radius);overflow: hidden;background: var(--code-bg)}figure.code figcaption{padding: 7px 14px;border-bottom: 1px solid var(--border);font: 12px var(--mono);color: var(--dim)}figure.code figcaption code{color: inherit;background: none;padding: 0;box-shadow: none}figure.code figcaption a:hover code{color: var(--accent)}figure.code pre{margin: 0;padding: 10px 0;overflow-x: auto}figure.code pre code{display: block;min-width: max-content;padding: 0;background: none;color: var(--text);font-size: 12.5px;line-height: 1.65;white-space: pre;overflow-wrap: normal}figure.code .line{position: relative;display: block;min-height: 1.65em;padding: 0 14px}figure.code code[data-diff] .line{padding-left: 28px}figure.code .line.ins{background: color-mix(in srgb,var(--add) 11%,transparent)}figure.code .line.rem{background: color-mix(in srgb,var(--del) 11%,transparent)}figure.code .line:is(.ins,.rem)::before{position: absolute;left: 12px}figure.code .line.ins::before{content: "+";color: var(--add)}figure.code .line.rem::before{content: "−";color: var(--del)}table{width: 100%;margin: 0 0 16px;border-collapse: collapse;font-size: 13.5px;font-variant-numeric: tabular-nums}th,td{padding: 7px 10px 7px 0;text-align: start;vertical-align: top;border-bottom: 1px solid var(--border)}th{font-size: 12px;font-weight: 600;color: var(--faint)}.part pre.mermaid{margin: 0 0 16px;overflow-x: auto}.part pre.mermaid[data-processed]{cursor: zoom-in}:is(.part,.zoomed) svg :is(.node>:is(rect,polygon,path),.node>.label-container,rect.actor){fill: var(--surface-2) !important;stroke: var(--border-bright) !important}:is(.part,.zoomed) svg text{fill: var(--text) !important}.diagram-hint{margin: -10px 0 16px;font-size: 12px;color: var(--faint)}dialog.zoomed{width: min(1200px,calc(100vw - 16px));max-width: none;max-height: calc(100dvh - 16px);overflow: auto;padding: 20px;border: 1px solid var(--border);border-radius: 14px;background: var(--surface);color: var(--text);box-shadow: var(--shadow)}dialog.zoomed::backdrop{background: rgb(0 0 0 / .45);backdrop-filter: blur(2px)}dialog.zoomed svg{display: block;width: 100%;height: auto;max-width: none !important}dialog.zoomed button{float: inline-end;font-size: 12.5px;color: var(--dim)}.cols{display: grid;grid-template-columns: repeat(auto-fit,minmax(160px,1fr));gap: 14px}.head,.stage,.panel{animation: rise .5s var(--ease) both}.stage{animation-delay: .05s}.panel{animation-delay: .1s}@keyframes rise{from{opacity: 0;transform: translateY(4px)}}@keyframes flash{0%,40%{background: var(--accent-soft)}}@media (prefers-reduced-motion: reduce){*,*::before{animation: none !important;transition: none !important}}@media (max-width: 900px){html,body{height: auto}.app{display: block;height: auto}.stage{height: 46vh;min-height: 260px}.panel{overflow: visible}.head{padding: 12px 16px}.scope{margin-bottom: 2px;font-size: 11.5px}.crumbs .crumb{max-width: 20ch}h1{font-size: 1.08rem}.stage{border-bottom: 1px solid var(--border)}.stage-hint{display: none}.panel{border-inline-start: 0}.tour{padding: 6px 12px}.overview,.part{padding: 18px 16px 32px}}@media (max-width: 600px){.stage{height: 56vh}.verdict{display: flex;border-radius: 12px;font-size: 13.5px}}@media (hover: none){.copy-ref{opacity: 1}.for-mouse{display: none}}@media (hover: hover){.for-touch{display: none}}@media (pointer: coarse){.crumbs button{padding-block: 6px}.tour button,.zoom button{min-width: 40px;min-height: 40px}}</style></head><body data-page="2026-11-05-codebase-factory-onion.html" data-version="1793929052231440000" data-new="p-manager-llm"><div class="app"><header class="head"><nav class="crumbs" aria-label="Layers"></nav><p class="scope"><span class="mode">codebase</span>agent-sdlc · OCI · Cloudflare · Judge · Manager LLM · skills · Inngest</p><h1>Ticket Intake, Judge, and a fixed code path turn tickets into ready pull requests</h1><p class="verdict">Start at Ticket Intake, then follow runJob through Judge and Cloud Agent Coder</p></header><section class="stage" aria-label="Map"><div class="canvas"><pre class="mermaid" data-label="After">
+flowchart LR
+  ch(["GitHub · Jira · Telegram · Slack"]) -->|"ticket intake"| tunnel["Cloudflare tunnel"]
+  tunnel --> manager["Manager on OCI"]
+  manager -->|"classify"| judge["Judge"]
+  judge -->|"ready_to_code"| coder["Cloud Agent Coder"]
+  coder -->|"heavy: in-agent Matt · PR last"| pr(["Pull request"])
+  manager -->|"ready / needs_you"| notify["NotifierPort"]
+  notify --> you(["You"])
+  class manager changed
+</pre></div><div class="views" role="group" aria-label="Before and after" hidden><button type="button" data-view="before"></button> <button type="button" data-view="after"></button></div><ul class="legend" aria-label="Legend"></ul><div class="zoom" role="toolbar" aria-label="Zoom"><button type="button" data-zoom="-1" aria-label="Zoom out">−</button> <output>100%</output> <button type="button" data-zoom="1" aria-label="Zoom in">+</button> <button type="button" data-zoom="0" data-ui="fit">Fit</button></div><p class="stage-hint"><span class="for-mouse" data-ui="hintMouse">Click a numbered box · a stacked box opens a deeper map · drag to pan</span> <span class="for-touch" data-ui="hintTouch">Tap a numbered box · a stacked box opens a deeper map</span></p></section><aside class="panel" aria-label="Details"><nav class="tour" aria-label="Tour"><button type="button" data-step="home" data-ui="overview">Overview</button> <span class="count"></span> <button type="button" data-step="-1" aria-label="Previous part"><span class="arrow">←</span> <kbd data-ui="prev">prev</kbd></button> <button type="button" data-step="1" aria-label="Next part"><kbd data-ui="next">next</kbd> <span class="arrow">→</span></button></nav><div class="layer current" id="top"><section class="overview"><div class="answer-card"><p class="question">How does this software factory work end to end, with every major player named?</p><p class="answer"><a href="#p-ingress">Ticket Intake</a> pulls new labeled tickets into the worker so coding can start — tickets and replies from GitHub, Jira, Telegram, or Slack. The <a href="#p-manager">Manager</a> on <a href="#p-host">OCI behind Cloudflare</a> runs one <a href="#p-manager-loop">code path</a>: <a href="#p-manager-judge">Judge</a> decides, <a href="#p-manager-llm">Manager LLM</a> plans and runs the <b>post-PR</b> quality gate, <a href="#p-skills">skills</a> slow down foggy work, <a href="#p-ports">Cloud Agent Coder</a> writes code and (when heavy) runs the <b>pre-PR in-agent</b> Matt Spec+Standards required phase before opening the PR — no Manager on that path — <a href="#p-ports">NotifierPort</a> pings you.</p><ul class="facts"><li><a href="#p-ingress"><b>Ticket Intake</b> get work into the app</a></li><li><a href="#p-manager-judge"><b>Judge</b> cheap decide before coding</a></li><li><a href="#p-manager-llm"><b>Manager LLM</b> local Cursor text work</a></li><li><a href="#p-host"><b>OCI + tunnel</b> keep HTTPS up</a></li></ul></div><p class="kicker" data-ui="pointByPoint">Point by point</p><ol class="claims"></ol></section><div class="parts"><section class="part" id="p-ingress" data-node="ch" data-line="28"><h2>Ticket Intake: how work enters the factory</h2><p data-line="30"><b>Ticket Intake</b> pulls new labeled tickets into the worker so coding can start. You use it so GitHub (or Jira) and your chat replies reach the Manager without you copying them by hand.</p><ul><li data-line="32">HTTP app serves Operator UI, GitHub webhook, and Inngest (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/index.ts" target="_blank" rel="noopener"><code class="path">src/index.ts</code></a>).</li><li data-line="33">Primary: GitHub webhook when the secret is set (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/githubWebhook.ts" target="_blank" rel="noopener"><code class="path">src/githubWebhook.ts</code></a>). Backup: 15-minute poll (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/ticketIntakeWorker.ts" target="_blank" rel="noopener"><code class="path">src/ticketIntakeWorker.ts</code></a>).</li><li data-line="34">Human replies (Telegram today; Slack later) resume a paused ticket (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/processHumanReply.ts" target="_blank" rel="noopener"><code class="path">src/processHumanReply.ts</code></a>).</li><li data-line="35">TrackerPort finds work — GitHub Issues now; Jira when configured (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/githubTracker.ts" target="_blank" rel="noopener"><code class="path">src/githubTracker.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/jiraTracker.ts" target="_blank" rel="noopener"><code class="path">src/jiraTracker.ts</code></a>).</li></ul></section><section class="part" id="p-host" data-node="tunnel" data-line="37"><h2>Host: OCI runs the process; Cloudflare gives public HTTPS</h2><p data-line="39">The host is the always-on computer. You use it so webhooks still work when your laptop is closed.</p><ul><li data-line="41">Production: Oracle Always Free VM + Cloudflare Tunnel to <code>http://127.0.0.1:3000</code> (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/HOSTING.md" target="_blank" rel="noopener"><code class="path">docs/HOSTING.md</code></a>).</li><li data-line="42">Public IP is for SSH. App traffic is tunnel-only. systemd keeps <code>agent-sdlc</code> up (<a href="https://github.com/McHardex/agent-sdlc/blob/8bfcf212294dc591ca4a61000ceff8c3749829a0/deploy/agent-sdlc.service" target="_blank" rel="noopener"><code class="path">deploy/agent-sdlc.service</code></a>).</li><li data-line="43">Locally: app + Inngest Dev. In production: Inngest Cloud on the HTTPS URL (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/HOW_TO_RUN.md" target="_blank" rel="noopener"><code class="path">docs/HOW_TO_RUN.md</code></a>).</li></ul></section><section class="part" id="p-manager" data-node="manager" data-line="45"><h2>Manager: the control plane that owns the checklist</h2><p data-line="47">The Manager is this app. You use it to run one loop per ticket — not to write product code.</p><ul><li data-line="49">This repo is the <b>control plane</b>. Cloud Agent Coder writes code (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/README.md" target="_blank" rel="noopener"><code class="path">README.md</code></a>).</li><li data-line="50">Inngest runs workers and crons: tickets, reviews, Ticket Intake poll, morning briefing, skills update (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/worker.ts" target="_blank" rel="noopener"><code class="path">src/worker.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/ticketIntakeWorker.ts" target="_blank" rel="noopener"><code class="path">src/ticketIntakeWorker.ts</code></a>, <a href="https://github.com/McHardex/agent-sdlc/blob/8bfcf212294dc591ca4a61000ceff8c3749829a0/src/briefingWorker.ts" target="_blank" rel="noopener"><code class="path">src/briefingWorker.ts</code></a>, <a href="https://github.com/McHardex/agent-sdlc/blob/8bfcf212294dc591ca4a61000ceff8c3749829a0/src/skillsUpdateWorker.ts" target="_blank" rel="noopener"><code class="path">src/skillsUpdateWorker.ts</code></a>).</li><li data-line="51">Budget, priority queue, and cloud-agent-seat claims stop runaway spend (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/budget.ts" target="_blank" rel="noopener"><code class="path">src/budget.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/scheduler.ts" target="_blank" rel="noopener"><code class="path">src/scheduler.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/cloudAgentSeatLock.ts" target="_blank" rel="noopener"><code class="path">src/cloudAgentSeatLock.ts</code></a>).</li><li data-line="52">Operator UI lets you start, pause, and edit plugs (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/operatorApi.ts" target="_blank" rel="noopener"><code class="path">src/operatorApi.ts</code></a>).</li></ul><div class="layer"><p class="answer">One ticket becomes one <a href="#p-manager-loop">code path</a>. Soft judgment goes to <a href="#p-manager-judge">Judge</a>. Structured local LLM work goes to <a href="#p-manager-llm">Manager LLM</a>.</p><pre class="mermaid" data-label="After">
+flowchart LR
+  manager(["Manager"]) --> loop["runJob code path"]
+  manager --> judge["Judge"]
+  manager --> ask["Manager LLM"]
+  manager --> ports["Ports + adapters"]
+  class loop changed
+</pre><section class="part" id="p-manager-loop" data-node="loop" data-line="66"><h2>Code path: one ticket through runJob</h2><p data-line="68">The code path is the fixed checklist. You use it so every ticket gets the same safe steps.</p><ul><li data-line="70"><a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/runJob.ts" target="_blank" rel="noopener"><code>src/runJob.ts</code></a>: classify → optional grill / wayfinder → cloud agent seat → append <code>formatVerifyBrief</code> + <code>startTask</code> (heavy: required in-agent Matt Spec+Standards, playbook in brief, open PR last; logs <code>prePrMattRequired</code>; light skips; <b>no Manager</b>) → PR Readiness Check → post-PR Manager quality gate → CI → NotifierPort.</li><li data-line="71">Failures retry a few times, then <code>needs_you</code> (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/runJob.ts" target="_blank" rel="noopener"><code class="path">src/runJob.ts</code></a>).</li><li data-line="72">MemoryPort stores jobs under <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/.data" target="_blank" rel="noopener"><code class="path">.data/</code></a> so restarts keep state (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/memory.ts" target="_blank" rel="noopener"><code class="path">src/memory.ts</code></a>).</li></ul></section><section class="part" id="p-manager-judge" data-node="judge" data-line="74"><h2>Judge: cheap go / ask you / ignore</h2><p data-line="76">Judge is the decision helper. You use it to skip noise and only spend the coder when work is clear enough.</p><ul><li data-line="78">TypeSafe Judge (<code>JUDGE_API_KEY</code>) — not the coder (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/MCP_AND_PLUGS.md" target="_blank" rel="noopener"><code class="path">docs/MCP_AND_PLUGS.md</code></a>).</li><li data-line="79">Labels: <code>ready_to_code</code>, <code>needs_you</code>, or <code>noise</code> (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/typeSafeJudge.ts" target="_blank" rel="noopener"><code class="path">src/typeSafeJudge.ts</code></a>).</li><li data-line="80">Also picks delivery shape, grill need, coder mode, and soft CI calls (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/judge.ts" target="_blank" rel="noopener"><code class="path">src/judge.ts</code></a>).</li></ul></section><section class="part" id="p-manager-llm" data-node="ask" data-line="82"><h2>Manager LLM: local Cursor for plans, grill, quality gate, brief chat</h2><p data-line="84">Manager LLM is a local Cursor call with tools off. You use it for text jobs the Manager must do itself — plans, grill rounds, quality gate, brief chat — not for writing the product.</p><ul><li data-line="86">Cursor SDK prompt, structured JSON/text only (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/managerLlm.ts" target="_blank" rel="noopener"><code class="path">src/managerLlm.ts</code></a>).</li><li data-line="87">Stacked-PR planning, grilling, quality gate, brief chat (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/stackedPrPlanner.ts" target="_blank" rel="noopener"><code class="path">src/stackedPrPlanner.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/mattGrilling.ts" target="_blank" rel="noopener"><code class="path">src/mattGrilling.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/qualityGate.ts" target="_blank" rel="noopener"><code class="path">src/qualityGate.ts</code></a>).</li><li data-line="88">Two review layers: the coding agent runs <b>pre-PR</b> Matt Spec+Standards on heavy tickets before open (<code>verifyContract.ts</code>; no Manager); Manager LLM still runs the <b>post-PR</b> quality gate on the PR diff as fresh eyes (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/qualityGate.ts" target="_blank" rel="noopener"><code class="path">src/qualityGate.ts</code></a> — unchanged).</li></ul></section></div></section><section class="part" id="p-ports" data-node="coder" data-line="92"><h2>Ports: fixed roles; adapters are today’s wires</h2><p data-line="94">Ports are contracts. You use them so you can swap GitHub/Telegram/Cursor later without rewriting the loop.</p><ul><li data-line="96">Contracts in <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/ports.ts" target="_blank" rel="noopener"><code>src/ports.ts</code></a>; binding in <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/plugs.ts" target="_blank" rel="noopener"><code>src/plugs.ts</code></a>.</li><li data-line="97"><b>TrackerPort</b> — find tickets (GitHub / optional Jira).</li><li data-line="98"><b>Cloud Agent Coder</b> — write code; heavy: required in-agent Matt loop then open PR last; light: skip Matt (Cursor Cloud Agents; MCPs live here).</li><li data-line="99"><b>NotifierPort</b> — ping you (Telegram today; Slack webhook; Slack OAuth planned).</li><li data-line="100"><b>CiPort</b> — read checks. <b>MemoryPort</b> — job rows under <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/.data" target="_blank" rel="noopener"><code class="path">.data/</code></a>.</li><li data-line="101">Optional: Gemini turns Telegram voice notes into text (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/telegramVoice.ts" target="_blank" rel="noopener"><code class="path">src/telegramVoice.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/voiceStt.ts" target="_blank" rel="noopener"><code class="path">src/voiceStt.ts</code></a>).</li></ul></section><section class="part" id="p-skills" data-line="103"><h2>Skills: playbooks that brake foggy or stacked work</h2><p data-line="105">Skills are written playbooks. You use them so Grill stress-tests plans and ideas, Wayfinder maps big foggy work as decision tickets until the way is clear, and Spec/Standards review runs in two layers before “ready.”</p><ul><li data-line="107"><b>grilling / grill-me</b> — Grill is a relentless interview that stress-tests a plan, decision, or idea before coder spend (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/mattGrilling.ts" target="_blank" rel="noopener"><code class="path">src/mattGrilling.ts</code></a>).</li><li data-line="108"><b>wayfinder</b> — Wayfinder plans a large/foggy effort as a shared map of decision tickets, resolved one at a time until the way is clear (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/mattWayfinder.ts" target="_blank" rel="noopener"><code class="path">src/mattWayfinder.ts</code></a>).</li><li data-line="109"><b>matt-pocock-code-review</b> — <b>Layer 1:</b> pre-PR in-agent Spec+Standards (heavy <code>REQUIRED PHASE</code> in <code>formatVerifyBrief</code>; playbook embedded; light skip; open PR last; no Manager). <b>Layer 2:</b> post-PR Manager LLM quality gate, same axes (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/verifyContract.ts" target="_blank" rel="noopener"><code class="path">src/verifyContract.ts</code></a>, <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/qualityGate.ts" target="_blank" rel="noopener"><code class="path">src/qualityGate.ts</code></a>).</li><li data-line="110"><b>improve-codebase-architecture</b> — installed for later; not in the UC1 loop yet (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/MATT_SKILLS.md" target="_blank" rel="noopener"><code class="path">docs/MATT_SKILLS.md</code></a>).</li></ul></section><section class="part" id="p-run" data-line="112"><h2>Run and where to start reading</h2><ul><li data-line="114">Local: <code>npx tsx src/index.ts</code> + Inngest Dev (<a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/HOW_TO_RUN.md" target="_blank" rel="noopener"><code class="path">docs/HOW_TO_RUN.md</code></a>). Host: <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/HOSTING.md" target="_blank" rel="noopener"><code>docs/HOSTING.md</code></a>.</li><li data-line="115">Read: <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/ports.ts" target="_blank" rel="noopener"><code>src/ports.ts</code></a> → <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/runJob.ts" target="_blank" rel="noopener"><code>src/runJob.ts</code></a> → <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/src/judge.ts" target="_blank" rel="noopener"><code>src/judge.ts</code></a> → <a href="file:///Users/mchardex/Desktop/ideas/agent-sdlc/docs/architecture-detailed.html" target="_blank" rel="noopener"><code>docs/architecture-detailed.html</code></a>.</li></ul></section></div></div></aside></div><div class="selection-tip" role="toolbar" aria-label="Selection" hidden><div class="row"><button type="button" data-tip="copy" data-ui="copyReference">Copy reference</button> <button type="button" data-tip="note" data-ui="addNote">Add a note</button></div><textarea aria-label="Your note or question" placeholder="Your note or question, then copy" hidden></textarea></div><dialog class="zoomed" aria-label="Diagram"><button type="button" data-close data-ui="close">close · esc</button><div></div></dialog><script src="_assets/mermaid-11.17.2.min.js"></script> <script type="module">const mermaid = window.mermaid ?? await import('https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs').then((m) => m.default, () => null);
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const UI = {
+overview: 'Overview', prev: 'prev', next: 'next', parts: '{n} parts', position: '{i} / {n}',
+pointByPoint: 'Point by point', inside: '{n} inside', openMap: 'Open the map inside', mapParts: '{n} parts',
+back: 'Back', top: 'Top', copied: 'copied', copyRefTitle: 'Copy a reference, then ask the agent to go deeper here',
+copyReference: 'Copy reference', addNote: 'Add a note', copyWithNote: 'Copy with note',
+copiedPaste: 'Copied: paste it to the agent', notePlaceholder: 'Your note or question, then copy',
+fit: 'Fit', close: 'close · esc', new: 'new',
+hintMouse: 'Click a numbered box · a stacked box opens a deeper map · drag to pan',
+hintTouch: 'Tap a numbered box · a stacked box opens a deeper map',
+wide: 'Wider than the panel: scroll it sideways, or select it to see it full size',
+offline: 'Diagrams could not load: Mermaid is unreachable offline. Rebuild the page online once to keep a local copy.',
+added: 'added', planned: 'planned', changed: 'changed', removed: 'removed', outside: 'outside the change',
+...JSON.parse(document.getElementById('ui')?.textContent || '{}'),
+};
+const digits = (() => { try { return new Intl.NumberFormat(document.documentElement.lang); } catch { return new Intl.NumberFormat(); } })();
+const num = (n) => (typeof n === 'number' ? digits.format(n) : n);
+const say = (key, values = {}) => UI[key].replace(/\{(\w+)\}/g, (_, name) => num(values[name]) ?? '');
+for (const el of document.querySelectorAll('[data-ui]')) el.textContent = say(el.dataset.ui);
+document.querySelector('.selection-tip textarea').placeholder = say('notePlaceholder');
+document.documentElement.style.setProperty('--new-label', JSON.stringify(say('new')));
+const rtl = document.documentElement.dir === 'rtl';
+if (rtl) for (const arrow of document.querySelectorAll('.tour .arrow')) arrow.textContent = arrow.textContent === '←' ? '→' : '←';
+const css = getComputedStyle(document.documentElement);
+const color = (name) => css.getPropertyValue(name).trim();
+const font = color('--sans');
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const head = document.querySelector('.head');
+const title = head.querySelector('h1');
+const crumbs = head.querySelector('.crumbs');
+const stage = document.querySelector('.stage');
+const canvas = document.querySelector('.canvas');
+const panel = document.querySelector('.panel');
+const count = document.querySelector('.tour .count');
+const prevButton = document.querySelector('[data-step="-1"]');
+const nextButton = document.querySelector('[data-step="1"]');
+const zoomLabel = document.querySelector('.zoom output');
+const nodeOf = new Map();
+const membersOf = new Map();
+let current = -1;
+mermaid?.initialize({
+startOnLoad: false,
+securityLevel: 'strict',
+theme: 'base',
+fontFamily: font,
+flowchart: { useMaxWidth: false, rankSpacing: 48, nodeSpacing: 30, padding: 12, diagramPadding: 16 },
+gantt: { useMaxWidth: false, useWidth: 880, axisFormat: '%b %d', barHeight: 26, barGap: 8, fontSize: 13, sectionFontSize: 13, topPadding: 40 },
+sequence: { useMaxWidth: false, mirrorActors: false, width: 110, height: 36, actorMargin: 24, messageMargin: 28, boxMargin: 6 },
+themeVariables: {
+fontFamily: font, fontSize: '16px', background: color('--bg'),
+primaryColor: color('--node'), primaryTextColor: color('--text'), primaryBorderColor: color('--border-bright'),
+secondaryColor: color('--surface-2'), tertiaryColor: color('--surface-2'),
+lineColor: color('--line'), textColor: color('--text'), edgeLabelBackground: color('--bg'),
+clusterBkg: color('--node'), clusterBorder: color('--border-bright'), titleColor: color('--text'),
+actorBkg: color('--node'), actorBorder: color('--border-bright'), actorTextColor: color('--text'),
+signalColor: color('--line'), signalTextColor: color('--text'),
+noteBkgColor: color('--surface-2'), noteTextColor: color('--text'), noteBorderColor: color('--border-bright'),
+},
+});
+const statusClasses = ['added', 'removed', 'changed', 'outside', 'planned'].map((name) => `classDef ${name} stroke-width:1.5px`).join('\n');
+const isFlowchart = (source) => /^\s*(?:---\n[\s\S]*?\n---\s*\n)?(?:\s*%%.*\n)*\s*(flowchart|graph)\b/.test(source);
+const portrait = matchMedia('(max-width: 600px)');
+portrait.addEventListener('change', () => location.reload());
+const flow = portrait.matches ? 'TB' : document.documentElement.dir === 'rtl' ? 'RL' : null;
+if (flow) {
+for (const pre of document.querySelectorAll('.canvas > pre.mermaid, .part > .layer > pre.mermaid')) {
+const source = [...pre.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.data.trim());
+if (source) source.data = source.data.replace(/^(\s*(?:%%[^\n]*\n\s*)*flowchart\s+)LR\b/, `$1${flow}`);
+}
+}
+for (const pre of document.querySelectorAll('pre.mermaid')) {
+if (isFlowchart(pre.textContent)) pre.append(`\n${statusClasses}`);
+}
+if (!mermaid) {
+document.querySelector('.stage-hint').textContent = say('offline');
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => location.reload());
+let queue = document.fonts.ready;
+function renderVisible() {
+queue = queue.then(() => {
+const nodes = [...document.querySelectorAll('pre.mermaid:not([data-processed])')].filter((el) => el.getClientRects().length);
+if (!mermaid || !nodes.length) return undefined;
+return mermaid.run({ nodes, suppressErrors: true }).then(() => {
+for (const pre of nodes) {
+if (mapLayer.has(pre)) wireMap(mapLayer.get(pre));
+else if (beforeMaps.has(pre)) sizeMap(pre);
+else fitToPanel(pre);
+}
+updateLegend();
+});
+});
+return queue;
+}
+function fitToPanel(pre) {
+const svg = pre.querySelector('svg');
+if (!svg) return;
+const { width } = svg.viewBox.baseVal;
+svg.style.maxWidth = `${width}px`;
+svg.style.minWidth = `${width * 0.8}px`;
+svg.setAttribute('width', '100%');
+svg.removeAttribute('height');
+if (width * 0.8 <= pre.clientWidth) return;
+const hint = document.createElement('p');
+hint.className = 'diagram-hint';
+hint.textContent = say('wide');
+pre.after(hint);
+}
+function badge(n) {
+const span = document.createElement('span');
+span.className = 'num';
+span.textContent = num(n);
+return span;
+}
+function svgBadge(n) {
+const mark = document.createElementNS(SVG_NS, 'g');
+const circle = document.createElementNS(SVG_NS, 'circle');
+const text = document.createElementNS(SVG_NS, 'text');
+mark.setAttribute('class', 'badge');
+circle.setAttribute('r', '10');
+text.setAttribute('text-anchor', 'middle');
+text.setAttribute('dy', '0.35em');
+text.textContent = num(n);
+mark.append(circle, text);
+return mark;
+}
+const clones = (el) => [...el.childNodes].map((n) => n.cloneNode(true));
+const root = {
+el: document.getElementById('top'),
+map: canvas.querySelector(':scope > pre.mermaid:not(.before)'),
+before: canvas.querySelector(':scope > pre.mermaid.before'),
+parent: null,
+title: clones(title),
+};
+const layers = [root];
+for (const el of document.querySelectorAll('.part > .layer')) {
+const parent = el.parentElement;
+const card = document.createElement('div');
+card.className = 'answer-card';
+card.append(...el.querySelectorAll(':scope > p.answer'));
+const kicker = document.createElement('p');
+kicker.className = 'kicker';
+kicker.textContent = say('pointByPoint');
+const overview = document.createElement('section');
+overview.className = 'overview';
+overview.append(card, kicker, document.createElement('ol'));
+overview.lastChild.className = 'claims';
+const box = document.createElement('div');
+box.className = 'parts';
+box.append(...el.querySelectorAll(':scope > section.part'));
+const map = el.querySelector(':scope > pre.mermaid:not(.before)');
+const before = el.querySelector(':scope > pre.mermaid.before');
+canvas.append(...[map, before].filter(Boolean));
+el.replaceChildren(overview, box);
+el.id = `layer:${parent.id}`;
+panel.append(el);
+layers.push({ el, map, before, parent, title: clones(parent.querySelector('h2')) });
+}
+for (const at of layers) at.parts = [...at.el.querySelectorAll(':scope > .parts > .part')];
+const layerOf = new Map(layers.flatMap((at) => at.parts.map((part) => [part.id, at])));
+const childOf = new Map(layers.slice(1).map((at) => [at.parent.id, at]));
+const mapLayer = new Map(layers.map((at) => [at.map, at]));
+const beforeMaps = new Set(layers.map((at) => at.before).filter(Boolean));
+let layer = root;
+let showing = 'after';
+const shownMap = () => (showing === 'before' && layer.before) || layer.map;
+const entries = [...document.querySelectorAll('.part[id], details.deeper[id]')];
+const heading = (entry) => entry.querySelector(':scope > h2, :scope > summary');
+const titleOf = new Map(entries.map((entry) => {
+const text = heading(entry).cloneNode(true);
+for (const chip of text.querySelectorAll('.chip')) chip.remove();
+return [entry.id, text.textContent.trim()];
+}));
+const pageName = document.body.dataset.page || decodeURIComponent(location.pathname.split('/').pop());
+const memoryKey = `visual-explain:${pageName}`;
+const builtAs = document.body.dataset.version;
+if (builtAs && /^(file|https?):$/.test(location.protocol)) {
+setInterval(() => {
+if (document.hidden) return;
+const probe = document.createElement('script');
+probe.src = `_assets/${pageName.replace(/\.html$/, '')}.version.js?${Date.now()}`;
+probe.onload = () => {
+probe.remove();
+if (window.visualExplainVersion && window.visualExplainVersion !== builtAs) location.reload();
+};
+probe.onerror = () => probe.remove();
+document.head.append(probe);
+}, 1500);
+}
+const setAddress = (hash) => {
+try {
+history.replaceState(null, '', hash || location.pathname + location.search);
+} catch {}
+};
+const memory = (() => {
+try {
+const saved = JSON.parse(localStorage.getItem(memoryKey) ?? 'null');
+return Array.isArray(saved?.seen) ? saved : null;
+} catch {
+return null;
+}
+})();
+const builtNew = new Set((document.body.dataset.new || '').split(' ').filter(Boolean));
+const fresh = memory ? entries.filter((entry) => !memory.seen.includes(entry.id)) : entries.filter((entry) => builtNew.has(entry.id));
+function remember() {
+const open = [...document.querySelectorAll('details.deeper[open]')].map((d) => d.id);
+try {
+localStorage.setItem(memoryKey, JSON.stringify({ seen: entries.map((entry) => entry.id), open }));
+} catch {}
+}
+function openTo(el) {
+for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+}
+for (const { el, parts } of layers) {
+const claims = el.querySelector('.claims');
+parts.forEach((part, i) => {
+const h2 = part.querySelector('h2');
+const child = childOf.get(part.id);
+const item = document.createElement('li');
+const button = document.createElement('button');
+const claim = document.createElement('span');
+claim.append(...clones(h2));
+button.type = 'button';
+button.dataset.go = part.id;
+button.append(badge(i + 1), claim);
+if (child) {
+const inside = document.createElement('small');
+inside.className = 'inside';
+inside.textContent = `${say('inside', { n: child.parts.length })} ${rtl ? '‹' : '›'}`;
+button.append(inside);
+const dive = document.createElement('button');
+const size = document.createElement('small');
+size.textContent = `${say('mapParts', { n: child.parts.length })} ${rtl ? '←' : '→'}`;
+dive.type = 'button';
+dive.className = 'dive';
+dive.dataset.go = child.el.id;
+dive.append(say('openMap'), size);
+part.append(dive);
+}
+item.append(button);
+claims.append(item);
+h2.prepend(badge(i + 1));
+});
+}
+for (const entry of entries) {
+const copy = document.createElement('button');
+copy.type = 'button';
+copy.className = 'copy-ref';
+copy.textContent = '#';
+copy.title = say('copyRefTitle');
+copy.dataset.ref = `${pageName}#${entry.id} (${titleOf.get(entry.id)})`;
+heading(entry).append(copy);
+}
+function partOfRef(el) {
+const ref = el.closest?.('[data-go], a[href^="#"]');
+if (!ref) return undefined;
+const id = ref.dataset.go ?? decodeURIComponent(ref.getAttribute('href').slice(1));
+return document.getElementById(id)?.closest('.part')?.id;
+}
+for (const link of document.querySelectorAll('a[href]:not([href^="#"])')) {
+if (/^[a-z]+:\/\/file/.test(link.getAttribute('href'))) continue;
+link.target = '_blank';
+link.rel = 'noopener';
+}
+for (const link of document.querySelectorAll('a[href^="#"]')) {
+const partId = partOfRef(link);
+if (!partId) continue;
+if (!link.closest('.facts')) link.classList.add('ref');
+}
+document.addEventListener('mouseover', (e) => nodeOf.get(partOfRef(e.target))?.classList.add('is-hover'));
+document.addEventListener('mouseout', (e) => nodeOf.get(partOfRef(e.target))?.classList.remove('is-hover'));
+async function highlight(code) {
+const lang = [...code.classList].find((c) => c.startsWith('language-'))?.slice('language-'.length);
+const diff = code.hasAttribute('data-diff');
+const lines = code.textContent.replace(/\n$/, '').split('\n');
+const source = (diff ? lines.map((l) => l.slice(1)) : lines).join('\n');
+const plain = source.split('\n').map((content) => [{ content }]);
+const tokens = lang
+? await import('https://esm.sh/shiki@4.5.0').then((s) => s.codeToTokens(source, { lang, themes: { light: 'vitesse-light', dark: 'vitesse-dark' } })).then((r) => r.tokens, () => plain)
+: plain;
+code.replaceChildren(...tokens.map((row, i) => {
+const line = document.createElement('span');
+line.className = `line ${diff ? { '+': 'ins', '-': 'rem' }[lines[i][0]] ?? '' : ''}`.trim();
+line.append(...row.map(({ content, htmlStyle }) => {
+const span = document.createElement('span');
+span.textContent = content;
+for (const [key, value] of Object.entries(htmlStyle ?? {})) span.style.setProperty(key, value);
+return span;
+}));
+return line;
+}));
+}
+function contains(outer, inner) {
+const a = outer.getBoundingClientRect();
+const b = inner.getBoundingClientRect();
+const x = b.left + b.width / 2;
+const y = b.top + b.height / 2;
+return x > a.left && x < a.right && y > a.top && y < a.bottom;
+}
+function findNode(svg, id) {
+const name = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const flow = [...svg.querySelectorAll('g.node')].find((g) => new RegExp(`(^|-)flowchart-${name}-\\d+$`).test(g.id))
+?? [...svg.querySelectorAll('g.cluster')].find((g) => g.id === id || g.id.endsWith(`-${id}`));
+if (flow) return flow;
+const actor = [...svg.querySelectorAll('rect.actor-top[name], rect.actor[name]')].find((el) => el.getAttribute('name') === id);
+if (actor) return actor.closest('g') ?? actor;
+const alias = [...svg.querySelectorAll('[data-id]')].find((el) => el.getAttribute('data-id') === id);
+if (alias) return alias;
+const typed = new RegExp(`(^|-)(state-|entity-|classId-|service-|group-|junction-)?${name}(-\\d+)?$`);
+const byId = [...svg.querySelectorAll('g[id], rect[id]')].find((el) => typed.test(el.id) && !el.closest('.edge, .edgePaths'));
+if (byId) return byId;
+const label = [...svg.querySelectorAll('text, span, p')].find((el) => el.textContent.replace(/\s+/g, ' ').trim() === id);
+return label ? (label.closest('g.node, g[class*="node"], g.section, g.task, g.event') ?? label.closest('g')) : undefined;
+}
+function sizeMap(pre) {
+const svg = pre.querySelector('svg');
+if (!svg) return null;
+const { width, height } = svg.viewBox.baseVal;
+svg.setAttribute('width', width);
+svg.setAttribute('height', height);
+svg.style.maxWidth = 'none';
+return svg;
+}
+const legend = stage.querySelector('.legend');
+const MARKS = ['added', 'planned', 'changed', 'removed', 'outside'].map((mark) => [mark, say(mark)]);
+function updateLegend() {
+const svg = shownMap()?.querySelector('svg');
+legend.replaceChildren(...MARKS.filter(([mark]) => svg?.querySelector(`.node.${mark}, .cluster.${mark}`)).map(([mark, label]) => {
+const item = document.createElement('li');
+item.className = mark;
+item.textContent = label;
+return item;
+}));
+}
+const views = stage.querySelector('.views');
+function syncViews() {
+views.hidden = !layer.before;
+if (!layer.before) return;
+const [before, after] = views.querySelectorAll('button');
+before.textContent = layer.before.dataset.label;
+after.textContent = layer.map.dataset.label;
+before.setAttribute('aria-pressed', String(showing === 'before'));
+after.setAttribute('aria-pressed', String(showing === 'after'));
+}
+async function setView(next) {
+if (!layer.before || next === showing) return;
+showing = next;
+layer.map.classList.toggle('current', showing === 'after');
+layer.before.classList.toggle('current', showing === 'before');
+syncViews();
+view = { x: 0, y: 0, k: 1 };
+apply();
+await renderVisible();
+fit();
+updateLegend();
+}
+function wireMap({ map, parts }) {
+const svg = sizeMap(map);
+if (!svg) return;
+parts.forEach((part, i) => {
+const node = part.dataset.node && findNode(svg, part.dataset.node);
+if (!node) return;
+const child = childOf.get(part.id);
+nodeOf.set(part.id, node);
+if (node.classList.contains('cluster')) membersOf.set(part.id, [...svg.querySelectorAll('g.node')].filter((n) => contains(node, n)));
+node.classList.add('linked');
+node.classList.toggle('has-layer', !!child);
+node.setAttribute('tabindex', '0');
+node.setAttribute('role', 'button');
+node.setAttribute('aria-label', child ? `${titleOf.get(part.id)}, opens its map` : titleOf.get(part.id));
+const box = node.getBBox();
+const mark = svgBadge(i + 1);
+mark.setAttribute('transform', `translate(${rtl ? box.x + box.width - 2 : box.x + 2} ${box.y + 2})`);
+(node instanceof SVGGElement ? node : node.parentNode).append(mark);
+const open = () => (child ? enter(child) : show(part.id));
+node.addEventListener('click', (e) => { e.stopPropagation(); if (!dragged) open(); });
+node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+if (child && node.classList.contains('cluster')) {
+for (const member of membersOf.get(part.id) ?? []) {
+if (member.classList.contains('linked')) continue;
+member.classList.add('opens-parent');
+member.addEventListener('click', (e) => { e.stopPropagation(); if (!dragged) open(); });
+}
+}
+});
+}
+let view = { x: 0, y: 0, k: 1 };
+function settle() {
+canvas.classList.remove('glide');
+canvas.style.transition = 'none';
+void canvas.offsetWidth;
+canvas.style.transition = '';
+}
+function apply(glide = false) {
+if (!glide) settle();
+canvas.classList.toggle('glide', glide);
+canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+if (!glide) settle();
+zoomLabel.textContent = `${Math.round(view.k * 100)}%`;
+}
+const narrow = matchMedia('(max-width: 900px)');
+function fit(glide = false) {
+const svg = shownMap().querySelector('svg');
+if (!svg) return;
+const { width, height } = svg.viewBox.baseVal;
+const [padX, padY] = narrow.matches ? [24, 64] : [64, 96];
+const k = Math.min((stage.clientWidth - padX) / width, (stage.clientHeight - padY) / height, 1.25);
+view = { k, x: (stage.clientWidth - width * k) / 2, y: (stage.clientHeight - height * k) / 2 - 12 };
+apply(glide);
+}
+function zoomAt(factor, px, py) {
+const k = clamp(view.k * factor, 0.2, 3);
+view = { k, x: px - ((px - view.x) * k) / view.k, y: py - ((py - view.y) * k) / view.k };
+apply();
+}
+function focusNode(el) {
+settle();
+const s = stage.getBoundingClientRect();
+const b = el.getBoundingClientRect();
+const k = narrow.matches ? Math.max(view.k, Math.min(0.9, (s.width - 32) / (b.width / view.k))) : view.k;
+const m = 40;
+if (k === view.k && b.left >= s.left + m && b.right <= s.right - m && b.top >= s.top + m && b.bottom <= s.bottom - m) return;
+const cx = (b.left + b.width / 2 - s.left - view.x) / view.k;
+const cy = (b.top + b.height / 2 - s.top - view.y) / view.k;
+view = { k, x: s.width / 2 - cx * k, y: s.height / 2 - cy * k };
+apply(true);
+}
+stage.addEventListener('wheel', (e) => {
+const zooming = e.ctrlKey || e.metaKey;
+e.preventDefault();
+const r = stage.getBoundingClientRect();
+if (zooming) zoomAt(Math.exp(-clamp(e.deltaY, -50, 50) * 0.01), e.clientX - r.left, e.clientY - r.top);
+else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
+}, { passive: false });
+const pointers = new Map();
+let gesture = null;
+let dragged = false;
+function startGesture() {
+const [a, b] = pointers.values();
+const x = b ? (a.x + b.x) / 2 : a.x;
+const y = b ? (a.y + b.y) / 2 : a.y;
+gesture = { x, y, vx: view.x, vy: view.y, span: b && Math.hypot(a.x - b.x, a.y - b.y) };
+}
+stage.addEventListener('pointerdown', (e) => {
+if (e.button !== 0 || e.target.closest('.zoom, .views')) return;
+pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+dragged = pointers.size > 1;
+startGesture();
+});
+addEventListener('pointermove', (e) => {
+if (!pointers.has(e.pointerId)) return;
+pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+const [a, b] = pointers.values();
+if (b) {
+const r = stage.getBoundingClientRect();
+const x = (a.x + b.x) / 2;
+const y = (a.y + b.y) / 2;
+const span = Math.hypot(a.x - b.x, a.y - b.y);
+view.x += x - gesture.x;
+view.y += y - gesture.y;
+zoomAt(span / gesture.span, x - r.left, y - r.top);
+Object.assign(gesture, { x, y, span });
+return;
+}
+const dx = a.x - gesture.x;
+const dy = a.y - gesture.y;
+if (!dragged && Math.hypot(dx, dy) < 4) return;
+dragged = true;
+stage.classList.add('dragging');
+view.x = gesture.vx + dx;
+view.y = gesture.vy + dy;
+apply();
+});
+function endPointer(e) {
+if (!pointers.delete(e.pointerId)) return;
+if (pointers.size) return startGesture();
+gesture = null;
+stage.classList.remove('dragging');
+setTimeout(() => { dragged = false; });
+}
+addEventListener('pointerup', endPointer);
+addEventListener('pointercancel', endPointer);
+function renderCrumbs() {
+const path = [];
+for (let at = layer; at; at = at.parent && layerOf.get(at.parent.id)) path.unshift(at);
+head.classList.toggle('deep', path.length > 1);
+title.replaceChildren(...layer.title.map((n) => n.cloneNode(true)));
+if (path.length === 1) return crumbs.replaceChildren();
+const back = document.createElement('button');
+back.type = 'button';
+back.className = 'back';
+back.dataset.go = layer.parent.id;
+back.textContent = `${rtl ? '→' : '←'} ${say('back')}`;
+const trail = path.slice(0, -1).map((at) => {
+const crumb = document.createElement('button');
+crumb.type = 'button';
+crumb.className = 'crumb';
+crumb.dataset.go = at.el.id;
+crumb.textContent = at === root ? say('top') : titleOf.get(at.parent.id);
+return crumb;
+});
+crumbs.replaceChildren(back, ...trail);
+}
+async function enter(next) {
+if (next === layer) return show(null);
+for (const el of [layer.map, layer.before, layer.el]) el?.classList.remove('current');
+layer = next;
+showing = 'after';
+for (const el of [layer.map, layer.el]) el.classList.add('current');
+syncViews();
+view = { x: 0, y: 0, k: 1 };
+apply();
+renderCrumbs();
+if (narrow.matches) scrollTo({ top: 0 });
+show(null);
+await renderVisible();
+fit();
+updateLegend();
+}
+function show(id) {
+const { parts } = layer;
+current = parts.findIndex((p) => p.id === id);
+const part = parts[current];
+panel.classList.toggle('focused', !!part);
+parts.forEach((p) => p.classList.toggle('active', p === part));
+stage.classList.toggle('has-focus', !!part && nodeOf.has(part.id));
+nodeOf.forEach((node, partId) => node.classList.toggle('is-key', partId === part?.id));
+membersOf.forEach((members, partId) => members.forEach((n) => n.classList.toggle('in-key', partId === part?.id)));
+count.textContent = part ? say('position', { i: current + 1, n: parts.length }) : say('parts', { n: parts.length });
+prevButton.disabled = current <= 0;
+nextButton.disabled = current === parts.length - 1;
+setAddress(part ? `#${part.id}` : layer.parent ? `#${layer.el.id}` : '');
+if (!narrow.matches) panel.scrollTop = 0;
+else if (panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: 'start' });
+renderVisible();
+if (part && nodeOf.has(part.id)) {
+if (showing === 'before') setView('after').then(() => focusNode(nodeOf.get(part.id)));
+else focusNode(nodeOf.get(part.id));
+} else if (!part && narrow.matches) fit(true);
+}
+function step(delta) {
+const { parts } = layer;
+if (current < 0 && delta < 0) return;
+show(parts[clamp(current + delta, 0, parts.length - 1)].id);
+}
+async function navigate(id) {
+const target = id ? document.getElementById(id) : null;
+const opened = layers.find((at) => at.el === target);
+if (opened) return enter(opened);
+const part = target?.closest('.part');
+if (!part) return show(null);
+if (layerOf.get(part.id) !== layer) await enter(layerOf.get(part.id));
+show(part.id);
+if (target === part) return;
+openTo(target);
+setAddress(`#${id}`);
+renderVisible();
+target.scrollIntoView({ block: 'start' });
+target.classList.add('flash');
+setTimeout(() => target.classList.remove('flash'), 1200);
+}
+document.addEventListener('toggle', (e) => { if (e.target.open) renderVisible(); remember(); }, true);
+addEventListener('hashchange', () => navigate(decodeURIComponent(location.hash.slice(1))));
+const dialog = document.querySelector('dialog.zoomed');
+function copyText(value) {
+return (navigator.clipboard?.writeText(value) ?? Promise.reject()).catch(() => {
+const area = document.createElement('textarea');
+area.value = value;
+area.style.position = 'fixed';
+area.style.opacity = '0';
+document.body.append(area);
+area.select();
+const done = document.execCommand('copy');
+area.remove();
+if (!done) window.prompt('Copy this reference:', value);
+});
+}
+const tip = document.querySelector('.selection-tip');
+const tipNote = tip.querySelector('textarea');
+let picked = null;
+function selectionRef() {
+const selection = getSelection();
+const quote = selection.toString().replace(/\s+/g, ' ').trim();
+if (!quote || !selection.rangeCount) return null;
+const range = selection.getRangeAt(0);
+const node = range.commonAncestorContainer;
+const el = node.nodeType === 1 ? node : node.parentElement;
+const entry = el?.closest('.part[id], details.deeper[id]');
+if (!entry || !panel.contains(entry) || el.closest('.selection-tip')) return null;
+return { entry, line: el.closest('[data-line]')?.dataset.line, quote, rect: range.getBoundingClientRect() };
+}
+function referenceText(ref, note) {
+const where = `${pageName}#${ref.entry.id}${ref.line ? ` line ${ref.line}` : ''} (${titleOf.get(ref.entry.id)})`;
+const quote = ref.quote.length > 400 ? `${ref.quote.slice(0, 400)}…` : ref.quote;
+return [where, `> ${quote}`, note?.trim()].filter(Boolean).join('\n');
+}
+function hideTip() {
+tip.hidden = true;
+tipNote.hidden = true;
+tipNote.value = '';
+picked = null;
+}
+function showTip() {
+const ref = selectionRef();
+if (!ref) return tipNote.hidden ? hideTip() : undefined;
+picked = ref;
+tip.hidden = false;
+const width = tip.offsetWidth;
+tip.style.left = `${clamp(ref.rect.left + ref.rect.width / 2 - width / 2, 8, innerWidth - width - 8)}px`;
+tip.style.top = `${ref.rect.bottom + 8 + tip.offsetHeight > innerHeight ? ref.rect.top - tip.offsetHeight - 8 : ref.rect.bottom + 8}px`;
+}
+document.addEventListener('mouseup', (e) => { if (!e.target.closest('.selection-tip')) setTimeout(showTip); });
+document.addEventListener('touchend', (e) => { if (!e.target.closest('.selection-tip')) setTimeout(showTip, 300); });
+document.addEventListener('keyup', (e) => { if (e.shiftKey && !e.target.closest?.('.selection-tip')) showTip(); });
+for (const scroller of [panel, window]) scroller.addEventListener('scroll', () => { if (tipNote.hidden) hideTip(); });
+tip.addEventListener('click', (e) => {
+const button = e.target.closest('[data-tip]');
+if (!button || !picked) return;
+if (button.dataset.tip === 'note' && tipNote.hidden) {
+tipNote.hidden = false;
+button.textContent = say('copyWithNote');
+return tipNote.focus();
+}
+const text = referenceText(picked, tipNote.hidden ? '' : tipNote.value);
+copyText(text).then(() => {
+button.textContent = say('copiedPaste');
+setTimeout(() => {
+hideTip();
+tip.querySelector('[data-tip="copy"]').textContent = say('copyReference');
+tip.querySelector('[data-tip="note"]').textContent = say('addNote');
+}, 1200);
+});
+});
+tipNote.addEventListener('keydown', (e) => {
+if (e.key === 'Escape') hideTip();
+if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) tip.querySelector('[data-tip="note"]').click();
+});
+document.addEventListener('click', (e) => {
+if (e.target === dialog || e.target.closest('[data-close]')) return dialog.close();
+const copy = e.target.closest('.copy-ref');
+if (copy) {
+e.preventDefault();
+return copyText(copy.dataset.ref).then(() => {
+copy.textContent = say('copied');
+copy.classList.add('copied');
+setTimeout(() => { copy.textContent = '#'; copy.classList.remove('copied'); }, 1200);
+});
+}
+const viewButton = e.target.closest('[data-view]');
+if (viewButton) return setView(viewButton.dataset.view);
+const go = e.target.closest('[data-go]');
+if (go) { dialog.close(); return navigate(go.dataset.go); }
+const diagram = e.target.closest('.part pre.mermaid[data-processed]');
+if (diagram) {
+dialog.querySelector('div').replaceChildren(diagram.querySelector('svg').cloneNode(true));
+return dialog.showModal();
+}
+const stepButton = e.target.closest('[data-step]');
+if (stepButton) return stepButton.dataset.step === 'home' ? show(null) : step(Number(stepButton.dataset.step));
+const zoomButton = e.target.closest('[data-zoom]');
+if (zoomButton) {
+const dir = Number(zoomButton.dataset.zoom);
+return dir ? zoomAt(dir > 0 ? 1.25 : 0.8, stage.clientWidth / 2, stage.clientHeight / 2) : fit(true);
+}
+const link = e.target.closest('a[href^="#"]');
+if (link) { e.preventDefault(); navigate(decodeURIComponent(link.getAttribute('href').slice(1))); }
+});
+function scrollKey(e) {
+const reader = narrow.matches ? document.scrollingElement : panel;
+const page = (narrow.matches ? innerHeight : panel.clientHeight) * 0.85;
+const pressing = e.target.closest?.('button, a, summary, [role="button"]');
+if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey && !pressing)) return page;
+if (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey && !pressing)) return -page;
+if (e.key === 'Home') return -reader.scrollHeight;
+if (e.key === 'End') return reader.scrollHeight;
+if (e.key === 'ArrowDown') return 64;
+if (e.key === 'ArrowUp') return -64;
+return null;
+}
+addEventListener('keydown', (e) => {
+if (dialog.open || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea')) return;
+if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) step(1);
+else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) step(-1);
+else if ((e.key === 'b' || e.key === 'B') && layer.before) setView(showing === 'before' ? 'after' : 'before');
+else if (e.key === 'ArrowUp' && layer.before) setView('before');
+else if (e.key === 'ArrowDown' && layer.before) setView('after');
+else if (scrollKey(e) !== null) (narrow.matches ? document.scrollingElement : panel).scrollBy({ top: scrollKey(e), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+else if (e.key === 'Enter' && current >= 0 && childOf.has(layer.parts[current].id) && !e.target.closest?.('button, a, summary, [role="button"]')) enter(childOf.get(layer.parts[current].id));
+else if (e.key === 'Backspace' && layer.parent) navigate(layer.parent.id);
+else if (e.key === 'Backspace' && current >= 0) show(null);
+else if (e.key === 'Escape' && current < 0 && layer.parent) navigate(layer.parent.id);
+else if (e.key === 'Escape') show(null);
+else return;
+e.preventDefault();
+});
+document.querySelectorAll('figure.code pre > code').forEach(highlight);
+root.map.classList.add('current');
+syncViews();
+await renderVisible();
+fit();
+new ResizeObserver(() => fit()).observe(stage);
+for (const id of memory?.open ?? []) document.getElementById(id)?.setAttribute('open', '');
+for (const entry of fresh) { entry.classList.add('is-new'); openTo(entry); }
+await navigate(fresh[0]?.id ?? decodeURIComponent(location.hash.slice(1)));
+remember();</script></body></html>

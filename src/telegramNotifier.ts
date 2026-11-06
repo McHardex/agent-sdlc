@@ -2,7 +2,7 @@
  * NotifierPort for Telegram Bot API.
  * Soft-fails like Slack — PR links still print to console.
  *
- * Setup: BotFather → token; message the bot; TELEGRAM_CHAT_ID from getUpdates.
+ * Setup: BotFather → token; message the bot; NOTIFIER_CHAT_ID from getUpdates.
  * needs_you can attach inline keyboard buttons (tap instead of typing).
  * Long HTML bodies are split across messages so nothing is silently dropped.
  */
@@ -86,10 +86,10 @@ export function createTelegramNotifier({
   const token = botToken.trim();
   const chat = chatId.trim();
   if (!token) {
-    throw new Error("TELEGRAM_BOT_TOKEN is required for Telegram NotifierPort");
+    throw new Error("notifier botToken is required for Telegram NotifierPort");
   }
   if (!chat) {
-    throw new Error("TELEGRAM_CHAT_ID is required for Telegram NotifierPort");
+    throw new Error("notifier chatId is required for Telegram NotifierPort");
   }
 
   const url = `https://api.telegram.org/bot${token}/sendMessage`;

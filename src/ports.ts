@@ -4,13 +4,13 @@
  */
 
 /**
- * Priority band for queue / Jev attention routing (now vs digest vs silent).
+ * Priority band for queue / Judge attention routing (now vs digest vs silent).
  */
 export type Priority = "P0" | "P1" | "P2";
 
 /**
- * Routing decision from Jev (TypeSafe) — required in production.
- * - ready_to_code: hand to CoderPort
+ * Routing decision from Judge (TypeSafe) — required in production.
+ * - ready_to_code: hand to Cloud Agent Coder (CloudAgentCoderPort)
  * - needs_you: ask the human; do not code
  * - noise: ignore (e.g. LGTM / nit on a review)
  */
@@ -22,7 +22,7 @@ export type Classification = {
 
 /**
  * Extra context for review comments — never classify review text alone.
- * Ticket intake may omit this; processReview should always supply it for PRs.
+ * Ticket Intake may omit this; processReview should always supply it for PRs.
  */
 export type ClassifyContext = {
   ticketId?: string;
@@ -37,7 +37,7 @@ export type ClassifyContext = {
   commenterLogin?: string;
 };
 
-/** Classify half of JevPort (tickets + review comments). */
+/** Classify half of JudgePort (tickets + review comments). */
 export type ClassifierPort = {
   classify: (input: {
     text: string;
@@ -51,13 +51,13 @@ export type ClassifierPort = {
  * - pass: green, or no checks configured
  * - fail: hard red → coder followUp
  * - pending: checks still running (manager may still mark PR ready)
- * - needs_you: Jev could not safely decide on an ambiguous CI signal
- * - ambiguous: soft/unclear failures (cancelled, timed_out, …) — Jev should judge
+ * - needs_you: Judge could not safely decide on an ambiguous CI signal
+ * - ambiguous: soft/unclear failures (cancelled, timed_out, …) — Judge should judge
  */
 export type CiObservation = {
   outcome: "pass" | "fail" | "pending" | "needs_you";
   detail: string;
-  /** Soft/unclear signal — ask Jev before acting. */
+  /** Soft/unclear signal — ask Judge before acting. */
   ambiguous?: boolean;
   failedCheckNames?: string[];
 };
@@ -92,13 +92,13 @@ export type StartTaskResult = {
 };
 
 /**
- * Hosted coding plug.
- * Cursor Cloud Agents only (`CURSOR_API_KEY` required).
+ * Cloud Agent Coder — the hosted Cursor Cloud Agent that opens the pull request.
+ * Swappable coding plug. Cursor Cloud Agents only today (`CLOUD_AGENT_CODER_API_KEY` required).
  */
-export type CoderPort = {
+export type CloudAgentCoderPort = {
   /**
    * Open a new branch + PR for a fresh ticket.
-   * Body should follow the repo PR template when present; DoD still requires
+   * Body should follow the repo PR template when present; PR Readiness Check still requires
    * acceptance criteria to appear in `prBody`.
    */
   startTask: (input: {
@@ -112,9 +112,13 @@ export type CoderPort = {
      */
     mode?: "plan" | "agent";
     /**
-     * Git ref to start from (default branch, or previous stack layer branch).
+     * Git ref to start from (default branch, or previous stacked-PR layer branch).
      */
     startingRef?: string;
+    /**
+     * Pre-PR verify band from runJob. Heavy keeps autoCreatePR off until Matt is done.
+     */
+    verifyBand?: "light" | "heavy";
   }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch
@@ -141,11 +145,11 @@ export type CoderPort = {
 
 /**
  * Job lifecycle statuses.
- * - abandoned: stale claim cleared; does not block re-intake
+ * - abandoned: stale claim cleared; does not block Ticket Intake again
  * - pr_opened: actively watching (reviews / conflicts)
- * - pr_paused: still our PR, but Jev says do not follow up yet (e.g. draft)
- * - pr_closed: merged/closed/Jev said stop; blocks re-intake; dropped from review poll
- * - ignored_noise: Jev said noise; does not block re-intake
+ * - pr_paused: still our PR, but Judge says do not follow up yet (e.g. draft)
+ * - pr_closed: merged/closed/Judge said stop; blocks Ticket Intake again; dropped from review poll
+ * - ignored_noise: Judge said noise; does not block Ticket Intake again
  */
 export type JobStatus =
   | "running"
@@ -184,12 +188,12 @@ export type JobRecord = {
   summary?: string;
   /** 1–2 sentence context for digests (what this ticket/PR is about). */
   blurb?: string;
-  /** Jev priority at classify time — used in morning digest / status. */
+  /** Judge priority at classify time — used in morning digest / status. */
   priority?: Priority;
   /** Parent ticket id when this job is a stacked-PR layer (usually same as ticketId). */
-  stackId?: string;
-  /** 1-based stack layer index when delivery shape is stacked. */
-  stackLayer?: number;
+  stackedPrId?: string;
+  /** 1-based stacked-PR layer index when delivery shape is stacked. */
+  stackedPrLayer?: number;
   /**
    * Why this row is waiting / was claimed — scheduler ranks review > promote > new.
    */

@@ -1,12 +1,12 @@
 /**
  * One-shot helper: print chat ids after you message your bot.
- *   TELEGRAM_BOT_TOKEN=... npx tsx src/telegramChatId.ts
+ *   NOTIFIER_BOT_TOKEN=... npx tsx src/telegramChatId.ts
  */
 import "dotenv/config";
 
-const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+const token = process.env.NOTIFIER_BOT_TOKEN?.trim();
 if (!token) {
-  console.error("Set TELEGRAM_BOT_TOKEN first (from @BotFather).");
+  console.error("Set NOTIFIER_BOT_TOKEN first (from @BotFather).");
   process.exit(1);
 }
 
@@ -44,7 +44,7 @@ if (seen.size === 0) {
   process.exit(0);
 }
 
-console.log("Chat ids (put one in TELEGRAM_CHAT_ID or the operator UI):\n");
+console.log("Chat ids (put one in NOTIFIER_CHAT_ID or the operator UI):\n");
 for (const [id, label] of seen) {
   console.log(`  ${id}  ${label}`);
 }

@@ -1,6 +1,6 @@
 /**
  * Inngest functions for tickets and PR review follow-ups.
- * TypeSafe Jev classifies and decides pings (required — no rules fallback).
+ * Judge classifies and decides pings (required — no rules fallback).
  */
 import { inngest } from "./client.ts";
 import { runJob } from "./runJob.ts";
@@ -13,12 +13,12 @@ import {
   getTodaySpendUsd,
 } from "./budget.ts";
 import { loadPlugs } from "./plugs.ts";
-import { resolveCoder } from "./resolveCoder.ts";
+import { resolveCloudAgentCoder } from "./resolveCloudAgentCoder.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
 /**
- * Up to 10 concurrent Inngest runs; memory slot lease (maxConcurrentCoders)
+ * Up to 10 concurrent Inngest runs; memory slot lease (maxCloudAgentSeats)
  * is the real attention ceiling (default 3, GUI 1–10).
  */
 export const ticketWorker = inngest.createFunction(
@@ -41,7 +41,7 @@ export const ticketWorker = inngest.createFunction(
 
     const result = await step.run("run-checklist", async () => {
       const plugs = await loadPlugs();
-      const coder = await resolveCoder();
+      const coder = await resolveCloudAgentCoder();
       log.info("ticket-worker", "Picked up a ticket", {
         ticket: event.data.ticketId ?? null,
         preview: String(event.data.text ?? "").slice(0, 80),
@@ -54,7 +54,7 @@ export const ticketWorker = inngest.createFunction(
         dailyCapUsd: DAILY_CAP_USD,
         monthlySpendUsd: await getMonthSpendUsd(),
         monthlyCapUsd: MONTHLY_CAP_USD,
-        jev: plugs.jev,
+        judge: plugs.judge,
         coder,
         ci: plugs.ci,
         memory,
@@ -86,7 +86,7 @@ export const reviewWorker = inngest.createFunction(
 
     return step.run("process-review", async () => {
       const plugs = await loadPlugs();
-      const coder = await resolveCoder();
+      const coder = await resolveCloudAgentCoder();
       return processReview({
         comment: String(event.data.comment ?? ""),
         commentId: String(event.data.commentId ?? ""),
@@ -95,7 +95,7 @@ export const reviewWorker = inngest.createFunction(
         branch: String(event.data.branch ?? ""),
         agentId: event.data.agentId as string | undefined,
         commenterUser: event.data.commenterUser as string | undefined,
-        jev: plugs.jev,
+        judge: plugs.judge,
         coder,
         memory,
         notifier: plugs.notifier,

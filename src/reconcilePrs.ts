@@ -1,9 +1,9 @@
 /**
- * Keep remembered PRs honest: hard-close when gone/merged; otherwise ask Jev
+ * Keep remembered PRs honest: hard-close when gone/merged; otherwise ask Judge
  * whether to watch, pause (e.g. draft), close, or ask the human.
  */
 import type { JobRecord, JobStatus, MemoryPort } from "./ports.ts";
-import type { JevPort } from "./jev.ts";
+import type { JudgePort } from "./judge.ts";
 import { latestByTicketId } from "./jobState.ts";
 import {
   getPullRequestMergeState,
@@ -33,7 +33,7 @@ async function watchCandidates(jobs: JobRecord[]): Promise<JobRecord[]> {
 
   // Stack layers may not be the latest job row for a ticket — still watch them.
   try {
-    const { stackWatchCandidates } = await import("./promoteStacks.ts");
+    const { stackWatchCandidates } = await import("./promoteStackedPrs.ts");
     for (const layer of await stackWatchCandidates()) {
       if (byPr.has(layer.prUrl)) continue;
       const prior = jobs.find((j) => j.detail === layer.prUrl);
@@ -46,8 +46,8 @@ async function watchCandidates(jobs: JobRecord[]): Promise<JobRecord[]> {
         ...(prior?.repoUrl ? { repoUrl: prior.repoUrl } : {}),
         ...(prior?.branch ? { branch: prior.branch } : {}),
         ...(prior?.agentId ? { agentId: prior.agentId } : {}),
-        stackId: layer.ticketId,
-        stackLayer: layer.layerIndex,
+        stackedPrId: layer.ticketId,
+        stackedPrLayer: layer.layerIndex,
       });
     }
   } catch {
@@ -84,18 +84,17 @@ export type ReconcileResult = {
 };
 
 /**
- * Reconcile remembered PRs against GitHub + Jev.
- * - Missing / merged / closed → pr_closed (no Jev)
- * - Still open → Jev decides watch | pause | close | needs_you
+ * Reconcile remembered PRs against GitHub + Judge.
+ * - Missing / merged / closed → pr_closed (no Judge)
+ * - Still open → Judge decides watch | pause | close | needs_you
  */
 export async function reconcilePullRequests({
-  memory,
-  jev,
+  memory, judge,
   notifier,
   getMergeState = getPullRequestMergeState,
 }: {
   memory: MemoryPort;
-  jev: JevPort;
+  judge: JudgePort;
   notifier?: NotifierPort;
   getMergeState?: typeof getPullRequestMergeState;
 }): Promise<ReconcileResult> {
@@ -143,7 +142,7 @@ export async function reconcilePullRequests({
 
     let judgment;
     try {
-      judgment = await jev.judgePullRequest({
+      judgment = await judge.judgePullRequest({
         prUrl: job.detail,
         ...(job.ticketId ? { ticketId: job.ticketId } : {}),
         currentStatus,
@@ -158,14 +157,14 @@ export async function reconcilePullRequests({
         },
       });
     } catch (error) {
-      log.warn("memory", "Jev could not judge pull request — leaving as-is", {
+      log.warn("memory", "Judge could not judge pull request — leaving as-is", {
         prUrl: job.detail,
         error: error instanceof Error ? error.message : String(error),
       });
       continue;
     }
 
-    log.info("memory", "Jev judged pull request", {
+    log.info("memory", "Judge judged pull request", {
       prUrl: job.detail,
       ticket: job.ticketId ?? null,
       draft: merge.draft,
@@ -208,7 +207,7 @@ export async function reconcilePullRequests({
         job,
         "pr_closed",
         job.detail,
-        `pr-close-jev:${merge.number}`,
+        `pr-close-judge:${merge.number}`,
       );
       result.closed.push(job);
       continue;
@@ -236,7 +235,7 @@ export async function reconcilePullRequests({
 
     if (notifier) {
       await routeAttention({
-        jev,
+        judge,
         notifier,
         outcome: "needs_you",
         title,

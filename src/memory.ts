@@ -1,12 +1,13 @@
 /**
  * File-backed MemoryPort — per-workspace append-only job log with compaction.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import type { JobRecord, MemoryPort } from "./ports.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { getActive, workspaceJobsPath } from "./workspace.ts";
 import { latestByTicketId } from "./jobState.ts";
+import { isENOENT } from "./fsErrors.ts";
+import { writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
 
 async function jobsFile(): Promise<string> {
@@ -15,18 +16,31 @@ async function jobsFile(): Promise<string> {
 }
 
 async function load(): Promise<JobRecord[]> {
+  const file = await jobsFile();
+  let raw: string;
   try {
-    const raw = await readFile(await jobsFile(), "utf8");
+    raw = await readFile(file, "utf8");
+  } catch (err) {
+    if (isENOENT(err)) return [];
+    log.error("memory", "Cannot read jobs.json", {
+      file,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
+  try {
     return JSON.parse(raw) as JobRecord[];
-  } catch {
-    return [];
+  } catch (err) {
+    log.error("memory", "Corrupt jobs.json — refusing silent empty list", {
+      file,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw new Error(`Corrupt jobs log: ${file}`);
   }
 }
 
 async function saveAll(jobs: JobRecord[]) {
-  const file = await jobsFile();
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify(jobs, null, 2));
+  await writeJsonAtomic(await jobsFile(), jobs);
 }
 
 /**
@@ -59,9 +73,9 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
       if (!enriched.summary && row.summary) enriched.summary = row.summary;
       if (!enriched.blurb && row.blurb) enriched.blurb = row.blurb;
       if (!enriched.priority && row.priority) enriched.priority = row.priority;
-      if (!enriched.stackId && row.stackId) enriched.stackId = row.stackId;
-      if (enriched.stackLayer == null && row.stackLayer != null) {
-        enriched.stackLayer = row.stackLayer;
+      if (!enriched.stackedPrId && row.stackedPrId) enriched.stackedPrId = row.stackedPrId;
+      if (enriched.stackedPrLayer == null && row.stackedPrLayer != null) {
+        enriched.stackedPrLayer = row.stackedPrLayer;
       }
       // Recover a summary from earlier task text before detail became a PR URL.
       if (

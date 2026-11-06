@@ -53,11 +53,15 @@ export function latestByTicketId(jobs: JobRecord[]): Map<string, JobRecord> {
 /**
  * All tickets whose latest status is still a fresh `running`.
  * Stale claims are ignored so one crashed job cannot block the queue.
+ * Optional `now` keeps callers (and tests) off the wall clock.
  */
-export function listActiveRunning(jobs: JobRecord[]): JobRecord[] {
+export function listActiveRunning(
+  jobs: JobRecord[],
+  now = Date.now(),
+): JobRecord[] {
   const out: JobRecord[] = [];
   for (const job of latestByTicketId(jobs).values()) {
-    if (job.status === "running" && !isStaleJob(job)) out.push(job);
+    if (job.status === "running" && !isStaleJob(job, now)) out.push(job);
   }
   return out;
 }
@@ -135,7 +139,7 @@ export function findJobByPrUrl({
   return undefined;
 }
 
-/** Statuses that block re-intake for a ticket. */
+/** Statuses that block Ticket Intake again for a ticket. */
 export const BLOCKING_JOB_STATUSES = new Set<JobStatus>([
   "running",
   "queued",

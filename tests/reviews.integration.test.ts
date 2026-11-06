@@ -1,17 +1,17 @@
 /**
- * Reviews layer — Jev gates protect the coder (noise / paused / needs_you).
+ * Reviews layer — Judge gates protect the coder (noise / paused / needs_you).
  */
 import { describe, expect, it } from "vitest";
 import { findJobByPrUrl, latestJobByPrUrl } from "../src/jobState.ts";
 import { processReview } from "../src/processReview.ts";
-import type { CoderPort, JobRecord } from "../src/ports.ts";
+import type { CloudAgentCoderPort, JobRecord } from "../src/ports.ts";
 import type { PrMergeState } from "../src/githubPrMerge.ts";
 import {
   fakeCoder,
-  jevWithNotify,
+  judgeWithNotify,
   memoryStub,
   notifierStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -40,7 +40,7 @@ function openMerge(): PrMergeState {
 
 function countingCoder() {
   let followUps = 0;
-  const coder: CoderPort = {
+  const coder: CloudAgentCoderPort = {
     ...fakeCoder(),
     async followUp() {
       followUps += 1;
@@ -86,7 +86,7 @@ describe("processReview", () => {
         prUrl: PR,
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
-        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        judge: judgeWithNotify(scriptedJudge(), () => "silent"),
         coder,
         memory: memoryStub(),
         notifier: notifierStub(),
@@ -119,7 +119,7 @@ describe("processReview", () => {
         prUrl: PR,
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
-        jev: jevWithNotify(scriptedJev(), () => "now"),
+        judge: judgeWithNotify(scriptedJudge(), () => "now"),
         coder,
         memory,
         notifier,
@@ -157,7 +157,7 @@ describe("processReview", () => {
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
         commenterUser: "mchardex",
-        jev: jevWithNotify(scriptedJev(), () => "silent"),
+        judge: judgeWithNotify(scriptedJudge(), () => "silent"),
         coder,
         memory,
         notifier: notifierStub(),
@@ -174,12 +174,12 @@ describe("processReview", () => {
     });
   });
 
-  it("passes ticket/PR/commenter context into Jev classify", async () => {
+  it("passes ticket/PR/commenter context into Judge classify", async () => {
     await withIsolatedData(async () => {
       const seen: Array<{ text: string; context?: unknown }> = [];
-      const base = scriptedJev();
-      const jev = {
-        ...jevWithNotify(base, () => "silent"),
+      const base = scriptedJudge();
+      const judge = {
+        ...judgeWithNotify(base, () => "silent"),
         classify: async (input: {
           text: string;
           context?: unknown;
@@ -207,8 +207,7 @@ describe("processReview", () => {
         prUrl: PR,
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
-        commenterUser: "cursor[bot]",
-        jev,
+        commenterUser: "cursor[bot]", judge,
         coder: countingCoder().coder,
         memory,
         notifier: notifierStub(),
@@ -260,7 +259,7 @@ describe("processReview", () => {
         prUrl: PR,
         repoUrl: "https://github.com/a/b.git",
         branch: "agent/7",
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         coder,
         memory,
         notifier: notifierStub(),

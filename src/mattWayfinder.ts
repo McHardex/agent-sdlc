@@ -1,9 +1,9 @@
 /**
- * Wayfinder gate for stacked / multi-decision fog — Manager Ask follows wayfinder skill.
- * Blocks CoderPort until decisions are settled (## Wayfinder settled) or human confirms.
+ * Wayfinder gate for stacked / multi-decision fog — Manager LLM follows wayfinder skill.
+ * Blocks CloudAgentCoderPort until decisions are settled (## Wayfinder settled) or human confirms.
  */
 import { z } from "zod";
-import { managerAskObject } from "./managerAsk.ts";
+import { managerLlmObject } from "./managerLlm.ts";
 import { skillPlaybookOrEmpty } from "./skillPlaybooks.ts";
 import { log } from "./log.ts";
 
@@ -60,7 +60,7 @@ export async function produceWayfinderRound(input: {
 
   const playbook = skillPlaybookOrEmpty("wayfinder");
   try {
-    const object = await managerAskObject({
+    const object = await managerLlmObject({
       system: [
         "You run Matt Pocock's wayfinder skill for an async software factory.",
         "Plan by decision tickets — do not charge at implementation yet.",

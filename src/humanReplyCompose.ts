@@ -1,5 +1,5 @@
 /**
- * Prose for human-reply loops. Jev only chooses the route (no free text),
+ * Prose for human-reply loops. Judge only chooses the route (no free text),
  * so the manager owns what we say back on Telegram/Slack.
  */
 

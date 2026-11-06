@@ -1,10 +1,9 @@
 /**
  * Pick-next scheduler: priority bands + independence vs running tickets.
- * Concurrency ceiling comes from workspace maxConcurrentCoders (attention, not spend).
+ * Concurrency ceiling comes from workspace maxCloudAgentSeats (attention, not spend).
  */
 import type { JobRecord, Priority } from "./ports.ts";
 import {
-  findOldestQueued,
   isStaleJob,
   latestByTicketId,
   listActiveRunning,
@@ -26,10 +25,10 @@ export type Independence = {
 
 /**
  * Heuristic: same ticket/stack serial; explicit "depends on GH-N" vs a runner blocks.
- * Unsure references fail closed to serial. Jev can refine later.
+ * Unsure references fail closed to serial. Judge can refine later.
  */
 export function judgeIndependence(input: {
-  candidate: Pick<JobRecord, "ticketId" | "detail" | "stackId">;
+  candidate: Pick<JobRecord, "ticketId" | "detail" | "stackedPrId">;
   running: JobRecord[];
 }): Independence {
   const { candidate, running } = input;
@@ -41,8 +40,8 @@ export function judgeIndependence(input: {
     ) {
       return { ok: false, reason: `same-ticket:${r.ticketId}` };
     }
-    if (candidate.stackId && r.stackId && candidate.stackId === r.stackId) {
-      return { ok: false, reason: `same-stack:${r.stackId}` };
+    if (candidate.stackedPrId && r.stackedPrId && candidate.stackedPrId === r.stackedPrId) {
+      return { ok: false, reason: `same-stack:${r.stackedPrId}` };
     }
     if (!r.ticketId) continue;
     const mentions = candidate.detail.includes(r.ticketId);
@@ -56,7 +55,7 @@ export function judgeIndependence(input: {
   return { ok: true, reason: "independent" };
 }
 
-/** Rank queued work: review/promote before new, then Jev priority, then oldest. */
+/** Rank queued work: review/promote before new, then Judge priority, then oldest. */
 export function rankQueued(jobs: JobRecord[]): JobRecord[] {
   return [...jobs].sort((a, b) => {
     const ka = QUEUE_KIND_RANK[a.queueKind ?? "new"];
@@ -70,10 +69,10 @@ export function rankQueued(jobs: JobRecord[]): JobRecord[] {
 }
 
 /**
- * Who keeps a coder slot when several runners claimed at once (race).
+ * Who keeps a cloud agent seat when several runners claimed at once (race).
  * Priority first, then oldest claim — same bands as pick-next.
  */
-export function rankRunningForSlots(jobs: JobRecord[]): JobRecord[] {
+export function rankRunningForSeats(jobs: JobRecord[]): JobRecord[] {
   return [...jobs].sort((a, b) => {
     const ra = PRIORITY_RANK[a.priority ?? "P1"];
     const rb = PRIORITY_RANK[b.priority ?? "P1"];
@@ -82,31 +81,34 @@ export function rankRunningForSlots(jobs: JobRecord[]): JobRecord[] {
   });
 }
 
-/** After a speculative running claim, true if this ticket is among the top maxSlots. */
-export function holdsCoderSlot(input: {
+/** After a speculative running claim, true if this ticket is among the top maxSeats. */
+export function holdsCloudAgentSeat(input: {
   jobs: JobRecord[];
   ticketId: string;
-  maxSlots: number;
+  maxSeats: number;
 }): boolean {
   const running = listActiveRunning(input.jobs);
   if (!running.some((j) => j.ticketId === input.ticketId)) return false;
-  if (running.length <= input.maxSlots) return true;
-  return rankRunningForSlots(running)
-    .slice(0, input.maxSlots)
+  if (running.length <= input.maxSeats) return true;
+  return rankRunningForSeats(running)
+    .slice(0, input.maxSeats)
     .some((j) => j.ticketId === input.ticketId);
 }
 
 /**
  * Next queued ticket that still has a repo, is fresh, and is independent of runners.
+ * Optional `now` is for stale checks — tests inject a clock so they never depend on wall time.
  */
 export function pickNextQueued(input: {
   jobs: JobRecord[];
   running?: JobRecord[];
+  now?: number;
 }): JobRecord | undefined {
-  const running = input.running ?? listActiveRunning(input.jobs);
+  const now = input.now ?? Date.now();
+  const running = input.running ?? listActiveRunning(input.jobs, now);
   const queued = rankQueued(
     [...latestByTicketId(input.jobs).values()].filter(
-      (job) => job.status === "queued" && job.repoUrl && !isStaleJob(job),
+      (job) => job.status === "queued" && job.repoUrl && !isStaleJob(job, now),
     ),
   );
   for (const job of queued) {
@@ -115,9 +117,4 @@ export function pickNextQueued(input: {
   }
   // Fallback: oldest independent-or-not only if nothing ranked (should be empty).
   return undefined;
-}
-
-/** @deprecated Prefer pickNextQueued — kept for callers during migrate. */
-export function pickOldestQueuedFallback(jobs: JobRecord[]): JobRecord | undefined {
-  return findOldestQueued(jobs);
 }

@@ -507,7 +507,7 @@ export function blurbFromJob(job: JobRecord): string | undefined {
   return b || undefined;
 }
 
-/** Show ledger USD as stored — no dollar/cent rounding that hides tiny Jev spend. */
+/** Show ledger USD as stored — no dollar/cent rounding that hides tiny Judge spend. */
 export function formatUsdAmount(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "$0";
   // Ledger writes ≤6 fractional digits; trim trailing zeros only.
@@ -525,9 +525,9 @@ export function formatTicketSpendLine(input: {
     parts.push(`Cursor ${formatUsdAmount(input.cursorUsd)}`);
   }
   if (input.typesafeUsd > 0) {
-    parts.push(`Jev ${formatUsdAmount(input.typesafeUsd)}`);
+    parts.push(`Judge ${formatUsdAmount(input.typesafeUsd)}`);
   } else if (input.cursorUsd > 0) {
-    parts.push(`Jev ${formatUsdAmount(0)}`);
+    parts.push(`Judge ${formatUsdAmount(0)}`);
   }
   return parts.length ? parts.join(" · ") : undefined;
 }
@@ -545,7 +545,7 @@ export async function formatSpendSection(): Promise<string> {
     `Today: ${code(formatUsdAmount(spend.cursorDayUsd))}`,
     `This month: ${code(formatUsdAmount(spend.cursorMonthUsd))}`,
     SPEND_RULE,
-    bold("TypeSafe Jev"),
+    bold("TypeSafe Judge"),
     `Today: ${code(formatUsdAmount(spend.typesafeDayUsd))}`,
     `This month: ${code(formatUsdAmount(spend.typesafeMonthUsd))}`,
     SPEND_RULE,

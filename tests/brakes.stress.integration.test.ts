@@ -4,20 +4,20 @@
  */
 import { describe, expect, it } from "vitest";
 import { runJob } from "../src/runJob.ts";
-import type { CoderPort, StartTaskResult } from "../src/ports.ts";
-import type { CoderModeChoice, JevPort } from "../src/jev.ts";
+import type { CloudAgentCoderPort, StartTaskResult } from "../src/ports.ts";
+import type { CoderModeChoice, JudgePort } from "../src/judge.ts";
 import {
   fakeCoder,
-  jevWithNotify,
+  judgeWithNotify,
   memoryStub,
   notifierStub,
   permissiveCi,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
 function countingPlanCoder(): {
-  coder: CoderPort;
+  coder: CloudAgentCoderPort;
   calls: () => { start: number; modes: string[] };
 } {
   let start = 0;
@@ -28,7 +28,7 @@ function countingPlanCoder(): {
     coder: {
       async startTask(input) {
         start += 1;
-        // Mirrors cloudAgentsCoder: plan phase then implement inside startTask.
+        // Mirrors cloudAgentCoder: plan phase then implement inside startTask.
         modes.push(input.mode ?? "agent");
         if (input.mode === "plan") modes.push("implement");
         const opened = await base.startTask(input);
@@ -44,7 +44,7 @@ function countingPlanCoder(): {
   };
 }
 
-function jevPlanMode(base: JevPort): JevPort {
+function judgePlanMode(base: JudgePort): JudgePort {
   return {
     ...base,
     chooseCoderMode: async (): Promise<CoderModeChoice> => ({
@@ -76,7 +76,7 @@ describe("brakes stress (hermetic)", () => {
         monthlyCapUsd: 100,
         coder,
         ci: permissiveCi,
-        jev: jevWithNotify(jevPlanMode(scriptedJev()), () => "now"),
+        judge: judgeWithNotify(judgePlanMode(scriptedJudge()), () => "now"),
         memory: memoryStub(),
         notifier,
       });

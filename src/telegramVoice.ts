@@ -1,8 +1,8 @@
 /**
  * Download + transcribe Telegram voice notes for the inbox.
- * STT uses the cheap Gemini plug — independent of Manager Ask (Cursor).
+ * STT uses Voice STT (`voiceStt.ts`; today Google Gemini AI Studio) — independent of Manager LLM.
  */
-import { cheapTranscribe, canUseCheapLlm } from "./cheapLlm.ts";
+import { transcribeVoice, canUseVoiceStt } from "./voiceStt.ts";
 import { log } from "./log.ts";
 
 type TelegramFileRef = {
@@ -29,15 +29,15 @@ export async function resolveTelegramMessageText(input: {
     input.message.voice ?? input.message.audio ?? input.message.video_note;
   if (!media?.file_id) return null;
 
-  if (!canUseCheapLlm()) {
+  if (!canUseVoiceStt()) {
     throw new Error(
-      "Voice notes need GOOGLE_GENERATIVE_AI_API_KEY (not set) — type the message for now.",
+      "Voice notes need VOICE_STT_API_KEY (not set) — type the message for now.",
     );
   }
 
   const filePath = await telegramFilePath(input.botToken, media.file_id);
   const audio = await downloadTelegramFile(input.botToken, filePath);
-  const text = await cheapTranscribe({
+  const text = await transcribeVoice({
     audio,
     mediaType: media.mime_type ?? "audio/ogg",
   });

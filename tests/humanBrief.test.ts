@@ -68,7 +68,7 @@ describe("completeTaskSummary", () => {
   it("finishes an incomplete opener using Changes bullets", () => {
     const blurb = completeTaskSummary(
       [
-        "When Jev asks plan-vs-implement and the human answers Implement, the control plane used to drop the original ticket because the question still matched `how should we`.",
+        "When Judge asks plan-vs-implement and the human answers Implement, the control plane used to drop the original ticket because the question still matched `how should we`.",
         "",
         "### Changes",
         "- `src/coderMode.ts` — mode ask keeps the full ticket under Ticket",
@@ -179,7 +179,7 @@ describe("formatStartHere", () => {
 });
 
 describe("formatUsdAmount", () => {
-  it("shows tiny Jev spend without rounding to zero", () => {
+  it("shows tiny Judge spend without rounding to zero", () => {
     expect(formatUsdAmount(0.000028)).toBe("$0.000028");
     expect(formatUsdAmount(6.23)).toBe("$6.23");
     expect(formatUsdAmount(0)).toBe("$0");

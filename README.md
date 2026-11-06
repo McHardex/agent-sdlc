@@ -1,261 +1,133 @@
 # agent-sdlc
 
-A small **software factory** (the manager). It turns tickets into pull requests while protecting your attention.
+A **software factory** control plane. It turns tickets into pull requests and protects your attention.
 
-You manage. This app runs the loop. A **hosted coder** (behind `CoderPort`) writes the code — not this repo.
+You manage. This app runs the loop. A **Cloud Agent Coder** (the hosted Cursor Cloud Agent that opens the pull request) writes the code — not this repo.
 
-This is **not** a Telegram hub, a GitHub-only bot, or a Cursor-only product. Those are **adapters** you plug in today. The architecture is **ports** (Tracker, Coder, Notifier, CI, Memory) plus judgment (Jev) and a fixed job loop.
+**Ports, not vendors.** Fixed roles (Tracker, Cloud Agent Coder, Notifier, CI, Memory). GitHub, Telegram, Slack, Jira, Cursor, and Judge plug in as adapters. **Gemini** is used only for optional voice STT on Telegram (`voiceStt.ts`), not as a generic port.
 
 ## Why this exists
 
 Agents scale with tokens. Your attention does not.
 
-If every agent run still needs you in the loop — reading, judging, deciding, switching — the day becomes a marathon of tiny reviews. Interactive coding still shines for greenfield and hard exploration. Using that mode for *everything* is the trap.
+This app speeds up the busy work (ingest, queue, coding) and slows you down only when a real product call is needed (Judge, skills, quality gate).
 
-Accelerators (intake, hosted coder, queue) plus **brakes** (Jev, grill, budget, verify/defense before ready, ask-you only when needed, morning digest). Spend attention on high-value calls, not forty equal “LGTM?” pings.
+## Architecture
 
-## Architecture (ports, not vendors)
-
+```mermaid
+flowchart LR
+  ch["Channels\nGitHub · Jira · Telegram · Slack"] -->|"ingest"| host["Host\nOCI + Cloudflare tunnel"]
+  host --> mgr["Manager\nExpress + Inngest"]
+  mgr --> judge["Judge"]
+  mgr --> mllm["Manager LLM"]
+  mgr --> skills["Skills"]
+  mgr --> gemini["Gemini STT\nvoice notes"]
+  judge --> coder["Cloud Agent Coder"]
+  mllm --> coder
+  skills --> coder
+  coder --> pr(["Pull request"])
+  mgr --> you(["You"])
 ```
-Ingress (webhooks / poll / human replies)
-        │
-        v
-   Manager (this app)
-   Jev · job loop · Manager Ask · workers
-        │
-        ├── TrackerPort  →  adapter (tickets)
-        ├── CoderPort    →  adapter (writes code + PR)  ← MCPs live here
-        ├── NotifierPort →  adapter (ping you)
-        ├── CiPort       →  adapter (read checks)
-        └── MemoryPort   →  adapter (job / stack state)
-```
 
-Picture it:
+*What each box is for (plain words):*
 
-- **[docs/architecture-onion.html](docs/architecture-onion.html)** — high-level system diagram + plain-English rings
-- **[docs/architecture-detailed.html](docs/architecture-detailed.html)** — full inventory (job loop steps, Jev calls, concurrency, quality, stacks, reviews, notify, modules…)
-
-Open either in a browser (no server). Update both when you add features.
-
-| Port | Role | Wired today | Swap later |
-|---|---|---|---|
-| TrackerPort | Find work | GitHub Issues (`agent` label) | Jira (see company path below) |
-| CoderPort | Code + open PR | Cursor Cloud Agents | Other hosted coder |
-| NotifierPort | Tell you | Telegram, Slack incoming webhook, webhook, console | Slack app (channel or DM) |
-| CiPort | Observe checks | GitHub Checks | Same shape, other CI |
-| MemoryPort | Remember jobs | Local `.data/` | — |
-| Jev | Decide | TypeSafe (`JEV_API_KEY`) | — |
-
-**MCPs live on the coder adapter**, not in this app. Enable tools on the hosted agent; put links in the ticket if useful.
-
-### Company later (locked direction — not built yet)
-
-- **Jira without an org API token:** Jira Automation (or similar) on the boards you care about → HTTP POST to **our** intake webhook with a shared secret. Multi-board = rules on those boards, not one mega poll of the company. Personal Atlassian API+JQL remains fine when *you* own the site.
-- **Slack you can take to work:** Slack app + OAuth → pick channel or user DM in operator settings. Today’s `SLACK_WEBHOOK_URL` is a quick personal hook, not the long-term model. Needs a **stable host URL**.
-- **Next engineering after docs:** host on Oracle Always Free ([docs/HOSTING.md](docs/HOSTING.md)) → Slack OAuth notify → Jira push intake.
-- **Quality skills:** Matt Pocock grill / wayfinder / code-review wired into brakes — [docs/MATT_SKILLS.md](docs/MATT_SKILLS.md).
-
-Meetings (UC2) are turned off for now.
-
-## What happens to one ticket
-
-1. A ticket arrives via the tracker adapter (or push webhook).
-2. Ingress (webhook and/or poll) sends it to the worker.
-3. Skip if already running, done, or waiting on you.
-4. Budget + **coder slot** (parallel slots allowed; claims locked).
-5. **Jev:** code, ask you, or ignore. May grill, pick plan-vs-implement, single PR vs stack.
-6. **CoderPort** opens a PR. Brief includes light/heavy verify rules. PR needs acceptance coverage + filled `## Verification`.
-7. **Defense** (Manager Ask) checks PR vs ticket before ready. ~3 CI/DoD/defense fix tries, then `needs_you`.
-8. **NotifierPort** routes ready / needs-you / digest / silent with a why.
-9. Review comments judged with ticket + PR/diff + commenter — not comment text alone.
-
-On weekdays at 08:00 UTC the app can send a short morning note: ready / needs you / paused.
-
-## The parts (manager + today’s wiring)
-
-| Part | What it does | Today’s adapter |
+| Part | What it does | You use it to… |
 |---|---|---|
-| Tracker | Finds tickets | GitHub Issues (Jira API optional if you own the site) |
-| Intake | Sends tickets to the worker | Webhook + 15-minute poll backup |
-| Worker | Runs the checklist | Inngest; budget, queue, slot lock |
-| Jev | Decides | TypeSafe Jev |
-| Manager Ask | Stack plan, brief chat, defense, lessons | Cursor SDK local (tools off) |
-| Coder | Writes code + PR | Cursor Cloud Agents |
-| CI | Reads checks | GitHub Checks |
-| Notifier | Pings you | Telegram / Slack webhook / webhook / terminal |
-| Memory | Jobs / stacks | `.data/` |
-| Operator UI | Start/pause, stacks, settings | Plane on port 3000 |
+| **Channels** | Bring work and answers in/out | Connect GitHub Issues, optional Jira, Telegram/Slack |
+| **Ticket Intake** | Pulls new labeled tickets into the worker so coding can start | Accept webhooks, polls, and replies without babysitting |
+| **Host** | Keep the app online with HTTPS | Run 24/7 on Oracle; expose `https://agent…` via Cloudflare Tunnel |
+| **Manager** | Own the checklist and HTTP API | Run one control plane process (local or OCI) |
+| **Inngest** | Schedule workers and crons | Drive ticket/review jobs and backup polls |
+| **Judge** | Decide code / ask you / ignore | Avoid waking Cloud Agent Coder for noise |
+| **Manager LLM** | Local Cursor calls (tools off) | Plan stacks, run grill/quality-gate text, brief chat — *not* write product code |
+| **Skills** | Playbooks that slow foggy or stacked work | **Grill** relentlessly stress-tests a plan or idea. **Wayfinder** maps big foggy work as decision tickets until the way is clear. |
+| **Gemini STT** | Turn voice notes into text | Reply by voice on Telegram when a Google key is set |
+| **Cloud Agent Coder** | The hosted Cursor Cloud Agent that opens the pull request | Ship code via Cursor Cloud Agents (`CloudAgentCoderPort`, MCPs live here) |
+| **NotifierPort** | Ping you with a why | Get ready / needs-you / digest on Telegram or Slack |
+| **CiPort** | Read check results | Know if CI failed without owning runners |
+| **MemoryPort** | Save job and stack state | Survive restarts under `.data/` |
 
+Detailed code path:
+
+```mermaid
+flowchart LR
+  intake["Ticket Intake"] --> worker["Inngest worker"]
+  worker --> judge["Judge"]
+  judge --> skills["grill / wayfinder"]
+  skills --> seat["Cloud Agent seat + budget"]
+  seat --> coder["Cloud Agent Coder"]
+  coder --> prePr["Heavy: pre-PR Matt Spec+Standards loop"]
+  prePr --> quality["PR Readiness Check · Manager LLM quality gate · CiPort"]
+  quality -->|"fix"| coder
+  quality -->|"ok"| notify["NotifierPort"]
 ```
-Ticket (TrackerPort)
-        |
-        v
-   This app — Jev → slot → CoderPort → DoD + defense → NotifierPort
-        |
-        v
-   Pull request + a message to you
-```
 
-## What you need (personal proof path)
+Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [architecture-detailed.html](docs/architecture-detailed.html)
 
-- [Node.js](https://nodejs.org/) and npm
-- The [GitHub CLI](https://cli.github.com/), logged in (`gh auth login`) — for today’s tracker/CI adapters
-- A [Cursor API key](https://cursor.com/dashboard) — for today’s coder + Manager Ask
-- A TypeSafe **Jev** API key (`JEV_API_KEY`)
-- A repo for tickets + code (this repo is fine)
+## One ticket
 
-## Set up
+1. **Ticket Intake** — pulls new labeled tickets into the worker so coding can start (label, webhook, or poll).  
+2. **Judge** — code, ask you, or noise; may open **Grill** (stress-test the plan) or **Wayfinder** (decision map until the way is clear).  
+3. **Code path** — **Cloud Agent seat** (limited seats for Cloud Agents, like chairs at a table) → **Cloud Agent Coder** (hosted Cursor Cloud Agent) writes code → **pre-PR Matt review** (heavy only: required phase in the coding brief — implement → checks → `matt-pocock-code-review` Spec+Standards with playbook embedded → fix loop → Verification → **open PR last**; `runJob` logs `prePrMattRequired`; **no Manager LLM**). Light/docs tickets and Judge **P2** priority skip that phase ([MATT_SKILLS.md](docs/MATT_SKILLS.md)).  
+4. **Quality** — **PR Readiness Check** (real URL, acceptance criteria, and Verification in the body) + **post-PR Manager LLM quality gate** (same Matt Spec+Standards axes, fresh eyes; unchanged and separate) + CI; a few retries, then `needs_you`.  
+5. **Notify** — ready / needs-you / digest.
 
-1. Clone this repo and open a terminal in the folder.
-2. Install the packages:
+## What is wired today
+
+| Area | Pieces |
+|---|---|
+| **Ticket Intake / HTTP** | `/api/github/webhook`, `/api/inngest`, Operator UI `/`, workspace APIs |
+| **Workers** | ticket worker, review worker, Ticket Intake poll `*/15`, morning briefing weekdays 08:00 UTC, skills-update cron ~monthly |
+| **Trackers** | GitHub Issues (`agent` label) in **one repo** — workspace `codingRepoUrl` or env `TRACKER_DEFAULT_REPO_URL`; Jira Cloud API optional |
+| **Notify** | Telegram bot + inbox; Slack incoming webhook; console / generic webhook |
+| **Judgment** | TypeSafe Judge (`JUDGE_API_KEY`) — required |
+| **Local LLM** | Manager LLM = Cursor SDK (`managerLlm.ts`); Voice STT = Gemini AI Studio today (`voiceStt.ts`) |
+| **Skills** | Grill (relentless plan/idea interview), Wayfinder (decision map until the way is clear), matt-pocock-code-review (two layers: pre-PR in-agent + post-PR Manager); improve-codebase-architecture installed, not in the job loop yet |
+| **Ticket Intake** | Pulls new labeled tickets into the worker so coding can start (`ticketIntake.ts`, webhooks + 15m poll) |
+| **Cloud Agent Coder** | The hosted Cursor Cloud Agent that opens the pull request (`cloudAgentCoder.ts`, `resolveCloudAgentCoder.ts`) |
+| **Cloud Agent seat** | Limited seats for Cloud Agents running at once, like chairs at a table (`cloudAgentSeatLock.ts`, `maxCloudAgentSeats`) |
+| **Stacked PRs** | Breaks one ticket into ordered pull requests that land in sequence (`stackedPrs.ts`, promote on CI green) |
+| **PR Readiness Check** | Checks that the PR is ready to call done — real URL, acceptance criteria, and Verification in the body (`prReadinessCheck.ts`) |
+| **Quality** | Two Matt review layers — pre-PR in-agent required phase for heavy (`formatVerifyBrief` / `requiresPrePrMattReview` in `verifyContract.ts`; `runJob` appends + logs; no Manager); post-PR Manager quality gate (`qualityGate.ts`, unchanged) + verify bands, PR Readiness Check, attention router, budget, cloud-agent-seat lock, independence, stale-job cleanup, stacked-PR promote |
+| **Host** | OCI Always Free + Cloudflare Tunnel — [HOSTING.md](docs/HOSTING.md) |
+
+**Later (needs stable HTTPS):** Slack OAuth notify; Jira Automation → our Ticket Intake webhook.  
+**Frozen:** UC2 meeting → ticket mining only (`meetingIntake.ts` — not wired into the `*/15` cron). **Ticket Intake** (webhooks + 15m poll) still runs for UC1.
+
+## Quick start (local)
 
 ```bash
 npm install
-```
-
-3. Copy the example env file:
-
-```bash
-cp .env.example .env
-```
-
-4. Open `.env` and set at least:
-
-```bash
-CURSOR_API_KEY=your-cursor-api-key
-JEV_API_KEY=your-typesafe-jev-key
-```
-
-Use `gh auth login` (or `GITHUB_TOKEN`). Install the GitHub webhook on repos you want watched. The coding repo is taken from each issue/PR — not from env.
-
-5. Check plugs (does not print secrets):
-
-```bash
-npx tsx src/show-plugs.ts
-```
-
-You want `tracker` → GitHub label-search and `coder` → `cursor-cloud-agents` when using today’s adapters.
-
-## Run it
-
-Use two terminals. Leave both running.
-
-The app will not start until `CURSOR_API_KEY` is in `.env`. If you see `CURSOR_API_KEY is required`, add the key and start again.
-
-Terminal 1 — the app:
-
-```bash
+cp .env.example .env   # CLOUD_AGENT_CODER_API_KEY + JUDGE_API_KEY + GITHUB_TOKEN (or `gh auth login`)
 npx tsx src/index.ts
-```
-
-You should see:
-
-```text
-SDLC Control Plane running on port 3000
-Inngest endpoint active at http://localhost:3000/api/inngest
-```
-
-Terminal 2 — the scheduler:
-
-```bash
+# other terminal:
 npx inngest-cli@latest dev -u http://localhost:3000/api/inngest
 ```
 
-`INNGEST_DEV=1` is already in `.env.example`. Keep it for local runs.
+Label a GitHub issue `agent`. Set Telegram in env/UI to get pings.
 
-## Use it (GitHub adapter today)
-
-1. Open a GitHub issue. Write the task in plain language.
-2. Add the label `agent` (or `TRACKER_LABEL`).
-3. Wait for webhook/poll, or run:
-
-```bash
-npx tsx src/intake.ts
-```
-
-4. When Verification + defense pass, NotifierPort delivers “ready.” Review comments can wake the same coder on the same branch when Jev says the ask is valid.
-
-### When the app asks you instead of coding
-
-**Jev** decides `needs_you`. A `?` inside a URL alone is not an ask. Answer via your notify adapter (Telegram today). Resume continues the same ticket / agent when one exists.
-
-## Messages
-
-Default: terminal. Prefer Telegram or Slack webhook when configured in the operator UI / env.
-
-Local webhook sink:
-
-```bash
-NOTIFY_WEBHOOK_URL=http://127.0.0.1:8788/notify
-npx tsx src/notifySink.ts
-```
-
-Last message: `.data/last-notify.json`.
-
-`SLACK_WEBHOOK_URL` = quick incoming webhook (personal). Full Slack OAuth channel/DM is the company path (needs host).
-
-### Intake: GitHub webhooks (local tunnel)
-
-Set `GITHUB_WEBHOOK_SECRET`, run `npx cloudflared tunnel --url http://localhost:3000`, point the repo webhook at `https://…/api/github/webhook`. Cron still polls every 15m as backup. See `docs/HOW_TO_RUN.md`.
-
-## Other commands
-
-| Command | What it does |
+| Command | What it is for |
 |---|---|
-| `npx tsx src/index.ts` | Start the app |
-| `npx tsx src/intake.ts` | Look for new tickets right now |
-| `npx tsx src/send-briefing.ts` | Send the morning note right now |
-| `npx tsx src/show-plugs.ts` | Show which parts are turned on |
+| `npx tsx src/index.ts` | Start the control plane |
+| `npx tsx src/ticketIntake.ts` | Pull tickets once now |
+| `npx tsx src/show-plugs.ts` | See which adapters are on |
+| `npx tsx src/send-briefing.ts` | Send the morning note now |
 
-## Money limits
+## Env essentials
 
-- **$5 per day** (default guard)
-- **$100 per month** (default guard)
-- **Coder slots** configurable (`maxConcurrentCoders`); claims locked.
-
-Hit a cap → pause. Morning note lists paused jobs. Spend from coder billed cost when the adapter reports it.
-
-## Settings
-
-Copy from `.env.example`. Only fill what you use.
-
-| Setting | Required? | What it is |
+| Var | Need | Plain meaning |
 |---|---|---|
-| `INNGEST_DEV=1` | Yes, for local runs | Local scheduler ↔ app |
-| `TRACKER_LABEL` | No | Issue label. Default `agent`. |
-| `CURSOR_API_KEY` | Yes (today’s coder) | Cloud Agents + Manager Ask |
-| `CODER_STARTING_REF` | No | Git ref the coder starts from |
-| `GITHUB_TOKEN` | No | If `gh` is not set up |
-| `SLACK_WEBHOOK_URL` | No | Quick Slack incoming webhook |
-| `NOTIFY_WEBHOOK_URL` | No | Generic webhook / local sink |
-| `GITHUB_WEBHOOK_SECRET` | No | Webhook HMAC; poll stays backup |
-| `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | No | Personal/sandbox Jira poll (you own the site) |
-| `JIRA_JQL` | No | Which Jira issues to list |
-| `JEV_API_KEY` | Yes | TypeSafe decisions |
-| `CI_MODE=permissive` | No | Default when workspace has none |
-| `PORT` | No | Default `3000` |
+| `CLOUD_AGENT_CODER_API_KEY` | Yes | Cloud Agent Coder + Manager LLM (today: Cursor; shared) |
+| `GITHUB_TOKEN` | Yes (GitHub tracker) | GitHub Issues tracker PAT (or `gh auth login`) |
+| `JUDGE_API_KEY` | Yes | Judge (today: TypeSafe Judge) |
+| `INNGEST_DEV=1` | Local only | Talk to Inngest Dev |
+| `TRACKER` + `TRACKER_*` | TrackerPort | Tickets (today: GitHub or Jira) |
+| `TICKET_INTAKE_WEBHOOK_SECRET` | Webhooks | Ticket Intake HMAC (today: GitHub) |
+| `NOTIFIER` + `NOTIFIER_*` | NotifierPort | How we ping you |
+| `VOICE_STT_API_KEY` | Optional | Voice STT for Telegram notes (today: Gemini AI Studio) |
 
-Do not commit `.env`.
+Full list: `.env.example`. Do not commit `.env`. Budget defaults: **$5/day**, **$100/month**.
 
-## When something looks stuck
+## More
 
-- `npx tsx src/show-plugs.ts` — missing Cursor key?
-- Issue needs the watch label (GitHub adapter).
-- Plane + Inngest both running.
-- Ticket already running / queued / pr_opened / needs_you will not re-intake as new.
-- Ready ping missing? Verification section + defense logs.
-
-## More detail
-
-- **[Architecture onion](docs/architecture-onion.html)** — high-level system diagram + rings
-- **[Detailed architecture](docs/architecture-detailed.html)** — everything we have plugged in today
-- [MCP and plugs](docs/MCP_AND_PLUGS.md)
-- [How to run](docs/HOW_TO_RUN.md)
-- [Continuity](docs/CONTINUITY.md)
-- [UC1 stress notes](docs/STRESS_UC1.md)
-- [Factory review lessons](docs/factory-review-lessons.md)
-
-### Agent skills (diagram refresh)
-
-- Cursor built-in: `/visualize`
-- Repo skill: `archpresent` under `.agents/skills/archpresent`
+[MCP and plugs](docs/MCP_AND_PLUGS.md) · [Matt skills](docs/MATT_SKILLS.md) · [How to run](docs/HOW_TO_RUN.md) · [Hosting](docs/HOSTING.md) · [Continuity](docs/CONTINUITY.md)

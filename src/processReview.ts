@@ -1,16 +1,16 @@
 /**
  * Review follow-up checklist (shared by Inngest worker + tests).
- * Jev decides with full PR context; coder only runs on ready_to_code and watchable open PRs.
+ * Judge decides with full PR context; coder only runs on ready_to_code and watchable open PRs.
  */
 import { routeAttention } from "./attentionRouter.ts";
-import type { CoderPort, MemoryPort, NotifierPort } from "./ports.ts";
-import type { JevPort } from "./jev.ts";
+import type { CloudAgentCoderPort, MemoryPort, NotifierPort } from "./ports.ts";
+import type { JudgePort } from "./judge.ts";
 import { findJobByPrUrl, latestJobByPrUrl } from "./jobState.ts";
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
 import { isBotCommenter } from "./githubReviews.ts";
-import { fetchPrReviewContext } from "./defenseReview.ts";
+import { fetchPrReviewContext } from "./qualityGate.ts";
 import { maybeAppendReviewLesson } from "./reviewLessons.ts";
-import { withJevSpendTicket } from "./jevSpendContext.ts";
+import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import { log } from "./log.ts";
 
@@ -21,10 +21,10 @@ export type ProcessReviewInput = {
   repoUrl: string;
   branch: string;
   agentId?: string;
-  /** GitHub login when known (intake / webhook). */
+  /** GitHub login when known (Ticket Intake / webhook). */
   commenterUser?: string;
-  jev: JevPort;
-  coder: CoderPort;
+  judge: JudgePort;
+  coder: CloudAgentCoderPort;
   memory: MemoryPort;
   notifier: NotifierPort;
   /** Inject for tests — default hits GitHub. */
@@ -42,7 +42,7 @@ export async function processReview(
         prUrl: input.prUrl,
       })?.ticketId
     : undefined;
-  return withJevSpendTicket(ticketId, () => processReviewBody(input));
+  return withJudgeSpendTicket(ticketId, () => processReviewBody(input));
 }
 
 async function processReviewBody(
@@ -55,8 +55,7 @@ async function processReviewBody(
     repoUrl,
     branch,
     agentId: agentIdFromEvent,
-    commenterUser,
-    jev,
+    commenterUser, judge,
     coder,
     memory,
     notifier,
@@ -83,7 +82,7 @@ async function processReviewBody(
       prUrl,
     });
     if (latest?.status === "pr_paused") {
-      log.info("review", "Skipping — PR is paused (Jev)", { prUrl });
+      log.info("review", "Skipping — PR is paused (Judge)", { prUrl });
       return { status: "skipped_pr_paused", detail: prUrl };
     }
     if (latest?.status === "pr_closed") {
@@ -109,7 +108,7 @@ async function processReviewBody(
       changedFiles = ctx.files;
       diffSummary = ctx.diffExcerpt;
     } catch (error) {
-      log.warn("review", "Could not load PR context for Jev", {
+      log.warn("review", "Could not load PR context for Judge", {
         prUrl,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -124,7 +123,7 @@ async function processReviewBody(
       ? "unknown"
       : "unknown";
 
-  const decision = await jev.classify({
+  const decision = await judge.classify({
     text: comment,
     context: {
       ...(priorForCtx?.ticketId ? { ticketId: priorForCtx.ticketId } : {}),
@@ -185,7 +184,7 @@ async function processReviewBody(
       });
     }
     await routeAttention({
-      jev,
+      judge,
       notifier,
       outcome: "needs_you",
       priority: decision.priority,
@@ -202,7 +201,7 @@ async function processReviewBody(
   if (decision.label !== "ready_to_code") {
     log.info("review", "Ignoring noise — coder not called");
     await routeAttention({
-      jev,
+      judge,
       notifier,
       outcome: "ignored_noise",
       priority: decision.priority,
@@ -228,7 +227,7 @@ async function processReviewBody(
     ? findJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
     : undefined;
   const stackHit = prUrl
-    ? await (await import("./stack.ts")).findStackLayerByPrUrl(prUrl)
+    ? await (await import("./stackedPrs.ts")).findStackedPrLayerByPrUrl(prUrl)
     : null;
   const agentId =
     agentIdFromEvent ||
@@ -260,7 +259,7 @@ async function processReviewBody(
       ...(stackHit
         ? {
             stackTicket: stackHit.stack.ticketId,
-            stackLayer: stackHit.layer.index,
+            stackedPrLayer: stackHit.layer.index,
           }
         : {}),
     },
@@ -298,9 +297,9 @@ async function processReviewBody(
   ]
     .filter(Boolean)
     .join("\n");
-  // Stack layer fixes are our job — keep the human out of the loop unless Jev says now.
+  // Stack layer fixes are our job — keep the human out of the loop unless Judge says now.
   const judgment = await routeAttention({
-    jev,
+    judge,
     notifier,
     outcome: "review_addressed",
     priority: decision.priority,

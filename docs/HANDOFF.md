@@ -1,52 +1,60 @@
 ---
 artifact_contract: "ce-handoff/v1"
-created_at: "2026-10-30T23:50:00Z"
-title: "Personal Cursor Premium + personal sandbox move"
-summary: "Leave company org blockers; Premium + personal GitHub; MCP-only Figma; next is personal repo + Cloud Agents"
-keywords: ["cloud-agents", "personal-subscription", "figma-mcp", "uc1", "sandbox"]
+created_at: "2026-11-06T00:00:00Z"
+title: "agent-sdlc control plane — current handoff"
+summary: "UC1 factory on personal GitHub; Cloud Agent Coder is Cursor Cloud Agents; host on Oracle + Cloudflare"
+keywords: ["cloud-agents", "uc1", "oracle", "cloudflare", "ports"]
 cwd: "/Users/mchardex/Desktop/ideas/agent-sdlc"
-resume_focus: "After personal Premium login + personal GitHub repo: move chat root, set TRACKER_REPO, prove Cloud Agents + Figma MCP, re-run UC1"
-repository: "agent-sdlc"
+resume_focus: "Finish HTTPS nameserver cutover if needed; wire Inngest Cloud + GitHub webhook to https://agent.sinmisola.nl; keep UC1 quality path"
+repository: "McHardex/agent-sdlc"
 ---
 
-# Handoff — personal Premium path
+# Handoff — current ground truth
 
-## User intent (user-stated)
-- Recreate sandbox under **personal GitHub**, use **personal Cursor Premium**, drop company org as dependency.
-- Design/tools via **coder MCPs only** (no control-plane Figma fields).
-- Keep going UC1; UC2 frozen.
+## Intent
+- Personal GitHub + personal Cursor; ports-first control plane.
+- **Cloud Agent Coder** — the hosted Cursor Cloud Agent that opens the pull request (MCPs on the agent). Design tools are coder MCPs only — no DesignPort.
+- UC2 meetings stay frozen.
 
-## What survives an account switch
-- This chat is stored **locally on this Mac**, not on the Cursor account. Sign out → sign in as personal Premium on the **same machine / same Cursor install** keeps the chat openable.
-- Do **not** launch with a different `--user-data-dir` or wipe `~/Library/Application Support/Cursor` if you want this thread.
-- Durable backup of decisions: this file + `docs/CONTINUITY.md`.
+## Done
+- UC1 spine on personal repo (issue → PR → notify).
+- E2B DIY coder **removed**; only Cloud Agent Coder behind `CloudAgentCoderPort`.
+- Hosting path: Oracle Always Free + Cloudflare Tunnel — see [HOSTING.md](HOSTING.md).
+- Workspace: `/Users/mchardex/Desktop/ideas/agent-sdlc` → `McHardex/agent-sdlc`.
 
-## Done / ground truth
-- UC1 spine proven on company sandbox (issue → PR → Fixes #N → comment → notify). Treat as proof of design, not ongoing dependency.
-- No DesignPort / designFileKey — put links in the ticket; Cloud Agent MCPs do the rest.
-- Coder still E2B-thin until Cloud Agents can see a personal repo.
-- Workspace path today: `/Users/mchardex/Desktop/ideas/agent-sdlc` (may not be a git remote yet).
+## Skills (plain)
+- **Grill** is a relentless interview that stress-tests a plan, decision, or idea.
+- **Wayfinder** plans a large/foggy effort as a shared map of decision tickets, resolved one at a time until the way is clear.
+- **matt-pocock-code-review** — two layers: (1) **pre-PR in-agent** Spec+Standards on the agent’s own diff (heavy/risky required phase; open PR last; light/docs and Judge **P2** skip); (2) **post-PR Manager quality gate** (same axes, fresh eyes).
+- Details: [MATT_SKILLS.md](MATT_SKILLS.md)
+- **Cloud Agent Coder** and **Manager LLM** share `CLOUD_AGENT_CODER_API_KEY` (today: Cursor).
+- **Voice STT** (`VOICE_STT_API_KEY`, `voiceStt.ts`) — Telegram voice notes → text; today Google Gemini AI Studio.
 
-## Authoritative reads (in order)
-1. `docs/CONTINUITY.md` — phase, next step, blockers
-2. `docs/MCP_AND_PLUGS.md` — MCP-only design + port binding
-3. `docs/HOW_TO_RUN.md` — env / run
-4. `.env.example` — `TRACKER_REPO=YOUR_GITHUB_USER/agent-sdlc`
-5. `src/plugs.ts`, `src/runJob.ts` — how plugs and coding brief are built
+## Delivery brakes (plain)
+- **Ticket Intake** — pulls new labeled tickets into the worker so coding can start.
+- **Cloud Agent Coder** — the hosted Cursor Cloud Agent that opens the pull request.
+- **Cloud Agent seat** — a limited number of seats for Cloud Agents running at once, like chairs at a table.
+- **Stacked PRs** — breaks one ticket into ordered pull requests that land in sequence.
+- **PR Readiness Check** — checks that the PR is ready to call done: real URL, acceptance criteria, and Verification in the body.
+- **Pre-PR Matt review** — for heavy/risky tickets, a required phase of the coding task: agent runs Spec+Standards, fixes until clean, then opens the PR (`verifyContract.ts` / coding brief). Light band, docs, and Judge **P2** skip it.
+- **Post-PR quality gate** — Manager LLM + Matt playbook after the PR opens (`qualityGate.ts`); unchanged second layer.
 
-## Next path (sequential)
-1. Cursor Settings → Account: confirm **personal Premium** (not company).
-2. [cursor.com/dashboard](https://cursor.com/dashboard) → Integrations → Connect GitHub → Cursor App on **personal** user → grant the new repo.
-3. Create private `YOUR_USER/agent-sdlc`, push this tree, open that clone.
-4. Attach this chat to that folder (`move_agent_to_root`).
-5. `.env`: `TRACKER_REPO` / `TRACKER_REPO_URL` → personal repo; `gh auth` as personal user.
-6. Prove Cloud Agents on that repo; enable Figma MCP on [cursor.com/agents](https://cursor.com/agents).
-7. Re-prove UC1 E2E on personal plugs; then swap CoderPort E2B → Cloud Agents.
+## Authoritative reads
+1. [CONTINUITY.md](CONTINUITY.md) — phase / next
+2. [HOSTING.md](HOSTING.md) — OCI + Cloudflare checklist
+3. [MCP_AND_PLUGS.md](MCP_AND_PLUGS.md) — ports vs adapters
+4. [HOW_TO_RUN.md](HOW_TO_RUN.md) — local run
+5. `src/plugs.ts`, `src/runJob.ts`, `src/cloudAgentCoder.ts`
 
-## Rejected / do not retry
-- Waiting on HousingAnywhere org GitHub App for Cloud Agents.
-- Figma REST pre-fetch in the control plane.
-- Expanding UC2/meetings before Cloud Agents + MCP path is live.
+## Next
+1. Confirm `https://agent.sinmisola.nl` after Cloudflare NS are Active.
+2. Inngest Cloud sync + keys in production `.env` (no `INNGEST_DEV`).
+3. GitHub webhook → `https://agent.sinmisola.nl/api/github/webhook`.
+4. Later: Slack OAuth notify; Jira Automation push Ticket Intake.
 
-## Blockers until personal repo lands
-- No personal remote yet; company `housinganywhere/agent-sdlc-sandbox` is abandoned for Cloud Agents.
+## Do not retry
+- Bringing back E2B or the old `agent.ts` LangGraph DIY loop.
+- Figma REST in the control plane.
+- Expanding UC2 before host + UC1 quality are solid.
+- Calling the Manager LLM PR check “defense” — it is the **quality gate** (`src/qualityGate.ts`).
+- Calling the TypeSafe judgment layer “Jev” in new docs — it is **Judge** (`JUDGE_API_KEY` only).

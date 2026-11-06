@@ -1,15 +1,15 @@
 /**
- * Telegram chat: context-backed Q&A + continue_pr from Manager Ask.
+ * Telegram chat: context-backed Q&A + continue_pr from Manager LLM.
  */
 import { describe, expect, it, vi } from "vitest";
 import { processHumanReply } from "../src/processHumanReply.ts";
 import { saveLastBrief } from "../src/lastBrief.ts";
 import { saveBriefThread } from "../src/briefThread.ts";
-import type { CoderPort } from "../src/ports.ts";
+import type { CloudAgentCoderPort } from "../src/ports.ts";
 import {
   memoryStub,
   notifierStub,
-  scriptedJev,
+  scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
 
@@ -107,7 +107,7 @@ async function seedBrief() {
         section: "review",
         rank: 1,
         summary: "Wire spend display",
-        blurb: "Shows Cursor and Jev spend in the morning digest.",
+        blurb: "Shows Cursor and Judge spend in the morning digest.",
         prUrl: "https://github.com/a/b/pull/40",
         repoUrl: "https://github.com/a/b.git",
         branch: "cursor/gh-30-spend",
@@ -138,7 +138,7 @@ describe("brief follow-up chat", () => {
         text: "What's GH-30 about?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -172,7 +172,7 @@ describe("brief follow-up chat", () => {
         text: "What brand?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -189,7 +189,7 @@ describe("brief follow-up chat", () => {
         text: "tell me more about that",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -205,7 +205,7 @@ describe("brief follow-up chat", () => {
         text: "hello — anything going on?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -229,7 +229,7 @@ describe("brief follow-up chat", () => {
         text: "Use blue",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier: notifierStub(),
         send: async () => ({}),
       });
@@ -246,7 +246,7 @@ describe("brief follow-up chat", () => {
         text: "How to merge a stacked pr?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -264,7 +264,7 @@ describe("brief follow-up chat", () => {
         updatedAt: "2026-11-02T12:00:00.000Z",
       });
       const followUp = vi.fn(async () => ({ pushed: true as const }));
-      const coder: CoderPort = {
+      const coder: CloudAgentCoderPort = {
         startTask: vi.fn(),
         followUp,
         steer: vi.fn(),
@@ -274,7 +274,7 @@ describe("brief follow-up chat", () => {
         text: "Close the PR for me — can you do that?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
         coder,
       });
@@ -305,7 +305,7 @@ describe("brief follow-up chat", () => {
         text: "On GH-30, change it to use mocks instead of real API calls",
         source: "telegram",
         memory,
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
         coder: {
           startTask: vi.fn(),
@@ -332,7 +332,7 @@ describe("brief follow-up chat", () => {
         text: "Anything running now?",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
       });
       expect(result.status).toBe("chat_reply");
@@ -349,7 +349,7 @@ describe("brief follow-up chat", () => {
         text: "keep working, not ready yet",
         source: "telegram",
         memory: memoryStub(),
-        jev: scriptedJev(),
+        judge: scriptedJudge(),
         notifier,
         coder: {
           startTask: vi.fn(),

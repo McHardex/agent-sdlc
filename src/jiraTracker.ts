@@ -1,7 +1,7 @@
 /**
- * TrackerPort backed by Jira Cloud (REST).
+ * TrackerPort adapter — today: Jira Cloud (REST).
  * Maps issues → Ticket. Coding repo comes from the issue description
- * (`repoUrl:` / `repo:`) or optional JIRA_DEFAULT_REPO_URL — never TRACKER_REPO*.
+ * (`repoUrl:` / `repo:`) or TrackerSettings.defaultRepoUrl.
  */
 import type { Ticket, TrackerPort } from "./ports.ts";
 
@@ -114,8 +114,8 @@ export function createJiraTracker({
 
 export function canUseJiraTracker(): boolean {
   return Boolean(
-    process.env.JIRA_BASE_URL?.trim() &&
-      process.env.JIRA_EMAIL?.trim() &&
-      process.env.JIRA_API_TOKEN?.trim(),
+    process.env.TRACKER_BASE_URL?.trim() &&
+      process.env.TRACKER_EMAIL?.trim() &&
+      process.env.TRACKER_API_TOKEN?.trim(),
   );
 }

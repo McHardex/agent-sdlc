@@ -1,9 +1,9 @@
 /**
- * Multi-round Matt Pocock grilling — Manager Ask follows the grilling skill playbook.
+ * Multi-round Matt Pocock grilling — Manager LLM follows the grilling skill playbook.
  * Human answers via NotifierPort; frontier empty → Grill settled → coder.
  */
 import { z } from "zod";
-import { managerAskObject } from "./managerAsk.ts";
+import { managerLlmObject } from "./managerLlm.ts";
 import { skillPlaybookOrEmpty } from "./skillPlaybooks.ts";
 import { log } from "./log.ts";
 
@@ -80,7 +80,7 @@ export async function produceGrillRound(input: {
 
   const playbook = skillPlaybookOrEmpty("grilling");
   try {
-    const object = await managerAskObject({
+    const object = await managerLlmObject({
       system: [
         "You run Matt Pocock's grilling skill for an async software factory.",
         "The human answers over Telegram between rounds — not live chat.",

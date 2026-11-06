@@ -1,9 +1,10 @@
 /**
- * Load Matt Pocock (and other) skill playbooks from .agents/skills for Manager Ask / briefs.
+ * Load Matt Pocock (and other) skill playbooks from .agents/skills for Manager LLM / briefs.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { log } from "./log.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(here, "..", ".agents", "skills");
@@ -27,7 +28,11 @@ export function loadSkillPlaybook(skillId: string): string {
 export function skillPlaybookOrEmpty(skillId: string): string {
   try {
     return loadSkillPlaybook(skillId);
-  } catch {
+  } catch (error) {
+    log.warn("skillPlaybooks", "Skill playbook missing — continuing without it", {
+      skillId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return "";
   }
 }

@@ -23,7 +23,7 @@ import {
   type LastBriefItem,
   saveLastBrief,
 } from "./lastBrief.ts";
-import { loadStack, stackPositionLabel } from "./stack.ts";
+import { loadStackedPrManifest, stackedPrPositionLabel } from "./stackedPrs.ts";
 import { log } from "./log.ts";
 import { isRealTicket } from "./factoryStatus.ts";
 import {
@@ -53,10 +53,10 @@ function agentFields(
 async function stackTrailing(job: JobRecord): Promise<string | undefined> {
   const id = ticketLabel(job);
   if (!id) return undefined;
-  const stack = await loadStack(id);
+  const stack = await loadStackedPrManifest(id);
   if (!stack) return undefined;
-  const idx = job.stackLayer ?? stack.layers.find((l) => l.prUrl === job.detail)?.index;
-  if (idx != null) return esc(stackPositionLabel(stack, idx));
+  const idx = job.stackedPrLayer ?? stack.layers.find((l) => l.prUrl === job.detail)?.index;
+  if (idx != null) return esc(stackedPrPositionLabel(stack, idx));
   return esc(`${id} · stack ${stack.layers.length} layers`);
 }
 

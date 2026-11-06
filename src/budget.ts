@@ -1,6 +1,12 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { getActive, workspaceBudgetPath, dataRoot } from "./workspace.ts";
+import { isENOENT } from "./fsErrors.ts";
+import { migrateLegacyFileOnce, writeJsonAtomic } from "./jsonFile.ts";
+import { log } from "./log.ts";
+
+/** Spend guards treat ledger as over cap when the file cannot be trusted. */
+const FAIL_CLOSED_SPEND_USD = 1_000_000;
 
 async function budgetFile(): Promise<string> {
   const { workspaceId } = await getActive();
@@ -27,7 +33,7 @@ export const COST_PER_MILLION_OUTPUT_USD = Number(
 );
 
 /**
- * TypeSafe Jev list price — billed on input tokens only; output is free.
+ * Judge (TypeSafe) list price — billed on input tokens only; output is free.
  * https://docs.typesafe.ai/models
  */
 export const TYPESAFE_COST_PER_MILLION_INPUT_USD = Number(
@@ -107,6 +113,33 @@ function emptyBudget(): BudgetFile {
   };
 }
 
+function failClosedBudget(): BudgetFile {
+  const data = emptyBudget();
+  data.daySpendUsd = FAIL_CLOSED_SPEND_USD;
+  data.monthSpendUsd = FAIL_CLOSED_SPEND_USD;
+  data.byVendor.cursor.daySpendUsd = FAIL_CLOSED_SPEND_USD;
+  data.byVendor.cursor.monthSpendUsd = FAIL_CLOSED_SPEND_USD;
+  data.byVendor.typesafe.daySpendUsd = FAIL_CLOSED_SPEND_USD;
+  data.byVendor.typesafe.monthSpendUsd = FAIL_CLOSED_SPEND_USD;
+  return data;
+}
+
+async function quarantineCorruptBudget(file: string): Promise<void> {
+  const dest = `${file}.corrupt.${Date.now()}`;
+  try {
+    await rename(file, dest);
+    log.error("budget", "Quarantined corrupt budget file", {
+      from: file,
+      to: dest,
+    });
+  } catch (err) {
+    log.error("budget", "Could not quarantine corrupt budget file", {
+      file,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 function normalizeBudget(
   parsed: Partial<BudgetFile> & { spendUsd?: number },
 ): BudgetFile {
@@ -147,7 +180,7 @@ function normalizeBudget(
   }
 
   // Keep ledger precision as stored (≤6 dp) — do not round vendors to 4 dp
-  // or tiny TypeSafe/Jev spend collapses to 0 in digests.
+  // or tiny TypeSafe/Judge spend collapses to 0 in digests.
   const data: BudgetFile = {
     day: today(),
     daySpendUsd: cursorDay + typesafeDay,
@@ -168,40 +201,46 @@ function normalizeBudget(
   return data;
 }
 
-async function migrateLegacyBudgetOnce(target: string) {
-  try {
-    await readFile(target);
-    return;
-  } catch {
-    // fall through
-  }
-  try {
-    const raw = await readFile(path.join(dataRoot(), "budget.json"), "utf8");
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, raw);
-  } catch {
-    // no legacy
-  }
+/** Copy flat `.data/budget.json` into a workspace once (hermetic tests cover this). */
+export async function migrateLegacyBudgetOnce(target: string) {
+  await migrateLegacyFileOnce(path.join(dataRoot(), "budget.json"), target);
 }
 
 async function load(): Promise<BudgetFile> {
   const file = await budgetFile();
   await migrateLegacyBudgetOnce(file);
+  let raw: string;
   try {
-    const raw = await readFile(file, "utf8");
+    raw = await readFile(file, "utf8");
+  } catch (err) {
+    if (isENOENT(err)) return emptyBudget();
+    log.error("budget", "Cannot read budget file — failing closed", {
+      file,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return failClosedBudget();
+  }
+  try {
     const parsed = JSON.parse(raw) as Partial<BudgetFile> & {
       spendUsd?: number;
     };
     return normalizeBudget(parsed);
-  } catch {
-    return emptyBudget();
+  } catch (err) {
+    log.error(
+      "budget",
+      "Corrupt budget JSON — failing closed (will not reset spend guards to zero)",
+      {
+        file,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    );
+    await quarantineCorruptBudget(file);
+    return failClosedBudget();
   }
 }
 
 async function save(data: BudgetFile) {
-  const file = await budgetFile();
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify(data, null, 2));
+  await writeJsonAtomic(await budgetFile(), data);
 }
 
 /** Today's recorded spend in USD (active workspace) — all vendors. */
@@ -215,7 +254,7 @@ export async function getMonthSpendUsd() {
 }
 
 /**
- * Human-facing spend breakdown (Cursor coding + TypeSafe Jev judgments).
+ * Human-facing spend breakdown (Cursor coding + Judge judgments).
  */
 export async function getSpendBreakdown(): Promise<{
   daySpendUsd: number;
@@ -278,7 +317,7 @@ export function centsToUsd(cents: number): number {
   return Number((cents / 100).toFixed(4));
 }
 
-/** TypeSafe Jev USD from billable input tokens. */
+/** Judge USD from billable input tokens. */
 export function estimateTypesafeUsd(inputTokens: number): number {
   if (inputTokens <= 0) return 0;
   return Number(
@@ -460,7 +499,7 @@ export async function recordPrSpend({
   };
 }
 
-/** Record TypeSafe Jev spend from response usage.input_tokens. */
+/** Record Judge spend from response usage.input_tokens. */
 export async function recordTypesafeSpend({
   inputTokens,
   ticketId,
