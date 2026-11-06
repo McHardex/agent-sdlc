@@ -176,7 +176,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - 2026-10-31: MCP-first design context — brief always carries Figma URL for get_design_context; REST token demoted to optional pre-fetch.
 - 2026-10-31: Removed Figma REST entirely; design context = MCP on Cloud Agents only.
 - 2026-10-31: Decision — recreate sandbox under personal GitHub + personal Cursor sub; drop company org as dependency.
-- 2026-10-31: Personal repo `McHardex/agent-sdlc`; Cloud Agents PR #1; Figma MCP proven on Tife file.
+- 2026-10-31: Personal repo `McHardex/agent-sdlc`; Cloud Agents PR #1; Figma MCP proven on the Figma file.
 - 2026-10-31: `cloudAgentCoder` + `resolveCloudAgentCoder` — Cloud Agents only (`CLOUD_AGENT_CODER_API_KEY`).
 - 2026-10-31: Manager E2E GH-5 → PR #6; pending CI treated as PR-ready; Judge ignores `?` inside URLs; TrackerPort docs for Jira-later.
 - 2026-10-31: Removed E2B coder path; review follow-ups resolve Cloud Agent id from memory.
