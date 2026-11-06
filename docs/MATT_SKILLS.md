@@ -60,7 +60,7 @@ Light / docs ticket (verify band = light):
 
 ## Updates (you do not run this)
 
-Inngest cron `skills-update-check` (~monthly) + ~60-day interval guard calls `npx skills check` on this subset. If updates look available, **NotifierPort** pings you with a bump brief. Factory-owned — not a calendar chore.
+Inngest cron `skills-update` (~monthly) + ~60-day interval guard calls `npx skills check` on this subset. If updates look available, **NotifierPort** pings you with a bump brief. Factory-owned — not a calendar chore.
 
 ## Related code
 

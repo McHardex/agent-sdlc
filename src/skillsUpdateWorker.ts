@@ -3,10 +3,13 @@ import { loadPlugs } from "./plugs.ts";
 import { runFactorySkillsCheck } from "./skillsUpdate.ts";
 import { log } from "./log.ts";
 
-/** ~Monthly cron; interval guard inside runFactorySkillsCheck enforces ~60d. */
+/**
+ * ~Monthly Matt skills bump check; interval guard inside runFactorySkillsCheck enforces ~60d.
+ * Inngest id: `{area}-{action}` kebab-case — renaming requires Cloud re-sync.
+ */
 export const skillsUpdateWorker = inngest.createFunction(
   {
-    id: "skills-update-check",
+    id: "skills-update",
     triggers: [{ cron: "0 9 1 * *" }],
   },
   async ({ step }) => {
@@ -14,7 +17,7 @@ export const skillsUpdateWorker = inngest.createFunction(
       const { notifier } = await loadPlugs();
       return runFactorySkillsCheck({ notifier });
     });
-    log.info("skills-cron", "Skills update cron done", result);
+    log.info("skills-update", "Skills update cron done", result);
     return result;
   },
 );

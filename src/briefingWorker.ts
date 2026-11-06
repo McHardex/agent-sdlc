@@ -3,6 +3,7 @@ import { sendMorningBriefing } from "./briefing.ts";
 import { memory } from "./memory.ts";
 import { loadPlugs } from "./plugs.ts";
 
+/** Weekday morning digest via NotifierPort. Id already matches `{area}-{action}`. */
 export const morningBriefing = inngest.createFunction(
   {
     id: "morning-briefing",

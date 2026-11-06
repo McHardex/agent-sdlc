@@ -48,7 +48,7 @@ repository: "McHardex/agent-sdlc"
 
 ## Next
 1. Confirm `https://agent.sinmisola.nl` after Cloudflare NS are Active.
-2. Inngest Cloud sync + keys in production `.env` (no `INNGEST_DEV`).
+2. Inngest Cloud sync + `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` in production `.env` (no `INNGEST_DEV`); serve URL `https://agent.sinmisola.nl/api/inngest`.
 3. GitHub webhook → `https://agent.sinmisola.nl/api/github/webhook`.
 4. Later: Slack OAuth notify; Jira Automation push Ticket Intake.
 

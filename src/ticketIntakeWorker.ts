@@ -14,11 +14,14 @@ async function webhooksEnabled(): Promise<boolean> {
   return Boolean(settings.ticketIntakeWebhookSecret);
 }
 
-/** Ticket Intake cron — pulls new labeled tickets into the worker so coding can start. */
+/**
+ * Ticket Intake cron — pulls new labeled tickets into the worker so coding can start.
+ * Inngest id convention: `{area}-{action}` kebab-case (see sibling workers).
+ * Renaming the id requires a Cloud re-sync (old cron schedules are orphaned).
+ */
 export const ticketIntakeWorker = inngest.createFunction(
   {
-    // Stable Inngest id — do not rename (would desync existing schedules).
-    id: "intake-poller",
+    id: "ticket-intake",
     triggers: [{ cron: "*/15 * * * *" }],
   },
   async ({ step }) => {
@@ -40,7 +43,7 @@ export const ticketIntakeWorker = inngest.createFunction(
       isAcceptingWork(),
     );
     if (!accepting) {
-      log.info("ticket-intake-cron", "Skipping poll — workspace not running");
+      log.info("ticket-intake", "Skipping poll — workspace not running");
       return {
         mode: "stopped",
         skippedNotRunning: true,
@@ -55,7 +58,7 @@ export const ticketIntakeWorker = inngest.createFunction(
     const hooksOn = await webhooksEnabled();
     const mode = hooksOn ? "webhooks+poll-backup" : "polling";
     log.info(
-      "ticket-intake-cron",
+      "ticket-intake",
       hooksOn
         ? "Scheduled backup poll starting (webhooks primary)"
         : "Scheduled poll starting",
@@ -67,7 +70,7 @@ export const ticketIntakeWorker = inngest.createFunction(
     const reviews = await step.run("poll-reviews", async () =>
       pollAndSendReviews(),
     );
-    log.info("ticket-intake-cron", "Scheduled poll finished", {
+    log.info("ticket-intake", "Scheduled poll finished", {
       mode,
       newTickets: tickets.count,
       skippedTickets: tickets.skippedCount,

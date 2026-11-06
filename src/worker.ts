@@ -18,13 +18,15 @@ import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
 /**
+ * Run one ticket through coding (Cloud Agent Coder + gates).
  * Concurrent Inngest runs capped at plan limit (free/hobby = 5).
  * Memory slot lease (maxCloudAgentSeats) is still the real attention ceiling
  * (default 3, GUI 1–10).
+ * Inngest id: `{area}-{action}` kebab-case — renaming requires Cloud re-sync.
  */
 export const ticketWorker = inngest.createFunction(
   {
-    id: "ticket-worker",
+    id: "ticket-run",
     retries: 2,
     concurrency: 5,
     triggers: [{ event: "worker/ticket.received" }],
@@ -34,7 +36,7 @@ export const ticketWorker = inngest.createFunction(
       isAcceptingWork(),
     );
     if (!accepting) {
-      log.info("ticket-worker", "Skipping — workspace not running", {
+      log.info("ticket-run", "Skipping — workspace not running", {
         ticket: event.data.ticketId ?? null,
       });
       return { status: "skipped_not_running" };
@@ -43,7 +45,7 @@ export const ticketWorker = inngest.createFunction(
     const result = await step.run("run-checklist", async () => {
       const plugs = await loadPlugs();
       const coder = await resolveCloudAgentCoder();
-      log.info("ticket-worker", "Picked up a ticket", {
+      log.info("ticket-run", "Picked up a ticket", {
         ticket: event.data.ticketId ?? null,
         preview: String(event.data.text ?? "").slice(0, 80),
       });
@@ -68,9 +70,10 @@ export const ticketWorker = inngest.createFunction(
   },
 );
 
+/** PR review / conflict follow-ups after a PR exists. */
 export const reviewWorker = inngest.createFunction(
   {
-    id: "review-worker",
+    id: "pr-review",
     retries: 2,
     triggers: [{ event: "worker/review.received" }],
   },
@@ -79,7 +82,7 @@ export const reviewWorker = inngest.createFunction(
       isAcceptingWork(),
     );
     if (!accepting) {
-      log.info("review-worker", "Skipping — workspace not running", {
+      log.info("pr-review", "Skipping — workspace not running", {
         prUrl: event.data.prUrl ?? null,
       });
       return { status: "skipped_not_running" };

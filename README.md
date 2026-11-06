@@ -77,7 +77,7 @@ Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [arc
 | Area | Pieces |
 |---|---|
 | **Ticket Intake / HTTP** | `/api/github/webhook`, `/api/inngest`, Operator UI `/`, workspace APIs |
-| **Workers** | ticket worker, review worker, Ticket Intake poll `*/15`, morning briefing weekdays 08:00 UTC, skills-update cron ~monthly |
+| **Workers** | Inngest ids: `ticket-run`, `pr-review`, `ticket-intake` (`*/15`), `morning-briefing` (weekdays 08:00 UTC), `skills-update` (~monthly) |
 | **Trackers** | GitHub Issues (`agent` label) in **one repo** — workspace `codingRepoUrl` or env `TRACKER_DEFAULT_REPO_URL`; Jira Cloud API optional |
 | **Notify** | Telegram bot + inbox; Slack incoming webhook; console / generic webhook |
 | **Judgment** | TypeSafe Judge (`JUDGE_API_KEY`) — required |

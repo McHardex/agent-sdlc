@@ -93,7 +93,8 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - 2026-11-06: Renamed cheap LLM → **Voice STT** (`VOICE_STT_*`, `voiceStt.ts`) — Telegram voice-note transcription; today Google Gemini AI Studio.
 - 2026-11-06: Ticket Intake env prefix `INTAKE_*` → `TICKET_INTAKE_*` (`TICKET_INTAKE_WEBHOOK_SECRET`, `TICKET_INTAKE_TITLE_TIMEOUT_MS`).
 - 2026-11-06: Renamed **Stack** → **Stacked PRs**; **Slot** → **Coder seat** then **Cloud Agent seat** (`cloudAgentSeatLock.ts`, `maxCloudAgentSeats`; on-disk `maxConcurrentCoders` still migrated once into seats).
-- 2026-11-06: Renamed **Intake** → **Ticket Intake** — pulls new labeled tickets into the worker so coding can start (`ticketIntake.ts`, `ticketIntakeWorker.ts`; Inngest id `intake-poller` kept stable).
+- 2026-11-06: Renamed **Intake** → **Ticket Intake** — pulls new labeled tickets into the worker so coding can start (`ticketIntake.ts`, `ticketIntakeWorker.ts`).
+- 2026-11-06: Inngest function ids aligned to `{area}-{action}`: `ticket-intake`, `ticket-run`, `pr-review`, `morning-briefing`, `skills-update` (Cloud re-sync required after deploy).
 - 2026-11-06: Renamed **Coder** → **Cloud Agent Coder**; `CoderPort` → `CloudAgentCoderPort`; `cloudAgentsCoder.ts` → `cloudAgentCoder.ts` (`resolveCloudAgentCoder.ts`, `cloudAgentCoderModels.ts`).
 - 2026-11-06: Renamed **DoD** → **PR Readiness Check** — checks that the PR is ready to call done: real URL, acceptance criteria, and Verification in the body (`prReadinessCheck.ts`, `checkPrReadiness`).
 - 2026-11-02: **GitHub native stacks required** — Stacks REST API + short `stack/GH-N/sNN-…` branches + base chain; JSON manifest is cache only. Reviews on stack PRs auto-follow-up; **no auto-merge** — Telegram merge guide (order + `gh`/UI steps).
