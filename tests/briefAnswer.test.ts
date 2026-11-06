@@ -6,7 +6,7 @@ import {
 import { withIsolatedData } from "./helpers.ts";
 
 describe("answerBriefQuestion", () => {
-  it("returns a safe unavailable note when Manager LLM key is missing", async () => {
+  it("falls back to structured context when Manager LLM key is missing", async () => {
     await withIsolatedData(async () => {
       const prev = process.env.CLOUD_AGENT_CODER_API_KEY;
       delete process.env.CLOUD_AGENT_CODER_API_KEY;
@@ -23,8 +23,10 @@ describe("answerBriefQuestion", () => {
             prUrl: "https://github.com/example/x/pull/24",
           },
         });
-        expect(body).toMatch(/Manager LLM is unavailable/i);
-        expect(body).toMatch(/CLOUD_AGENT_CODER_API_KEY/);
+        expect(body).toMatch(/GH-23/);
+        expect(body).toMatch(/what it is/i);
+        expect(body).toMatch(/Status/);
+        expect(body).toMatch(/Explain this ticket further/);
         expect(body).toMatch(/pull\/24/);
         expect(body).not.toMatch(/CURSOR_AGENT_PR_BODY/);
       } finally {
