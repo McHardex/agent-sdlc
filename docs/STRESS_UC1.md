@@ -119,6 +119,7 @@ Workspace: personal (`ciMode: github`, notifier: telegram)
 ### Operator (now)
 1. Stress done — fix findings (start Critical).
 2. Optional: keep GUI running on $5 cap for day-to-day.
+3. **S37b** slot-lock retest — verify concurrent coder scheduling still acquires and releases the slot lock correctly.
 
 ---
 
