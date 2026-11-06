@@ -76,7 +76,15 @@ describe("processHumanReply", () => {
 
   it("answers with factory status when nothing is waiting (F6)", async () => {
     await withIsolatedData(async () => {
-      const notifier = notifierStub();
+      let bodyIsHtml: boolean | undefined;
+      const base = notifierStub();
+      const notifier = {
+        ...base,
+        async notify(input: Parameters<typeof base.notify>[0]) {
+          bodyIsHtml = input.bodyIsHtml;
+          return base.notify(input);
+        },
+      };
       const result = await processHumanReply({
         text: "hello",
         source: "telegram",
@@ -86,6 +94,7 @@ describe("processHumanReply", () => {
       });
       expect(result.status).toBe("factory_status");
       expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
+      expect(bodyIsHtml).toBe(true);
     });
   });
 
