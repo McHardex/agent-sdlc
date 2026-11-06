@@ -18,14 +18,15 @@ import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 
 /**
- * Up to 10 concurrent Inngest runs; memory slot lease (maxCloudAgentSeats)
- * is the real attention ceiling (default 3, GUI 1–10).
+ * Concurrent Inngest runs capped at plan limit (free/hobby = 5).
+ * Memory slot lease (maxCloudAgentSeats) is still the real attention ceiling
+ * (default 3, GUI 1–10).
  */
 export const ticketWorker = inngest.createFunction(
   {
     id: "ticket-worker",
     retries: 2,
-    concurrency: 10,
+    concurrency: 5,
     triggers: [{ event: "worker/ticket.received" }],
   },
   async ({ event, step }) => {
