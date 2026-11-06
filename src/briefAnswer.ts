@@ -51,16 +51,6 @@ export async function answerBriefQuestion(input: {
           .join("\n")
       : "(none)";
 
-  if (!(await canUseManagerLlm())) {
-    log.warn("brief-answer", "No Cursor key — fallback summary");
-    return fallbackAnswer(
-      input.humanText,
-      input.item,
-      context,
-      input.factoryLive,
-    );
-  }
-
   try {
     return await managerLlmChat({
       system: SYSTEM,
@@ -93,9 +83,20 @@ export async function answerBriefQuestion(input: {
         .join("\n"),
     });
   } catch (error) {
-    log.warn("brief-answer", "Manager LLM failed — using fallback", {
-      err: error instanceof Error ? error.message : String(error),
-    });
+    const err = error instanceof Error ? error.message : String(error);
+    if (!(await canUseManagerLlm())) {
+      log.warn("brief-answer", "Manager LLM unavailable", { err });
+      return [
+        "Manager LLM is unavailable right now (same Cursor key as coding).",
+        err.slice(0, 200),
+        "",
+        "Retry in a moment — no invented summary.",
+        input.item.prUrl ? `PR: ${input.item.prUrl}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    log.warn("brief-answer", "Manager LLM failed — using fallback", { err });
     return fallbackAnswer(
       input.humanText,
       input.item,

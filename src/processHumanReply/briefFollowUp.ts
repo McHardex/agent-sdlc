@@ -56,6 +56,19 @@ export async function handleBriefFollowUp(input: {
 
   const brief = await loadLastBrief();
   const items = brief?.items ?? [];
+  if (items.length === 0) {
+    const statusBody = await buildFactoryStatusBody(input.memory);
+    await input.notifier.notify({
+      title: statusBody.title,
+      body: [
+        "Nothing is waiting on a decision right now.",
+        "",
+        statusBody.body,
+      ].join("\n"),
+      bodyIsHtml: true,
+    });
+    return { status: "status", detail: "no-brief" };
+  }
   const thread = await loadBriefThread();
   const bound =
     (items.length ? resolveBriefItem(input.text, items) : undefined) ??
