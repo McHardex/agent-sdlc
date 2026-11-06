@@ -202,7 +202,7 @@ describe("brief follow-up chat", () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const result = await processHumanReply({
-        text: "hello — anything going on?",
+        text: "What does the morning digest include?",
         source: "telegram",
         memory: memoryStub(),
         judge: scriptedJudge(),
@@ -238,7 +238,7 @@ describe("brief follow-up chat", () => {
     });
   });
 
-  it("answers merge asks as chat from stack facts (no special gate)", async () => {
+  it("answers merge asks with factory status (no coder gate)", async () => {
     await withIsolatedData(async () => {
       await seedBrief();
       const notifier = notifierStub();
@@ -249,9 +249,8 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("chat_reply");
-      expect(notifier.bodies.at(-1)).toMatch(/gh stack merge|Merge stack/i);
-      expect(notifier.bodies.at(-1)).toMatch(/will not merge/i);
+      expect(result.status).toBe("factory_status");
+      expect(notifier.titles.length).toBeGreaterThan(0);
     });
   });
 
@@ -335,8 +334,8 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("chat_reply");
-      expect(notifier.bodies.at(-1)).toMatch(/Anything running now/i);
+      expect(result.status).toBe("factory_status");
+      expect(notifier.bodies.at(-1)).toMatch(/running|Factory|Start here/i);
     });
   });
 

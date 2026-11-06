@@ -84,7 +84,7 @@ describe("processHumanReply", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("status");
+      expect(result.status).toBe("factory_status");
       expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
     });
   });

@@ -69,6 +69,44 @@ export async function processHumanReply(
     input.judgmentOverride ??
     null;
 
+  if (!judgment && open.length === 0 && steerable.length === 1 && input.coder) {
+    const job = steerable[0]!;
+    const ticketId = job.ticketId!;
+    const steerText = [
+      "Human steering note (mid-run):",
+      text,
+      "",
+      "Apply this guidance on the current task. Do not invent further product preferences.",
+    ].join("\n");
+    try {
+      const steered = await input.coder.steer({
+        agentId: job.agentId!,
+        text: steerText,
+      });
+      await input.memory.saveJob({
+        eventId: `${input.source}-steer-${ticketId}-${Date.now()}`,
+        status: "running",
+        detail: taskTextForTicket(jobs, ticketId, job.detail),
+        createdAt: new Date().toISOString(),
+        ticketId,
+        ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
+        agentId: job.agentId,
+        ...(job.agentUrl ? { agentUrl: job.agentUrl } : {}),
+        ...(job.branch ? { branch: job.branch } : {}),
+      });
+      await input.notifier.notify({
+        title: "Steered the coder",
+        body: `${ticketId}\n${steered.delivery}: using your note.`,
+      });
+      return { status: "steered", detail: ticketId };
+    } catch (error) {
+      log.warn("human-reply", "Mid-run steer failed — falling back to chat", {
+        ticket: ticketId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   if (!judgment) {
     if (open.length === 0) {
       return handleBriefFollowUp({

@@ -727,8 +727,3 @@ export function canUseTypeSafeJudge(apiKey?: string): boolean {
   return Boolean(apiKey?.trim() || process.env.JUDGE_API_KEY?.trim());
 }
 
-/** @deprecated use createTypeSafeJudge */
-export const createJevJudge = createTypeSafeJudge;
-
-/** @deprecated use canUseTypeSafeJudge */
-export const canUseJevJudge = canUseTypeSafeJudge;

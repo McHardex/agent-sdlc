@@ -2,11 +2,10 @@
  * Factory-owned Matt skill updates — check lock / registry ~every 60 days.
  */
 import { spawn } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FACTORY_SKILL_IDS } from "./skillPlaybooks.ts";
-import { readJsonFileOrNull } from "./jsonFile.ts";
+import { readJsonFileOrNull, writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
 import type { MemoryPort, NotifierPort } from "./ports.ts";
 import { dataRoot } from "./workspace.ts";
@@ -27,9 +26,8 @@ async function readState(): Promise<SkillsCheckState | null> {
   return readJsonFileOrNull<SkillsCheckState>(statePath());
 }
 
-function writeState(state: SkillsCheckState): void {
-  fs.mkdirSync(dataRoot(), { recursive: true });
-  fs.writeFileSync(statePath(), JSON.stringify(state, null, 2) + "\n");
+async function writeState(state: SkillsCheckState): Promise<void> {
+  await writeJsonAtomic(statePath(), state);
 }
 
 function runSkillsCheck(): Promise<{ ok: boolean; output: string }> {
@@ -89,7 +87,7 @@ export async function runFactorySkillsCheck(input: {
 
   const result = await runSkillsCheck();
   const updates = looksLikeUpdate(result.output) || !result.ok;
-  writeState({
+  await writeState({
     lastCheckAt: new Date().toISOString(),
     lastResult: result.output.slice(0, 500),
   });

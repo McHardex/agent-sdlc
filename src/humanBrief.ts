@@ -33,6 +33,11 @@ export function shortSummary(text: string, max = 90): string {
     .map((line) => line.trim())
     .filter(Boolean);
 
+  const topH1 = lines[0]?.match(/^#\s+(.+)/);
+  if (topH1?.[1] && !STRUCTURAL_HEADING.test(topH1[1])) {
+    return softClip(topH1[1], max);
+  }
+
   // Prefer a real title line before any markdown heading (avoids "Goal" / "Phase 1").
   for (const line of lines.slice(0, 8)) {
     if (/^#+\s/.test(line)) continue;
