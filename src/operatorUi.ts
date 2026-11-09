@@ -962,8 +962,16 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   }
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.35rem;
-    margin: 1.15rem 0 0.2rem;
+    margin: 1.15rem 0 0.35rem;
+  }
+  .tab-help {
+    margin: 0 0 1rem;
+    max-width: 40rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.45;
   }
   .tab {
     border: 1px solid var(--line);
@@ -1128,6 +1136,167 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   }
   .proposal-card .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
   .proposal-card.is-settled { opacity: 0.72; }
+  .trend-fetch { margin: -0.35rem 0 1rem; }
+  .trend-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.85rem;
+    align-items: stretch;
+  }
+  .trend-grid > .why { grid-column: 1 / -1; margin: 0; }
+  @media (max-width: 720px) {
+    .trend-grid { grid-template-columns: 1fr; }
+  }
+  .skill-point {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 0.95rem 1rem 1rem;
+    margin-bottom: 0.85rem;
+  }
+  .skill-point h3 { margin: 0 0 0.85rem; font-size: 1.05rem; }
+  .skill-block + .skill-block {
+    margin-top: 0.95rem;
+    padding-top: 0.95rem;
+    border-top: 1px solid var(--line);
+  }
+  .skill-point .point { margin: 0 0 0.75rem; color: var(--ink-soft); }
+  .skill-actions { margin-top: 0.85rem; }
+  .skill-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.85rem;
+    align-items: stretch;
+  }
+  @media (max-width: 720px) {
+    .skill-compare { grid-template-columns: 1fr; }
+  }
+  .skill-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.75rem 0.8rem;
+  }
+  .skill-side .k {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .skill-score {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 1.15rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  .skill-score.is-clean { color: var(--go); }
+  .skill-score.is-miss { color: var(--stop); }
+  .skill-rows { list-style: none; margin: 0.2rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+  .skill-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--line);
+  }
+  .skill-row .top { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+  .skill-row .ticket { font-family: var(--mono); font-size: 0.78rem; }
+  .skill-row .note { margin: 0; font-size: 0.84rem; color: var(--ink-soft); }
+  .skill-chip {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 0.08rem 0.4rem;
+    border: 1px solid var(--go-line);
+    background: var(--go-soft);
+    color: var(--go);
+  }
+  .skill-chip.is-miss {
+    border-color: #f0c4c4;
+    background: var(--stop-soft);
+    color: var(--stop);
+  }
+  .trend-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    height: 100%;
+    padding: 1rem 1.05rem 0.9rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .trend-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    min-height: 1.4rem;
+  }
+  .trend-source { color: var(--muted); font-size: 0.82rem; }
+  .trend-wild {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 999px;
+    padding: 0.12rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .trend-card h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+  .trend-card .trend-why { margin: 0; color: var(--ink-soft); font-size: 0.88rem; line-height: 1.4; }
+  .trend-card .trend-summary {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .trend-actions {
+    display: flex;
+    gap: 0.45rem;
+    margin-top: auto;
+    padding-top: 0.7rem;
+  }
+  .trend-actions .trend-read,
+  .trend-actions button {
+    flex: 1 1 0;
+    text-align: center;
+    text-decoration: none;
+  }
+  .trend-read {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 0.9rem;
+    line-height: 1.2;
+    color: var(--ink);
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.58rem 0.95rem;
+  }
+  .trend-read:hover { border-color: var(--ink-soft); background: var(--panel); }
+  .trend-read:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
   #improveCopy {
     width: 100%;
     margin-top: 0.75rem;
@@ -1155,7 +1324,10 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     <button type="button" class="tab is-on" id="tabDeskBtn">Desk</button>
     <button type="button" class="tab" id="tabUsageBtn">Usage</button>
     <button type="button" class="tab" id="tabImproveBtn">Improvements</button>
+    <button type="button" class="tab" id="tabTrendBtn">Trends</button>
+    <button type="button" class="tab" id="tabSkillsBtn">Skills</button>
   </nav>
+  <p id="tabHelp" class="tab-help">Tickets in flight, and the controls that start or stop the factory.</p>
   <div id="panelDesk">
   <div class="control">
     <div class="control-top">
@@ -1367,6 +1539,26 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     <div id="improveGrid" class="proposal-grid"></div>
     <textarea id="improveCopy" hidden readonly rows="6"></textarea>
     <div id="improveMsg" class="msg"></div>
+  </section>
+  </div>
+  <div id="panelTrend" hidden>
+  <section class="usage-page">
+    <h2>Trends</h2>
+    <p id="trendNote" class="why"></p>
+    <div class="actions trend-fetch">
+      <button type="button" class="primary" id="btnTrendFetch">Fetch now</button>
+    </div>
+    <div id="trendGrid" class="trend-grid"></div>
+    <textarea id="trendCopy" hidden readonly rows="8"></textarea>
+    <div id="trendMsg" class="msg"></div>
+  </section>
+  </div>
+  <div id="panelSkills" hidden>
+  <section class="usage-page">
+    <h2>Skills</h2>
+    <p id="skillNote" class="why"></p>
+    <div id="skillList"></div>
+    <div id="skillMsg" class="msg"></div>
   </section>
   </div>
 </main>
@@ -2398,6 +2590,8 @@ var STAGE_LABEL = {
 var usageDays = 7;
 var usageData = null;
 var improveData = null;
+var trendData = null;
+var skillData = null;
 var usagePick = null;
 var usageChart = null;
 var usageChartKind = "";
@@ -2909,6 +3103,75 @@ function copyText(text) {
     area.remove();
   }
 }
+function trendPrompt(n, envName) {
+  return [
+    "Environment: " + envName + ". This trend belongs only to that data set.",
+    "Title: " + n.title,
+    "Why it was listed: " + n.why,
+    "Summary: " + (n.summary || ""),
+    "URL: " + n.url,
+    "Discuss this read. Do not invent evidence, and do not mix dev with production.",
+  ].join("\\n");
+}
+function sourceName(source) {
+  if (source === "hn") return "Hacker News";
+  if (source === "arxiv") return "arXiv";
+  if (source === "github") return "GitHub";
+  return source || "Web";
+}
+function verifiedTrend(n) {
+  return n && n.title && n.why && n.why.indexOf("Verified from the ") === 0 && n.url && (n.url.indexOf("https://") === 0 || n.url.indexOf("http://") === 0);
+}
+function paintTrends() {
+  var box = document.getElementById("trendCopy");
+  box.hidden = true;
+  box.value = "";
+  var root = document.getElementById("trendGrid");
+  root.innerHTML = "";
+  var envName = (trendData && trendData.runtimeEnv) || "unknown";
+  document.getElementById("trendNote").textContent =
+    "Reading " + envName + " data. Refreshed Friday at 07:00, or when you fetch now. At most three reads, plus one wildcard. A piece is listed only after its article or summary shows it is about building software with agents. This tab does not message you.";
+  var list = ((trendData && trendData.radar) || []).filter(verifiedTrend);
+  if (!list.length) {
+    root.appendChild(el("p", "why", "No verified trend is waiting."));
+    return;
+  }
+  list.forEach(function (n) {
+    var card = el("article", "trend-card");
+    var top = el("div", "trend-top");
+    top.appendChild(el("span", "trend-source", sourceName(n.source)));
+    if (n.wildcard) top.appendChild(el("span", "trend-wild", "Wildcard"));
+    card.appendChild(top);
+    card.appendChild(el("h3", "", n.title));
+    card.appendChild(el("p", "trend-why", n.why));
+    if (n.summary) card.appendChild(el("p", "trend-summary", n.summary));
+    var actions = el("div", "trend-actions");
+    var a = el("a", "trend-read", "Read");
+    a.href = n.url;
+    a.target = "_blank";
+    a.rel = "noreferrer";
+    actions.appendChild(a);
+    var copy = el("button", "", "Copy");
+    copy.type = "button";
+    copy.onclick = function () {
+      var prompt = trendPrompt(n, envName);
+      copyText(prompt).then(function () {
+        box.hidden = true;
+        box.value = "";
+        setMsg("trendMsg", "Copied. Paste it into Telegram or this chat.", true);
+      }).catch(function () {
+        box.hidden = false;
+        box.value = prompt;
+        box.focus();
+        box.select();
+        setMsg("trendMsg", "Clipboard was blocked. The prompt is selected below.", false);
+      });
+    };
+    actions.appendChild(copy);
+    card.appendChild(actions);
+    root.appendChild(card);
+  });
+}
 function paintProposals() {
   var box = document.getElementById("improveCopy");
   box.hidden = true;
@@ -2917,10 +3180,10 @@ function paintProposals() {
   root.innerHTML = "";
   var envName = (improveData && improveData.runtimeEnv) || "unknown";
   document.getElementById("improveNote").textContent =
-    "Reading " + envName + " data. The other environment keeps its own proposals. The daily cycle adds at most one, and it does not message you.";
+    "Each card is one suggested fix. Implement opens a GitHub issue, Dismiss drops it, Argue copies a prompt you can talk through. At most five stay open. This list is " + envName + " only. Nothing is sent to you.";
   var list = (improveData && improveData.proposals) || [];
   if (!list.length) {
-    root.appendChild(el("p", "why", "No improvement is waiting."));
+    root.appendChild(el("p", "why", "No suggested fix yet."));
     return;
   }
   list.slice().reverse().forEach(function (p) {
@@ -2992,6 +3255,10 @@ async function renderImprovements() {
   improveData = await api("/api/operator/usage?days=7");
   paintProposals();
 }
+async function renderTrends() {
+  trendData = await api("/api/operator/usage?days=7");
+  paintTrends();
+}
 async function renderUsage() {
   usageData = await api("/api/operator/usage?days=" + usageDays);
   var windowLabel = usageDays === 1 ? "24 hours" : "7 days";
@@ -3003,13 +3270,122 @@ async function renderUsage() {
   paintChart();
   paintFront();
 }
+function skillScore(rows) {
+  var missed = 0;
+  for (var i = 0; i < rows.length; i++) if (rows[i].missed) missed++;
+  return { missed: missed, total: rows.length };
+}
+function paintSkillSide(side) {
+  var box = el("div", "skill-side");
+  box.appendChild(el("p", "k", side.label));
+  var score = skillScore(side.rows || []);
+  var scoreText = score.total === 0 ? "No tickets yet" : score.missed + " of " + score.total + " missed";
+  var scoreClass = "skill-score";
+  if (score.total > 0) scoreClass += score.missed === 0 ? " is-clean" : " is-miss";
+  box.appendChild(el("p", scoreClass, scoreText));
+  var list = el("ul", "skill-rows");
+  (side.rows || []).forEach(function (row) {
+    var item = el("li", "skill-row");
+    var top = el("div", "top");
+    top.appendChild(el("span", "ticket", row.ticket + " · " + row.text));
+    top.appendChild(el("span", "skill-chip" + (row.missed ? " is-miss" : ""), row.missed ? "Missed" : "Held"));
+    item.appendChild(top);
+    item.appendChild(el("p", "note", row.note));
+    list.appendChild(item);
+  });
+  box.appendChild(list);
+  return box;
+}
+function paintSkills() {
+  var envName = (skillData && skillData.runtimeEnv) || "unknown";
+  var root = document.getElementById("skillList");
+  root.innerHTML = "";
+  var points = (skillData && skillData.points) || [];
+  if (!points.length) {
+    document.getElementById("skillNote").textContent = "Nothing recorded in " + envName + " yet. When a skill runs, each row is one ticket, the skill text that was loaded, and whether the point happened.";
+    root.appendChild(el("p", "why", "No skill runs yet."));
+    return;
+  }
+  document.getElementById("skillNote").textContent = "Recorded rows in " + envName + ". Each row is one ticket, the skill text that was loaded, and whether the point happened.";
+  var bySkill = [];
+  points.forEach(function (point) {
+    var card = null;
+    for (var i = 0; i < bySkill.length; i++) {
+      if (bySkill[i].skill === point.skill) card = bySkill[i];
+    }
+    if (!card) {
+      card = { skill: point.skill, points: [] };
+      bySkill.push(card);
+    }
+    card.points.push(point);
+  });
+  bySkill.forEach(function (group) {
+    var card = el("article", "skill-point");
+    card.appendChild(el("h3", "", group.skill));
+    var canRevert = false;
+    group.points.forEach(function (point) {
+      if (point.canRevert) canRevert = true;
+      var block = el("div", "skill-block");
+      block.appendChild(el("p", "point", point.point));
+      var grid = el("div", "skill-compare");
+      grid.appendChild(paintSkillSide(point.previous));
+      grid.appendChild(paintSkillSide(point.current));
+      block.appendChild(grid);
+      card.appendChild(block);
+    });
+    if (canRevert) {
+      var actions = el("div", "skill-actions");
+      var button = el("button", "", "Put the old text back");
+      button.type = "button";
+      button.setAttribute("data-skill", group.skill);
+      actions.appendChild(button);
+      card.appendChild(actions);
+    }
+    root.appendChild(card);
+  });
+}
+async function renderSkills() {
+  skillData = await api("/api/operator/skills");
+  paintSkills();
+}
+async function revertSkill(skill) {
+  setMsg("skillMsg", "");
+  try {
+    var result = await api("/api/operator/skills/revert", {
+      method: "POST",
+      body: JSON.stringify({ skill: skill }),
+    });
+    setMsg("skillMsg", result.message || "The old text is back. The next ticket uses it.", true);
+    await renderSkills();
+  } catch (e) {
+    setMsg("skillMsg", e.message, false);
+  }
+}
+document.getElementById("skillList").onclick = function (event) {
+  var button = event.target.closest ? event.target.closest("button[data-skill]") : null;
+  if (!button) return;
+  revertSkill(button.getAttribute("data-skill"));
+};
+var TAB_HELP = {
+  desk: "Tickets in flight, and the controls that start or stop the factory.",
+  usage: "Where spend and time went over the last day or week.",
+  improve: "Suggested fixes for what keeps going wrong. You choose what to do with each one.",
+  trend: "Friday reads on building software with agents. A piece is listed only after it is checked.",
+  skills: "Whether a skill change is doing its job. Each row is a ticket that ran that skill text."
+};
 function showSection(name) {
   document.getElementById("panelDesk").hidden = name !== "desk";
   document.getElementById("panelUsage").hidden = name !== "usage";
   document.getElementById("panelImprove").hidden = name !== "improve";
+  document.getElementById("panelTrend").hidden = name !== "trend";
+  document.getElementById("panelSkills").hidden = name !== "skills";
   document.getElementById("tabDeskBtn").classList.toggle("is-on", name === "desk");
   document.getElementById("tabUsageBtn").classList.toggle("is-on", name === "usage");
   document.getElementById("tabImproveBtn").classList.toggle("is-on", name === "improve");
+  document.getElementById("tabTrendBtn").classList.toggle("is-on", name === "trend");
+  document.getElementById("tabSkillsBtn").classList.toggle("is-on", name === "skills");
+  var help = document.getElementById("tabHelp");
+  if (help) help.textContent = TAB_HELP[name] || "";
 }
 document.getElementById("tabDeskBtn").onclick = function () { showSection("desk"); };
 document.getElementById("tabUsageBtn").onclick = function () {
@@ -3023,6 +3399,43 @@ document.getElementById("tabImproveBtn").onclick = function () {
   renderImprovements().catch(function (e) {
     document.getElementById("improveNote").textContent = e.message;
   });
+};
+document.getElementById("tabTrendBtn").onclick = function () {
+  showSection("trend");
+  renderTrends().catch(function (e) {
+    document.getElementById("trendNote").textContent = e.message;
+  });
+};
+document.getElementById("tabSkillsBtn").onclick = function () {
+  showSection("skills");
+  renderSkills().catch(function (e) {
+    document.getElementById("skillNote").textContent = e.message;
+  });
+};
+document.getElementById("btnTrendFetch").onclick = async function () {
+  var btn = document.getElementById("btnTrendFetch");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  setMsg("trendMsg", "Fetching…");
+  try {
+    var result = await api("/api/operator/radar/read", { method: "POST", body: "{}" });
+    await renderTrends();
+    var envName = (trendData && trendData.runtimeEnv) || "this environment";
+    if (result.sourcesOk > 0) {
+      setMsg(
+        "trendMsg",
+        result.listed
+          ? "Listed " + result.listed + " in " + envName + "."
+          : "Feeds responded. Nothing read as software work with agents, so the " + envName + " list is empty.",
+        result.listed > 0
+      );
+    } else {
+      setMsg("trendMsg", "Feeds did not respond. The " + envName + " list was kept.", false);
+    }
+  } catch (e) {
+    setMsg("trendMsg", e.message, false);
+  }
+  btn.disabled = false;
 };
 document.getElementById("usageDay1").onclick = function () {
   usageDays = 1;

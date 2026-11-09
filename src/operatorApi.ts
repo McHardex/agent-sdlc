@@ -54,7 +54,9 @@ import { log } from "./log.ts";
 import { runtimeEnv } from "./workspacePaths.ts";
 import { buildUsageReport } from "./usageReport.ts";
 import { decideProposal } from "./proposalActions.ts";
+import { runRadarRead } from "./radarWorker.ts";
 import { OPERATOR_HTML } from "./operatorUi.ts";
+import { revertSkillText, skillProofView } from "./skillProof.ts";
 
 function sendError(res: Response, status: number, error: string) {
   res.status(status).json({ ok: false, error });
@@ -544,6 +546,54 @@ export function mountOperatorRoutes(app: Express) {
         error: error instanceof Error ? error.message : String(error),
       });
       sendError(res, 500, "proposal decision failed");
+    }
+  });
+
+  app.post("/api/operator/radar/read", async (_req, res) => {
+    try {
+      const result = await runRadarRead();
+      res.json({ ok: true, runtimeEnv: runtimeEnv(), ...result });
+    } catch (error) {
+      log.error("operator", "trend fetch failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "trend fetch failed");
+    }
+  });
+
+  app.get("/api/operator/skills", async (_req, res) => {
+    try {
+      res.json({
+        ok: true,
+        runtimeEnv: runtimeEnv(),
+        points: await skillProofView(),
+      });
+    } catch (error) {
+      log.error("operator", "skills failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "skills failed");
+    }
+  });
+
+  app.post("/api/operator/skills/revert", async (req, res) => {
+    const skill = String(req.body?.skill ?? "");
+    if (!/^[a-z0-9-]+$/.test(skill)) {
+      sendError(res, 400, "unknown skill");
+      return;
+    }
+    try {
+      const result = await revertSkillText(skill);
+      if (!result.ok) {
+        sendError(res, 400, result.reason);
+        return;
+      }
+      res.json({ ok: true, message: "The old text is back. The next ticket uses it." });
+    } catch (error) {
+      log.error("operator", "skill revert failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "could not put the old text back");
     }
   });
 

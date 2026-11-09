@@ -9,6 +9,8 @@ import { resolveGithubToken } from "./githubAuth.ts";
 import { log } from "./log.ts";
 import type { VerifyBand } from "./verifyContract.ts";
 import { skillPlaybookOrEmpty } from "./skillPlaybooks.ts";
+import { cloudAgentStartCount } from "./cloudAgentLedger.ts";
+import { recordCodeReviewRun } from "./skillProof.ts";
 
 export const QualityGateReviewSchema = z.object({
   clean: z.boolean(),
@@ -204,6 +206,7 @@ export async function runQualityGate(input: {
       spec: spec.length,
       standards: standards.length,
     });
+    await rememberCodeReview(input.ticketId);
     return {
       clean,
       specFindings: spec,
@@ -216,6 +219,7 @@ export async function runQualityGate(input: {
     log.warn("quality-gate", "Quality gate Manager LLM unavailable", {
       err: err.slice(0, 160),
     });
+    await rememberCodeReview(input.ticketId);
     return {
       clean: false,
       specFindings: [],
@@ -225,6 +229,18 @@ export async function runQualityGate(input: {
       ],
       summary: "quality-gate-unavailable",
     };
+  }
+}
+
+async function rememberCodeReview(ticketId: string | undefined): Promise<void> {
+  if (!ticketId) return;
+  try {
+    await recordCodeReviewRun(ticketId, await cloudAgentStartCount(ticketId));
+  } catch (error) {
+    log.error("quality-gate", "Could not save the code-review row", {
+      ticket: ticketId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 

@@ -8,9 +8,9 @@ import { ticketWorker, reviewWorker } from "./worker.ts";
 import { morningBriefing } from "./briefingWorker.ts";
 import { ticketIntakeWorker } from "./ticketIntakeWorker.ts";
 import { reviewWatchWorker } from "./reviewWatchWorker.ts";
-import { skillsUpdateWorker } from "./skillsUpdateWorker.ts";
 import { healthWorker } from "./healthWorker.ts";
 import { improvementWorker } from "./improvementWorker.ts";
+import { radarWorker } from "./radarWorker.ts";
 import { describePlugs } from "./plugs.ts";
 import { mountOperatorRoutes } from "./operatorApi.ts";
 import {
@@ -50,9 +50,9 @@ app.use(
       morningBriefing,
       ticketIntakeWorker,
       reviewWatchWorker,
-      skillsUpdateWorker,
       healthWorker,
       improvementWorker,
+      radarWorker,
     ],
   }),
 );

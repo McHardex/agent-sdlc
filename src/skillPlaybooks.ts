@@ -9,19 +9,43 @@ import { log } from "./log.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(here, "..", ".agents", "skills");
 
-const cache = new Map<string, string>();
+type CachedSkill = { mtimeMs: number; body: string };
+const cache = new Map<string, CachedSkill>();
+
+export function skillsDirectory(): string {
+  return skillsRoot;
+}
+
+/** Folder name only. A path in the id would write outside the skills directory. */
+export function skillMarkdownPath(skillId: string, root = skillsRoot): string {
+  if (!/^[a-z0-9-]+$/.test(skillId)) {
+    throw new Error(`Skill id is not a folder name: ${skillId}`);
+  }
+  return path.join(root, skillId, "SKILL.md");
+}
+
+export function splitSkillFile(raw: string): { front: string; body: string } {
+  const match = raw.match(/^---[\s\S]*?---\s*/);
+  if (!match) return { front: "", body: raw.trim() };
+  return { front: match[0], body: raw.slice(match[0].length).trim() };
+}
+
+export function clearSkillPlaybookCache(skillId?: string): void {
+  if (skillId) cache.delete(skillId);
+  else cache.clear();
+}
 
 /** Read SKILL.md body (no frontmatter) for a skill folder name. */
 export function loadSkillPlaybook(skillId: string): string {
-  const hit = cache.get(skillId);
-  if (hit) return hit;
-  const file = path.join(skillsRoot, skillId, "SKILL.md");
+  const file = skillMarkdownPath(skillId);
   if (!fs.existsSync(file)) {
     throw new Error(`Skill playbook missing: ${skillId} (${file})`);
   }
-  const raw = fs.readFileSync(file, "utf8");
-  const body = raw.replace(/^---[\s\S]*?---\s*/, "").trim();
-  cache.set(skillId, body);
+  const mtimeMs = fs.statSync(file).mtimeMs;
+  const hit = cache.get(skillId);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.body;
+  const body = splitSkillFile(fs.readFileSync(file, "utf8")).body;
+  cache.set(skillId, { mtimeMs, body });
   return body;
 }
 
@@ -36,12 +60,3 @@ export function skillPlaybookOrEmpty(skillId: string): string {
     return "";
   }
 }
-
-/** Skills the factory tracks for periodic updates. */
-export const FACTORY_SKILL_IDS = [
-  "grill-me",
-  "grilling",
-  "wayfinder",
-  "matt-pocock-code-review",
-  "improve-codebase-architecture",
-] as const;

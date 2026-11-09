@@ -41,7 +41,7 @@ repository: "McHardex/agent-sdlc"
 
 ## Authoritative reads
 1. [CONTINUITY.md](CONTINUITY.md) — phase / next
-2. [ARMS.md](ARMS.md) — Applications · Routines · Memory · Skills (grouping, not a rename)
+2. [architecture-onion.html](architecture-onion.html) and [architecture-detailed.html](architecture-detailed.html) — who talks to whom
 3. [HOSTING.md](HOSTING.md) — OCI + Cloudflare checklist
 4. [MCP_AND_PLUGS.md](MCP_AND_PLUGS.md) — ports vs adapters
 5. [HOW_TO_RUN.md](HOW_TO_RUN.md) — local run

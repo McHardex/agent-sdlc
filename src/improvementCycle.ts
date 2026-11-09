@@ -1,7 +1,8 @@
 /**
  * Daily improvement cycle. Plain code collects the evidence and scores it.
- * One proposal a day, three a week. A rejected id does not return.
- * Skill changes are intentionally not proposed here.
+ * One run may open several cards, and five open cards is the cap.
+ * A rejected id does not return.
+ * Skill-point cards are added by the improvement worker. This function does not change a skill file.
  */
 import type { JournalEvent } from "./journal.ts";
 import { messageSignals } from "./messageJournal.ts";
@@ -29,6 +30,7 @@ export type CycleDraft = {
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const SCORE_BAR = 2;
+export const MAX_OPEN_PROPOSALS = 5;
 
 export function cycleFacts(input: {
   board: Pick<Scoreboard, "waste" | "bottleneck">;
@@ -169,26 +171,20 @@ export function planImprovement(input: {
   now: number;
   facts: CycleFacts;
   proposals: Proposal[];
-}): { add?: CycleDraft; held: string } {
-  const open = input.proposals.find((proposal) => proposal.status === "open");
-  if (open) return { held: "one decision is already open" };
-  const today = new Date(input.now).toISOString().slice(0, 10);
-  const proposedToday = input.proposals.some(
-    (proposal) => proposal.at.slice(0, 10) === today && proposal.status !== "rejected",
-  );
-  if (proposedToday) return { held: "already proposed one today" };
-  const weekCount = input.proposals.filter(
-    (proposal) =>
-      proposal.status !== "rejected" &&
-      input.now - Date.parse(proposal.at) < WEEK_MS,
-  ).length;
-  if (weekCount >= 3) return { held: "three decisions already this week" };
-
+}): { add: CycleDraft[]; held: string } {
+  const openCount = input.proposals.filter((proposal) => proposal.status === "open").length;
+  if (openCount >= MAX_OPEN_PROPOSALS) {
+    return { add: [], held: "five improvements are already open" };
+  }
+  const room = MAX_OPEN_PROPOSALS - openCount;
+  const add: CycleDraft[] = [];
   for (const draft of draftProposals(input.facts, input.proposals, input.now)) {
+    if (add.length >= room) break;
     if (draft.score < SCORE_BAR) continue;
     const existing = input.proposals.find((proposal) => proposal.id === draft.id);
     if (existing) continue;
-    return { add: draft, held: "ready" };
+    add.push(draft);
   }
-  return { held: "nothing cleared the bar" };
+  if (add.length === 0) return { add: [], held: "nothing cleared the bar" };
+  return { add, held: "ready" };
 }

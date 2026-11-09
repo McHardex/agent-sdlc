@@ -6,7 +6,7 @@ You manage the factory. This app runs the line. A **Cloud Agent Coder** (the hos
 
 **Ports, not vendors.** Fixed roles (Tracker, Cloud Agent Coder, Notifier, CI, Memory). GitHub, Telegram, Slack, Jira, Cursor, and Judge plug in as adapters. **Gemini** is used only for optional voice STT on Telegram (`voiceStt.ts`), not as a generic port.
 
-**ARMS** is how we group those pieces when the factory starts to look like a thin agentic OS — not a rename: **A**pplications (tools/ports), **R**outines (active + passive workers), **M**emory, **S**kills (owners of context). See [docs/ARMS.md](docs/ARMS.md).
+**ARMS** is how we group those pieces when the factory starts to look like a thin agentic OS — not a rename: **A**pplications (tools/ports), **R**outines (active + passive workers), **M**emory, **S**kills (owners of context). The maps are [docs/architecture-onion.html](docs/architecture-onion.html) and [docs/architecture-detailed.html](docs/architecture-detailed.html).
 
 ## Why this exists
 
@@ -29,12 +29,12 @@ flowchart LR
   apps --> pr(["Pull request"])
 ```
 
-*ARMS — plain words (full table in [docs/ARMS.md](docs/ARMS.md)):*
+*ARMS — plain words:*
 
 | Letter | Part | What it does | You use it to… |
 |---|---|---|---|
 | **A** | **Applications** | Tools / ports that reach the outside world | Swap GitHub, Cursor, Telegram, Judge, Manager LLM behind contracts |
-| **R** | **Routines** | Active event workers and passive polls/crons | Run `ticket-run` / `pr-review`; keep intake, briefing, skills-update moving |
+| **R** | **Routines** | Active event workers and passive polls/crons | Run `ticket-run` / `pr-review`; keep intake and briefing moving |
 | **M** | **Memory** | Durable job and seat state under `.data/` | Survive restarts without losing the line |
 | **S** | **Skills** | Playbooks that own context for a moment | **Grill** stress-tests plans; **Wayfinder** maps fog; Matt review gates quality |
 
@@ -63,7 +63,7 @@ flowchart LR
   quality -->|"ok"| notify["NotifierPort"]
 ```
 
-ARMS prose: [docs/ARMS.md](docs/ARMS.md). Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [architecture-detailed.html](docs/architecture-detailed.html)
+Overview: [architecture-onion.html](docs/architecture-onion.html). Detailed: [architecture-detailed.html](docs/architecture-detailed.html). Click a dot. Only that piece's lines show.
 
 ## One ticket
 
@@ -78,7 +78,7 @@ ARMS prose: [docs/ARMS.md](docs/ARMS.md). Clickable tours: [architecture-onion.h
 | Area | Pieces |
 |---|---|
 | **Ticket Intake / HTTP** | `/api/github/webhook`, `/api/inngest`, Operator UI `/`, workspace APIs |
-| **Workers** | Inngest ids: `ticket-run`, `pr-review`, `ticket-intake` (`*/15`), `morning-briefing` (weekdays 08:00 UTC), `skills-update` (~monthly) |
+| **Workers** | Inngest ids: `ticket-run`, `pr-review`, `ticket-intake` (`*/15`), `morning-briefing` (weekdays 08:00 UTC) |
 | **Trackers** | GitHub Issues (`agent` label) on Operator-selected repos; Jira Cloud API optional (default coding repo for Jira) |
 | **Notify** | Telegram bot + inbox; Slack incoming webhook; console / generic webhook |
 | **Judgment** | TypeSafe Judge (`JUDGE_API_KEY`) — required |

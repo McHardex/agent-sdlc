@@ -6,6 +6,7 @@ import path from "node:path";
 import { readJsonFileOrNull, writeJsonAtomic } from "./jsonFile.ts";
 import { canaryAgentCap } from "./healthState.ts";
 import { recordJournal } from "./journal.ts";
+import { noteCodeReviewAgents } from "./skillProof.ts";
 import { getActive, workspaceDir } from "./workspace.ts";
 import type { SpendSource } from "./budget.ts";
 
@@ -151,6 +152,14 @@ export async function recordCloudAgentStart(row: {
     stage: "coding",
     fields: { agentId: row.agentId, reason: row.reason },
   });
+  const starts = ledger.starts.filter((start) => start.ticketId === row.ticketId).length;
+  await noteCodeReviewAgents(row.ticketId, starts);
+}
+
+/** How many agents this ticket has started, including ones past the cap. */
+export async function cloudAgentStartCount(ticketId: string): Promise<number> {
+  const ledger = await loadCloudAgentLedger();
+  return ledger.starts.filter((start) => start.ticketId === ticketId).length;
 }
 
 export function ticketForAgentFromLedger(

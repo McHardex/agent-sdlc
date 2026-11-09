@@ -18,6 +18,8 @@ import { drainNextQueued } from "./runJob/drainQueue.ts";
 import { earlyExitIfDuplicateOrOverBudget } from "./runJob/preamble.ts";
 import { pickCoderModelForJob } from "./runJob/pickCoderModel.ts";
 import { planDeliveryShapeForJob } from "./runJob/planDeliveryShape.ts";
+import { cloudAgentStartCount } from "./cloudAgentLedger.ts";
+import { recordCodeReviewRun } from "./skillProof.ts";
 import { type RunJobInput } from "./runJob/types.ts";
 
 export type { RunJobInput } from "./runJob/types.ts";
@@ -339,6 +341,16 @@ async function runJobBody(input: RunJobInput): Promise<{
       prePrMattRequired: enriched.prePrMattRequired,
       stacked: Boolean(stackedPrId),
     });
+    if (enriched.prePrMattRequired && ticketId) {
+      try {
+        await recordCodeReviewRun(ticketId, await cloudAgentStartCount(ticketId));
+      } catch (error) {
+        log.error("job", "Could not save the code-review row", {
+          ticket: ticketId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
   }
 
   return runCoderAttemptLoop({

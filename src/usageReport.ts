@@ -6,6 +6,8 @@ import { getSpendBreakdown } from "./budget.ts";
 import { runtimeEnv } from "./workspacePaths.ts";
 import { readJournal, type JournalEvent } from "./journal.ts";
 import { listProposals, type Proposal } from "./proposals.ts";
+import type { RadarHeadline } from "./radar.ts";
+import { loadRadar } from "./radarState.ts";
 import { buildScoreboard, type Scoreboard, type StageStat } from "./scoreboard.ts";
 
 export type UsageModelRow = {
@@ -65,6 +67,8 @@ export type UsageReport = {
   /** Recent journal rows the page filters when you select a mark. */
   facts: UsageFact[];
   proposals: Proposal[];
+  /** Headlines from the last radar read in this environment. */
+  radar: RadarHeadline[];
   /** Which data set these numbers came from. Dev and production never share it. */
   runtimeEnv: "dev" | "production";
 };
@@ -87,6 +91,7 @@ export async function buildUsageReport(days = 7): Promise<UsageReport> {
   const events = await readJournal(board.sinceIso);
   const spend = await getSpendBreakdown();
   const proposals = await listProposals();
+  const radar = await loadRadar();
 
   const runs = events.filter((e) => e.kind === "coder_run");
   const starts = events.filter((e) => e.kind === "coder_start");
@@ -252,5 +257,6 @@ export async function buildUsageReport(days = 7): Promise<UsageReport> {
       reason: str(event, "reason") || str(event, "text"),
     })),
     proposals,
+    radar,
   };
 }

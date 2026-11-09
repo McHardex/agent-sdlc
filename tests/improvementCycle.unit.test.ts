@@ -52,18 +52,50 @@ describe("improvement cycle", () => {
         }),
       ],
     });
-    expect(plan.add).toBeUndefined();
+    expect(plan.add).toEqual([]);
     expect(plan.held).toBe("nothing cleared the bar");
   });
 
-  it("holds a second idea while one decision is open", () => {
-    const plan = planImprovement({
+  it("adds a new card beside an open one, and stops at five open", () => {
+    const beside = planImprovement({
       now: NOW,
       facts: { ...quiet(), healthFailed: ["vitest"] },
       proposals: [proposal({ id: "open-one", status: "open" })],
     });
-    expect(plan.add).toBeUndefined();
-    expect(plan.held).toBe("one decision is already open");
+    expect(beside.add.map((draft) => draft.id)).toEqual(["health:vitest"]);
+
+    const full = planImprovement({
+      now: NOW,
+      facts: { ...quiet(), healthFailed: ["vitest"] },
+      proposals: [1, 2, 3, 4, 5].map((n) => proposal({ id: `open-${n}`, status: "open" })),
+    });
+    expect(full.add).toEqual([]);
+    expect(full.held).toBe("five improvements are already open");
+  });
+
+  it("opens every qualifying card up to the cap of five", () => {
+    const plan = planImprovement({
+      now: NOW,
+      facts: {
+        ...quiet(),
+        healthFailed: ["vitest"],
+        extraAgents: 3,
+        ticketsWithoutPr: 2,
+        unansweredAlerts: 2,
+        droppedAlerts: 2,
+        strongModelPicks: 4,
+      },
+      proposals: [],
+    });
+    expect(plan.add).toHaveLength(5);
+    expect(plan.add.map((draft) => draft.id)).toEqual([
+      "health:vitest",
+      "waste:extra-agents:3",
+      "routing:strong:4",
+      "messages:dropped:2",
+      "messages:unanswered:2",
+    ]);
+    expect(plan.held).toBe("ready");
   });
 
   it("proposes a red health check and a 7-day review when the evidence remains", () => {
@@ -72,7 +104,7 @@ describe("improvement cycle", () => {
       facts: { ...quiet(), healthFailed: ["vitest"] },
       proposals: [],
     });
-    expect(health.add?.id).toBe("health:vitest");
+    expect(health.add.map((draft) => draft.id)).toEqual(["health:vitest"]);
 
     const agreed = proposal({
       id: "health:vitest",
@@ -86,7 +118,7 @@ describe("improvement cycle", () => {
       facts: { ...quiet(), healthFailed: ["vitest"] },
       proposals: [agreed],
     });
-    expect(review.add?.id).toBe("review:health:vitest");
+    expect(review.add.map((draft) => draft.id)).toEqual(["review:health:vitest"]);
   });
 
   it("stays quiet when the week is calm", () => {
@@ -155,7 +187,7 @@ describe("improvement cycle", () => {
       facts: { ...quiet(), unansweredAlerts: 2 },
       proposals: [],
     });
-    expect(plan.add?.id).toBe("messages:unanswered:2");
+    expect(plan.add.map((draft) => draft.id)).toEqual(["messages:unanswered:2"]);
   });
 
   it("ranks a long stage wait above a smaller waste signal", () => {

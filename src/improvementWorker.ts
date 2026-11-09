@@ -1,15 +1,16 @@
 /**
  * Improvement cycle after the 03:00 health check.
- * 04:00 leaves the health run time to finish. The 08:00 briefing carries the decision.
+ * 04:00 leaves the health run time to finish. The decision lands on the Improvements tab.
  */
 import { inngest } from "./client.ts";
 import { loadHealthState } from "./healthState.ts";
-import { cycleFacts, planImprovement, withBottleneckWait } from "./improvementCycle.ts";
+import { cycleFacts, MAX_OPEN_PROPOSALS, planImprovement, withBottleneckWait } from "./improvementCycle.ts";
 import { readJournal, recordJournal } from "./journal.ts";
 import { log } from "./log.ts";
 import { addProposal } from "./proposals.ts";
 import { listProposals } from "./proposals.ts";
 import { buildScoreboard } from "./scoreboard.ts";
+import { skillMissDrafts, skillProofView } from "./skillProof.ts";
 
 export async function runImprovementCycle(now = Date.now()) {
   const since = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -35,25 +36,39 @@ export async function runImprovementCycle(now = Date.now()) {
     stage?.waitMs ?? 0,
   );
   const plan = planImprovement({ now, facts, proposals });
-  if (plan.add) {
+  for (const draft of plan.add) {
     await addProposal({
-      id: plan.add.id,
-      title: plan.add.title,
-      evidence: plan.add.evidence,
+      id: draft.id,
+      title: draft.title,
+      evidence: draft.evidence,
     });
   }
+  const proposalsNow = await listProposals();
+  const room = MAX_OPEN_PROPOSALS - proposalsNow.filter((proposal) => proposal.status === "open").length;
+  const skillAdd =
+    room > 0 ? skillMissDrafts(await skillProofView(), proposalsNow).slice(0, room) : [];
+  for (const draft of skillAdd) {
+    await addProposal({
+      id: draft.id,
+      title: draft.title,
+      evidence: draft.evidence,
+    });
+  }
+  const proposal = [...plan.add, ...skillAdd].map((draft) => draft.id).join(",") || "none";
   await recordJournal({
     kind: "improvement_cycle",
     fields: {
       held: plan.held,
-      proposal: plan.add?.id ?? "none",
+      proposal,
     },
   });
+  const add = [...plan.add, ...skillAdd];
+  const held = add.length > 0 ? "ready" : plan.held;
   log.info("improve", "Improvement cycle finished", {
-    held: plan.held,
-    proposal: plan.add?.id ?? "none",
+    held,
+    proposal,
   });
-  return plan;
+  return { add, held };
 }
 
 export const improvementWorker = inngest.createFunction(
@@ -63,6 +78,6 @@ export const improvementWorker = inngest.createFunction(
   },
   async ({ step }) => {
     const plan = await step.run("improvement-cycle", () => runImprovementCycle());
-    return { held: plan.held, proposal: plan.add?.id ?? "none" };
+    return { held: plan.held, proposal: plan.add.map((draft) => draft.id).join(",") || "none" };
   },
 );

@@ -58,13 +58,12 @@ Light / docs ticket (verify band = light):
 - Single PR → skip wayfinder  
 - Light/docs verify band → skip before-open Matt pass (short self-check only); heavy → full Matt review loop inside the coder before open  
 
-## Updates (you do not run this)
+## Updates
 
-Inngest cron `skills-update` (~monthly) + ~60-day interval guard calls `npx skills check` on this subset. If updates look available, **NotifierPort** pings you with a bump brief. Factory-owned — not a calendar chore.
+These playbooks are a starting point. The factory does not check upstream for newer copies. Improvements come from the skills loop in `docs/skills-loop-plan.md`.
 
 ## Related code
 
 - `src/mattGrilling.ts` · `src/mattWayfinder.ts` · `src/skillPlaybooks.ts`  
 - `src/verifyContract.ts` (`formatVerifyBrief`, `requiresPrePrMattReview`) · `src/runJob.ts` (appends brief, logs `prePrMattRequired`) · `src/runJob/postPrQualityGate.ts` · `src/cloudAgentCoder.ts` (heavy: `autoCreatePR` off until Matt, then open-PR follow-up)  
 - `src/postPrAutomatedCap.ts` · `src/qualityGate.ts` · `src/prReadinessCheck.ts` (shared post-PR follow-up cap + gate + CiPort in `runJob.ts`)  
-- `src/skillsUpdate.ts` · `src/skillsUpdateWorker.ts`  

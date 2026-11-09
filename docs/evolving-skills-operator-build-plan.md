@@ -1,9 +1,13 @@
 # Build plan: Evolving skills loop (operator UI)
 
+Superseded by [docs/skills-loop-plan.md](skills-loop-plan.md). That plan is the merge: measure first, then propose a skill change on the Improvements tab. The upstream skills-update cron is removed. Do not implement this file.
+
+# Build plan: Evolving skills loop (operator UI)
+
 ## Paste this prompt to the implementing agent
 
 ```text
-Implement docs/evolving-skills-operator-build-plan.md exactly, phases 0–6 in order.
+Do not implement this file. The merged plan is docs/skills-loop-plan.md.
 
 Repo: agent-sdlc. Scope: only skills under .agents/skills/ (auto-discover folders that contain SKILL.md).
 
@@ -49,7 +53,7 @@ Prove a **self-improving skills loop** on this laptop project before any company
   - `matt-pocock-code-review`
   - `improve-codebase-architecture`
 
-- There is already a **factory skills update** cron (`src/skillsUpdateWorker.ts` / `src/skillsUpdate.ts`) that checks for upstream Matt skill bumps (~60d). **Do not conflate** that with this learning loop. Keep them separate. Optional: mention the distinction in the Skills tab copy (“Upstream updates” vs “Learning metrics”).
+- The upstream skills-update cron has been removed. Do not add it back. See `docs/skills-loop-plan.md`.
 
 - Match existing operator UI CSS patterns (`.tabs`, `.tab`, `.tab.is-on`, panels, buttons). No new design system.
 
@@ -146,7 +150,7 @@ Idempotent and safe to run often.
 
 ### Automatic loop
 
-- Register a worker (prefer same pattern as `skillsUpdateWorker` / Inngest if that is how this app schedules work; otherwise a lightweight interval started with the server when run state allows).
+- Register the learning worker the same way the other Inngest crons are registered in `src/index.ts`. There is no skills-update worker to copy.
 - Suggested cadence: **every 6 hours** (laptop-friendly) OR daily cron — pick one and document it.
 - On each pass, if discovery finds a **new** skill id vs `state.json`, still just ensure VERSION + re-aggregate (no human step).
 - Do **not** block ticket processing if the learning pass fails; log and continue.
@@ -241,7 +245,7 @@ For each discovered skill folder:
 
 Do **not** rewrite `SKILL.md` bodies.
 
-Update `FACTORY_SKILL_IDS` only if you must — prefer discovery over that constant for the learning loop. Leave factory update cron on `FACTORY_SKILL_IDS` as-is.
+Discover skill folders. There is no `FACTORY_SKILL_IDS` list and no upstream update cron.
 
 ---
 

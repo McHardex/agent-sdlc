@@ -9,6 +9,7 @@ import {
   produceWayfinderRound,
   shouldSkipWayfinder,
 } from "../mattWayfinder.ts";
+import { recordSkillPoint, wayfinderPointResult } from "../skillProof.ts";
 import { extractDecisionAsk, ticketOneLiner } from "../needsYouAsk.ts";
 import { shouldSkipGrill } from "../ticketGrill.ts";
 import { formatDecisionAsk } from "../operatorNotify.ts";
@@ -105,12 +106,31 @@ export async function runWayfinderGate(input: {
   who: string;
   text: string;
 }): Promise<ProductGateBlock | null> {
-  if (shouldSkipWayfinder(input.text)) return null;
+  if (shouldSkipWayfinder(input.text)) {
+    await recordSkillPoint({
+      skill: "wayfinder",
+      pointId: "map-before-coding",
+      ticket: input.who,
+      missed: false,
+      note: "The map was already settled.",
+    });
+    return null;
+  }
 
   const map = await produceWayfinderRound({
     ticketText: input.text,
     conversation: input.text,
   });
+  const judged = wayfinderPointResult(map.summary, map.mapClear);
+  if (judged) {
+    await recordSkillPoint({
+      skill: "wayfinder",
+      pointId: "map-before-coding",
+      ticket: input.who,
+      missed: judged.missed,
+      note: judged.note,
+    });
+  }
   if (map.mapClear) return null;
 
   const detail = formatWayfinderAsk({

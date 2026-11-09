@@ -7,7 +7,7 @@ import {
   shouldSkipWayfinder,
   wayfinderSettledMarker,
 } from "../src/mattWayfinder.ts";
-import { skillPlaybookOrEmpty, FACTORY_SKILL_IDS } from "../src/skillPlaybooks.ts";
+import { skillPlaybookOrEmpty } from "../src/skillPlaybooks.ts";
 
 describe("matt skills helpers", () => {
   it("loads grilling playbook from disk", () => {
@@ -19,11 +19,6 @@ describe("matt skills helpers", () => {
     const body = skillPlaybookOrEmpty("matt-pocock-code-review");
     expect(body).toMatch(/Standards/i);
     expect(body).toMatch(/Spec/i);
-  });
-
-  it("tracks factory skill ids", () => {
-    expect(FACTORY_SKILL_IDS).toContain("matt-pocock-code-review");
-    expect(FACTORY_SKILL_IDS).not.toContain("archpresent");
   });
 
   it("formats grill round asks", () => {
