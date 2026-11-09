@@ -19,6 +19,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 
 ## Plug decisions (locked 2026-11-04)
 - Architecture = **ports** (Tracker / Coder / Notifier / CI / Memory). Vendors are adapters — not the product identity.
+- **ARMS** (2026-11-09) = conceptual grouping on top of ports, not a rename: **A**pplications (tools/ports), **R**outines (active + passive Inngest), **M**emory, **S**kills (context owners). Docs: [ARMS.md](ARMS.md), [architecture-onion.html](architecture-onion.html).
 - **Jira company:** do **not** require org API token. Use **Jira Automation (or similar) → POST our Ticket Intake webhook** with shared secret; scope = boards that enable the rule. Personal Atlassian API+JQL OK when you own the site.
 - **Slack company:** Slack **app + OAuth**; operator picks **channel or DM**. Incoming webhook URL = personal quick path only.
 - **Cloud Agent Coder:** `CloudAgentCoderPort` today = Cursor Cloud Agents; other hosted coder later. MCPs stay on the adapter (`resolveCloudAgentCoder.ts`, `cloudAgentCoder.ts`).
@@ -78,6 +79,7 @@ Always-on out-of-the-loop worker for work. You manage; it executes. Plugs are sw
 - (cleared) Telegram inbound — `startTelegramInbox` long-polls when notifier is Telegram (works on localhost; public webhook optional after host)
 
 ## Session log
+- 2026-11-09: Architecture docs reframed with **ARMS** (Applications · Routines · Memory · Skills) — product name unchanged; [ARMS.md](ARMS.md) + onion visual.
 - 2026-11-04: Detailed architecture inventory HTML (full feature map) beside high-level onion.
 - 2026-11-04: Ports-first docs — architecture-onion system diagram; README/MCP_AND_PLUGS agnostic; locked Jira Automation push + Slack OAuth; next = host.
 - 2026-11-05: Matt Pocock skills subset installed (grill, wayfinder, matt-pocock-code-review, improve-codebase-architecture); multi-round grill + wayfinder gate + Spec/Standards quality gate; archpresent removed.

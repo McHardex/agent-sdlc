@@ -9,9 +9,12 @@
 import { createServer } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { dataRoot } from "./workspacePaths.ts";
+import { ensureEnvDataLayout } from "./envData.ts";
 
 const port = Number(process.env.NOTIFY_SINK_PORT ?? 8788);
-const outFile = path.join(process.cwd(), ".data", "last-notify.json");
+await ensureEnvDataLayout();
+const outFile = path.join(dataRoot(), "last-notify.json");
 
 const server = createServer(async (req, res) => {
   if (req.method === "POST" && req.url === "/notify") {

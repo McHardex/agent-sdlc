@@ -6,6 +6,8 @@ You manage the factory. This app runs the line. A **Cloud Agent Coder** (the hos
 
 **Ports, not vendors.** Fixed roles (Tracker, Cloud Agent Coder, Notifier, CI, Memory). GitHub, Telegram, Slack, Jira, Cursor, and Judge plug in as adapters. **Gemini** is used only for optional voice STT on Telegram (`voiceStt.ts`), not as a generic port.
 
+**ARMS** is how we group those pieces when the factory starts to look like a thin agentic OS — not a rename: **A**pplications (tools/ports), **R**outines (active + passive workers), **M**emory, **S**kills (owners of context). See [docs/ARMS.md](docs/ARMS.md).
+
 ## Why this exists
 
 Agents scale with tokens. Your attention does not.
@@ -16,36 +18,35 @@ This app speeds up the busy work (ingest, queue, coding) and slows you down only
 
 ```mermaid
 flowchart LR
-  ch["Channels\nGitHub · Jira · Telegram · Slack"] -->|"ingest"| host["Host\nOCI + Cloudflare tunnel"]
-  host --> mgr["Manager\nExpress + Inngest"]
-  mgr --> judge["Judge"]
-  mgr --> mllm["Manager LLM"]
+  you(["You"]) --> mgr["Factory manager"]
+  mgr --> apps["Applications\nports · Judge · Manager LLM"]
+  mgr --> routines["Routines\nactive + passive"]
+  mgr --> memory["Memory"]
   mgr --> skills["Skills"]
-  mgr --> gemini["Gemini STT\nvoice notes"]
-  judge --> coder["Cloud Agent Coder"]
-  mllm --> coder
-  skills --> coder
-  coder --> pr(["Pull request"])
-  mgr --> you(["You"])
+  routines --> apps
+  skills --> apps
+  memory --> routines
+  apps --> pr(["Pull request"])
 ```
 
-*What each box is for (plain words):*
+*ARMS — plain words (full table in [docs/ARMS.md](docs/ARMS.md)):*
+
+| Letter | Part | What it does | You use it to… |
+|---|---|---|---|
+| **A** | **Applications** | Tools / ports that reach the outside world | Swap GitHub, Cursor, Telegram, Judge, Manager LLM behind contracts |
+| **R** | **Routines** | Active event workers and passive polls/crons | Run `ticket-run` / `pr-review`; keep intake, briefing, skills-update moving |
+| **M** | **Memory** | Durable job and seat state under `.data/` | Survive restarts without losing the line |
+| **S** | **Skills** | Playbooks that own context for a moment | **Grill** stress-tests plans; **Wayfinder** maps fog; Matt review gates quality |
+
+*Floor pieces that plug into ARMS:*
 
 | Part | What it does | You use it to… |
 |---|---|---|
 | **Channels** | Bring work and answers in/out | Connect GitHub Issues, optional Jira, Telegram/Slack |
 | **Ticket Intake** | Pulls new labeled tickets into the worker so coding can start | Accept webhooks, polls, and replies without babysitting |
 | **Host** | Keep the app online with HTTPS | Run 24/7 on Oracle; expose `https://agent…` via Cloudflare Tunnel |
-| **Manager** | Own the checklist and HTTP API | Run one control plane process (local or OCI) |
-| **Inngest** | Schedule workers and crons | Drive ticket/review jobs and backup polls |
-| **Judge** | Decide code / ask you / ignore | Avoid waking Cloud Agent Coder for noise |
-| **Manager LLM** | Local Cursor calls (tools off) | Plan stacks, run grill/quality-gate text, brief chat — *not* write product code |
-| **Skills** | Playbooks that slow foggy or stacked work | **Grill** relentlessly stress-tests a plan or idea. **Wayfinder** maps big foggy work as decision tickets until the way is clear. |
-| **Gemini STT** | Turn voice notes into text | Reply by voice on Telegram when a Google key is set |
 | **Cloud Agent Coder** | The hosted Cursor Cloud Agent that opens the pull request | Ship code via Cursor Cloud Agents (`CloudAgentCoderPort`, MCPs live here) |
-| **NotifierPort** | Ping you with a why | Get ready / needs-you / digest on Telegram or Slack |
-| **CiPort** | Read check results | Know if CI failed without owning runners |
-| **MemoryPort** | Save job and stack state | Survive restarts under `.data/` |
+| **Gemini STT** | Turn voice notes into text | Reply by voice on Telegram when a Google key is set |
 
 Detailed code path:
 
@@ -62,7 +63,7 @@ flowchart LR
   quality -->|"ok"| notify["NotifierPort"]
 ```
 
-Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [architecture-detailed.html](docs/architecture-detailed.html)
+ARMS prose: [docs/ARMS.md](docs/ARMS.md). Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [architecture-detailed.html](docs/architecture-detailed.html)
 
 ## One ticket
 

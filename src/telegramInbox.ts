@@ -12,6 +12,7 @@ import { processHumanReply } from "./processHumanReply.ts";
 import { resolveCloudAgentCoder } from "./resolveCloudAgentCoder.ts";
 import { setBriefThreadFocus } from "./briefThread.ts";
 import { decodeChoiceCallback } from "./telegramNotifier.ts";
+import { recordMessage } from "./messageJournal.ts";
 import { resolveTelegramMessageText } from "./telegramVoice.ts";
 import { log } from "./log.ts";
 import { tryAcquireTelegramInboxLock } from "./telegramInboxLock.ts";
@@ -181,6 +182,12 @@ export function startTelegramInbox(): void {
               continue;
             }
             try {
+              await recordMessage({
+                direction: "in",
+                via: "button",
+                text: decoded.value || decoded.kind,
+                ...(decoded.ticketId ? { ticketId: decoded.ticketId } : {}),
+              });
               if (decoded.kind === "type_more") {
                 // No second ping — the open needs_you message already asks for a reply.
                 // Just acknowledge the tap so Telegram stops the spinner.
@@ -240,10 +247,26 @@ export function startTelegramInbox(): void {
             });
             if (!resolved) continue;
 
+            await recordMessage({
+              direction: "in",
+              via: resolved.via,
+              text: resolved.text,
+            });
+
             if (resolved.via === "voice") {
               log.info("telegram-inbox", "Voice transcript ready", {
                 preview: resolved.text.slice(0, 120),
               });
+            }
+
+            const { handleProposalReply } = await import("./proposalReply.ts");
+            const decision = await handleProposalReply({
+              text: resolved.text,
+              notify: plugs.notifier,
+            });
+            if (decision.handled) {
+              log.info("telegram-inbox", "Handled improvement reply");
+              continue;
             }
 
             const result = await processHumanReply({

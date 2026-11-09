@@ -38,6 +38,7 @@ import {
 } from "./postPrAutomatedCap.ts";
 import { understandBriefChat } from "./briefChatUnderstand.ts";
 import { getSpendBreakdown } from "./budget.ts";
+import { AGENT_CAP_ASK, waiveCloudAgentCap } from "./cloudAgentLedger.ts";
 import { loadLastBrief } from "./lastBrief.ts";
 import { loadBriefThread } from "./briefThread.ts";
 import {
@@ -597,6 +598,10 @@ export async function processHumanReply(
   ]
     .filter(Boolean)
     .join("\n");
+
+  if (AGENT_CAP_ASK.test(priorDetail)) {
+    await waiveCloudAgentCap(ticketId);
+  }
 
   await input.memory.saveJob({
     eventId: `${eventId}-clear`,

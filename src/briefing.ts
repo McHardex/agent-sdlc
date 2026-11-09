@@ -24,6 +24,7 @@ import {
   saveLastBrief,
 } from "./lastBrief.ts";
 import { loadStackedPrManifest, stackedPrPositionLabel } from "./stackedPrs.ts";
+import { loadHealthState } from "./healthState.ts";
 import { log } from "./log.ts";
 import { isRealTicket } from "./factoryStatus.ts";
 import {
@@ -115,12 +116,24 @@ export async function sendMorningBriefing({
   const doNowCount = needsYou.length + paused.length;
   const laterCount = running.length + queued.length + digests.length;
 
-  const glance = [
+  const glanceLines = [
     section("At a glance"),
     bullet(`Do now: ${bold(String(doNowCount))}`),
     bullet(`Review when ready: ${bold(String(ready.length))}`),
     bullet(`Later / in flight: ${bold(String(laterCount))}`),
-  ].join("\n");
+  ];
+  try {
+    const night = (await loadHealthState()).nights[0];
+    if (night) {
+      const mark = night.ok ? "green" : `red (${night.failed.join(", ") || "failed"})`;
+      glanceLines.push(bullet(`Health: ${bold(mark)}`));
+    }
+  } catch (error) {
+    log.warn("briefing", "Health line skipped", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const glance = glanceLines.join("\n");
 
   // Glance → spend → start here first, so the action survives even when
   // Telegram splits a long review list across follow-up messages.

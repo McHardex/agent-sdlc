@@ -41,10 +41,11 @@ repository: "McHardex/agent-sdlc"
 
 ## Authoritative reads
 1. [CONTINUITY.md](CONTINUITY.md) — phase / next
-2. [HOSTING.md](HOSTING.md) — OCI + Cloudflare checklist
-3. [MCP_AND_PLUGS.md](MCP_AND_PLUGS.md) — ports vs adapters
-4. [HOW_TO_RUN.md](HOW_TO_RUN.md) — local run
-5. `src/plugs.ts`, `src/runJob.ts`, `src/cloudAgentCoder.ts`
+2. [ARMS.md](ARMS.md) — Applications · Routines · Memory · Skills (grouping, not a rename)
+3. [HOSTING.md](HOSTING.md) — OCI + Cloudflare checklist
+4. [MCP_AND_PLUGS.md](MCP_AND_PLUGS.md) — ports vs adapters
+5. [HOW_TO_RUN.md](HOW_TO_RUN.md) — local run
+6. `src/plugs.ts`, `src/runJob.ts`, `src/cloudAgentCoder.ts`
 
 ## Next
 1. Confirm `https://agent.sinmisola.nl` after Cloudflare NS are Active.

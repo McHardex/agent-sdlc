@@ -1,4 +1,6 @@
 import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import { serve } from "inngest/express";
 import { inngest } from "./client.ts";
@@ -7,6 +9,8 @@ import { morningBriefing } from "./briefingWorker.ts";
 import { ticketIntakeWorker } from "./ticketIntakeWorker.ts";
 import { reviewWatchWorker } from "./reviewWatchWorker.ts";
 import { skillsUpdateWorker } from "./skillsUpdateWorker.ts";
+import { healthWorker } from "./healthWorker.ts";
+import { improvementWorker } from "./improvementWorker.ts";
 import { describePlugs } from "./plugs.ts";
 import { mountOperatorRoutes } from "./operatorApi.ts";
 import {
@@ -20,12 +24,21 @@ import {
 } from "./workspace.ts";
 import { startTelegramInbox } from "./telegramInbox.ts";
 import { log } from "./log.ts";
+import { dataRoot, runtimeEnv } from "./workspacePaths.ts";
 
 const app = express();
 
 app.use(express.json());
 
 mountOperatorRoutes(app);
+
+const vendorRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules");
+app.get("/vendor/echarts.min.js", (_req, res) => {
+  res.type("js").sendFile(path.join(vendorRoot, "echarts", "dist", "echarts.min.js"));
+});
+app.get("/vendor/echarts-gl.min.js", (_req, res) => {
+  res.type("js").sendFile(path.join(vendorRoot, "echarts-gl", "dist", "echarts-gl.min.js"));
+});
 
 app.use(
   "/api/inngest",
@@ -38,6 +51,8 @@ app.use(
       ticketIntakeWorker,
       reviewWatchWorker,
       skillsUpdateWorker,
+      healthWorker,
+      improvementWorker,
     ],
   }),
 );
@@ -57,6 +72,8 @@ async function boot() {
       const plugs = await describePlugs();
       const hostLabel = isLoopbackHost(HOST) ? "localhost" : HOST;
       log.info("boot", "Control plane is up", {
+        env: runtimeEnv(),
+        data: dataRoot(),
         host: HOST,
         port: PORT,
         operator: `http://${hostLabel}:${PORT}/`,

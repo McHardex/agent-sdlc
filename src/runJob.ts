@@ -304,6 +304,7 @@ async function runJobBody(input: RunJobInput): Promise<{
     text,
     notifyPriority,
     judge,
+    ...(ticketId ? { ticketId } : {}),
   });
 
   // Claim before side effects so a parallel twin sees "running" in memory.

@@ -3,6 +3,7 @@
  * Auth: JUDGE_API_KEY from the TypeSafe console → POST https://api.typesafe.ai/v1/systemone
  */
 import { recordTypesafeSpend } from "./budget.ts";
+import { catalogChoiceKey } from "./coderModelCatalog.ts";
 import { getJudgeSpendTicketId } from "./judgeSpendContext.ts";
 import { log } from "./log.ts";
 import type { Classification, ClassifyContext, Priority } from "./ports.ts";
@@ -557,7 +558,50 @@ export function createTypeSafeJudge({
       priority,
       allowlist,
       defaultBand,
+      catalog,
+      history,
     }): Promise<CoderModelChoice> {
+      if (catalog && catalog.length > 1) {
+        const byKey = new Map(catalog.map((o) => [catalogChoiceKey(o.modelId), o]));
+        const criteria: Record<string, string> = {};
+        for (const [key, o] of byKey) {
+          criteria[key] = `${o.modelId} (cost ${o.costTier}/5): ${o.bestFor}`;
+        }
+        const result = await callSystemOne({
+          model,
+          state: {
+            role: "manager_coder_model_pick",
+            text,
+            priority: priority ?? null,
+            earlierRunsOnThisTicket: history?.length ? history : null,
+            guidance: [
+              "Pick the model whose strengths fit this ticket best, then prefer lower cost among equally good fits.",
+              "Cost is per agent minute; a cheap model that fails and reruns costs more than the right model once.",
+              "If an earlier run on this ticket failed or was unusable, move up to a more capable model instead of repeating it.",
+              "A model described as outside the subscription bills on top of the plan. Do not pick it for a first attempt.",
+            ].join(" "),
+          },
+          questions: {
+            model: {
+              type: "choice",
+              instructions: "Which coder model should run this ticket?",
+              criteria,
+            },
+          },
+        });
+        const picked = byKey.get(result.answers.model?.choice ?? "");
+        const fallback =
+          catalog.find((o) => o.band === defaultBand) ?? catalog[0]!;
+        const choice = picked ?? fallback;
+        return {
+          band: choice.band,
+          modelId: choice.modelId,
+          reason: picked
+            ? `judge:model:${choice.modelId}`
+            : `judge:model-fallback:${choice.modelId}`,
+        };
+      }
+
       const available = (
         Object.entries(allowlist) as Array<[CoderModelBand, string]>
       ).filter(([, id]) => Boolean(id?.trim()));

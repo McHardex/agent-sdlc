@@ -23,6 +23,7 @@ import {
   normalizeWorkspaceFromRaw,
   type WorkspaceConfigRaw,
 } from "./workspaceMigrate.ts";
+import { ensureEnvDataLayout } from "./envData.ts";
 import {
   activePath,
   dataRoot,
@@ -126,6 +127,7 @@ async function readActiveRaw(): Promise<ActiveState | null> {
 }
 
 export async function ensureDefaultWorkspace(): Promise<WorkspaceConfig> {
+  await ensureEnvDataLayout();
   await ensureDirs();
   const existing = await listWorkspaces();
   if (existing.length > 0) {

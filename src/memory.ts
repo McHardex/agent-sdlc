@@ -10,6 +10,7 @@ import { isENOENT } from "./fsErrors.ts";
 import { writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
 import { POST_PR_AUTO_EVENT_PREFIX } from "./postPrAutomatedCap.ts";
+import { recordJournal, stageForJobStatus } from "./journal.ts";
 
 async function jobsFile(): Promise<string> {
   const { workspaceId } = await getActive();
@@ -199,6 +200,18 @@ export const memory: MemoryPort = {
       jobs.push(normalized);
     }
     await saveAll(jobs);
+    const stage = stageForJobStatus(normalized.status);
+    await recordJournal({
+      kind: "job_status",
+      at: normalized.createdAt,
+      ...(normalized.ticketId ? { ticketId: normalized.ticketId } : {}),
+      ...(stage ? { stage } : {}),
+      fields: {
+        status: normalized.status,
+        ...(normalized.modelId ? { modelId: normalized.modelId } : {}),
+        ...(normalized.agentId ? { agentId: normalized.agentId } : {}),
+      },
+    });
   },
   async listJobs() {
     return load();

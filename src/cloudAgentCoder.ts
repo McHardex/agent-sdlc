@@ -14,6 +14,14 @@ import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
 import { createPullRequest } from "./githubDeskOps.ts";
 import { log } from "./log.ts";
+import { unarchiveCloudAgent } from "./cloudAgentPrune.ts";
+import {
+  assertCanStartCloudAgent,
+  assertCodingTask,
+  loadCloudAgentLedger,
+  recordCloudAgentStart,
+  ticketForAgentFromLedger,
+} from "./cloudAgentLedger.ts";
 import {
   prBodyHasHeavyMattVerification,
   type VerifyBand,
@@ -742,6 +750,14 @@ async function openPullRequestAfterHeavyMatt(input: {
   });
 }
 
+/** `owner/repo#N: …` so the spend meter can attribute runs from the agent list. */
+function agentName(text: string, ticketId?: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const named =
+    ticketId && !flat.startsWith(ticketId) ? `${ticketId}: ${flat}` : flat;
+  return named.slice(0, 100);
+}
+
 export const cloudAgentCoder: CloudAgentCoderPort = {
   async startTask({
     repoUrl,
@@ -750,7 +766,10 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     mode = "agent",
     startingRef: startingRefOverride,
     verifyBand,
+    ticketId,
   }) {
+    assertCodingTask(task);
+    if (ticketId) await assertCanStartCloudAgent(ticketId);
     const url = normalizeRepoUrl(repoUrl);
     const startingRef =
       startingRefOverride?.trim() || (await resolveStartingRef(url));
@@ -780,7 +799,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
         autoCreatePR,
         skipReviewerRequest: true,
         mode: planFirst ? "plan" : "agent",
-        name: task.replace(/\s+/g, " ").slice(0, 100),
+        name: agentName(task, ticketId),
         ...modelPayload(modelId),
       }),
     });
@@ -792,6 +811,13 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     }
 
     const created = (await createRes.json()) as CreateAgentResponse;
+    if (ticketId) {
+      await recordCloudAgentStart({
+        ticketId,
+        agentId: created.agent.id,
+        reason: "start",
+      });
+    }
     log.info("coder", "Cloud coder is running", {
       agentId: created.agent.id,
       url: created.agent.url ?? null,
@@ -920,6 +946,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     prUrl,
     modelId,
     mode,
+    ticketId,
   }) {
     const url = normalizeRepoUrl(repoUrl);
     const promptText = [
@@ -951,15 +978,66 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       });
       if (!followRes.ok) {
         const errText = await followRes.text();
-        // Archived agents cannot take another run — start a fresh one on the branch.
+        // Archived agents cannot take another run. Unarchive and stay on the
+        // same agent; a new agent is only the last resort (and counts on the cap).
         if (
           followRes.status === 409 &&
           /agent_archived|archived/i.test(errText)
         ) {
+          try {
+            await unarchiveCloudAgent({ agentId });
+            const retry = await cursorFetch(`/agents/${agentId}/runs`, {
+              method: "POST",
+              body: JSON.stringify({
+                prompt: { text: promptText },
+                ...(mode ? { mode } : {}),
+                ...modelPayload(modelId),
+              }),
+            });
+            if (retry.ok) {
+              log.info("coder", "Unarchived the agent and continued on it", {
+                agentId,
+              });
+              const created = (await retry.json()) as { run: { id: string } };
+              const waited = await waitForRun({
+                agentId,
+                runId: created.run.id,
+                needPr: false,
+              });
+              return {
+                pushed: true as const,
+                ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+                ...(waited.prUrl ? { prUrl: waited.prUrl } : {}),
+                ...(waited.branch ? { branch: waited.branch } : {}),
+              };
+            }
+            const retryText = await retry.text();
+            if (
+              !(retry.status === 409 && /agent_archived|archived/i.test(retryText))
+            ) {
+              throw new Error(
+                `Cloud Agent follow-up failed: ${retry.status} ${retryText}`,
+              );
+            }
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message.startsWith("Cloud Agent follow-up failed")
+            ) {
+              throw error;
+            }
+            log.warn("coder", "Could not unarchive the agent", {
+              agentId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
           log.warn("coder", "Agent archived — starting a fresh follow-up agent", {
             agentId,
             branch,
           });
+          const owner =
+            ticketId ??
+            ticketForAgentFromLedger(await loadCloudAgentLedger(), agentId);
           return cloudAgentCoder.followUp({
             repoUrl,
             branch,
@@ -967,6 +1045,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
             ...(prUrl ? { prUrl } : {}),
             ...(modelId ? { modelId } : {}),
             ...(mode ? { mode } : {}),
+            ...(owner ? { ticketId: owner } : {}),
           });
         }
         throw new Error(
@@ -991,6 +1070,13 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       };
     }
 
+    if (ticketId) {
+      await assertCanStartCloudAgent(ticketId);
+    } else {
+      log.warn("coder", "Fresh follow-up agent has no ticket — cap not enforced", {
+        branch,
+      });
+    }
     const createRes = await cursorFetch("/agents", {
       method: "POST",
       body: JSON.stringify({
@@ -1001,7 +1087,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
         workOnCurrentBranch: !prUrl,
         autoCreatePR: false,
         skipReviewerRequest: true,
-        name: `follow-up ${branch}`.slice(0, 100),
+        name: agentName(`follow-up ${branch}`, ticketId),
         ...(mode ? { mode } : {}),
         ...modelPayload(modelId),
       }),
@@ -1014,6 +1100,13 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     }
 
     const created = (await createRes.json()) as CreateAgentResponse;
+    if (ticketId) {
+      await recordCloudAgentStart({
+        ticketId,
+        agentId: created.agent.id,
+        reason: "fresh_follow_up",
+      });
+    }
     log.info("coder", "Follow-up started with a new agent", {
       agentId: created.agent.id,
     });

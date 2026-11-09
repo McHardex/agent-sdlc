@@ -960,6 +960,185 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     align-items: center;
     margin-top: 0.35rem;
   }
+  .tabs {
+    display: flex;
+    gap: 0.35rem;
+    margin: 1.15rem 0 0.2rem;
+  }
+  .tab {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 0.32rem 0.85rem;
+    font: 600 0.9rem var(--font);
+    cursor: pointer;
+  }
+  .tab.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .env-chip {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    padding: 0.16rem 0.48rem;
+    border: 1px solid var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .env-chip.production {
+    border-color: var(--pause-line);
+    background: var(--pause-soft);
+    color: var(--pause);
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.2rem, 1fr));
+    gap: 0.55rem;
+    margin: 0.8rem 0 1.1rem;
+  }
+  .tile {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.7rem 0.8rem;
+    box-shadow: var(--shadow);
+  }
+  .tile .n {
+    font-family: var(--mono);
+    font-size: 1.28rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+  .tile .l { color: var(--muted); font-size: 0.76rem; margin-top: 0.12rem; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 8.6rem 1fr auto;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.32rem 0;
+    font-size: 0.84rem;
+  }
+  .bar { height: 0.5rem; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .bar-row.is-bottleneck .bar > span { background: var(--warn); }
+  .bar-row .meta { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+  .trend {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+    height: 7.2rem;
+    margin-top: 0.6rem;
+  }
+  .trend .col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.2rem;
+    height: 100%;
+  }
+  .trend .col i {
+    display: block;
+    width: 100%;
+    max-width: 2.2rem;
+    background: var(--accent);
+    border-radius: 4px 4px 0 0;
+    min-height: 2px;
+  }
+  .trend .col em {
+    font-style: normal;
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    color: var(--muted);
+  }
+  .usage-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .usage-head h2 { margin-bottom: 0; }
+  .usage-range { display: flex; gap: 0.3rem; }
+  .usage-range button {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 0.22rem 0.65rem;
+    font: 600 0.8rem var(--font);
+    cursor: pointer;
+  }
+  .usage-range button.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .face-rail { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.15rem 0 0.55rem; }
+  .face-rail button {
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 0.22rem 0.7rem;
+    font: 600 0.8rem var(--font);
+    cursor: pointer;
+  }
+  .face-rail button.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .usage-chart {
+    height: 480px;
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .front-plane { min-height: 3rem; margin-top: 0.75rem; }
+  .front-plane h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .mark-value {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .proposal-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .fact {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.28rem 0;
+    border-top: 1px solid var(--line);
+    font-size: 0.82rem;
+  }
+  .fact b { font-weight: 600; }
+  .proposal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.75rem;
+  }
+  .proposal-card { padding: 0.85rem 0.95rem; display: flex; flex-direction: column; gap: 0.35rem; }
+  .proposal-card h3 { margin: 0; font-size: 1rem; }
+  .proposal-card .env {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .proposal-card .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
+  .proposal-card.is-settled { opacity: 0.72; }
+  #improveCopy {
+    width: 100%;
+    margin-top: 0.75rem;
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    color: var(--ink);
+  }
 </style>
 </head>
 <body>
@@ -972,9 +1151,16 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   </div>
   <p class="lede">Finds labeled tickets, decides what is safe to build, has coding agents open pull requests, and messages you only when a real decision needs you.</p>
 
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" class="tab is-on" id="tabDeskBtn">Desk</button>
+    <button type="button" class="tab" id="tabUsageBtn">Usage</button>
+    <button type="button" class="tab" id="tabImproveBtn">Improvements</button>
+  </nav>
+  <div id="panelDesk">
   <div class="control">
     <div class="control-top">
       <span id="runState" class="state stopped">stopped</span>
+      <span id="runtimeEnv" class="env-chip" hidden>dev</span>
       <span id="wsName" class="profile-name"></span>
       <div class="actions">
         <button type="button" class="go" id="btnStart">Start</button>
@@ -1151,7 +1337,41 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
       <div id="settingsMsg" class="msg"></div>
     </form>
   </section>
+  </div>
+  <div id="panelUsage" hidden>
+  <section class="usage-page">
+    <div class="usage-head">
+      <h2>Usage</h2>
+      <div class="usage-range" role="group" aria-label="Window">
+        <button type="button" id="usageDay1" data-days="1">24h</button>
+        <button type="button" id="usageDay7" data-days="7" class="is-on">7 days</button>
+      </div>
+    </div>
+    <p id="usageNote" class="why"></p>
+    <div class="face-rail" role="tablist" aria-label="Chart axis">
+      <button type="button" id="faceTicket" class="is-on">Tickets</button>
+      <button type="button" id="faceTool">Tools</button>
+      <button type="button" id="faceStage">Time in stage</button>
+      <button type="button" id="faceModel">Models</button>
+      <button type="button" id="faceRoute">Jev routing</button>
+      <button type="button" id="faceOutcome">Outcomes</button>
+    </div>
+    <div id="usageChart" class="usage-chart" aria-label="Three-dimensional spend chart. Drag to turn, scroll to zoom, click a bar for the rows."></div>
+    <div id="usageFront" class="front-plane"></div>
+  </section>
+  </div>
+  <div id="panelImprove" hidden>
+  <section class="usage-page">
+    <h2>Improvements</h2>
+    <p id="improveNote" class="why"></p>
+    <div id="improveGrid" class="proposal-grid"></div>
+    <textarea id="improveCopy" hidden readonly rows="6"></textarea>
+    <div id="improveMsg" class="msg"></div>
+  </section>
+  </div>
 </main>
+<script src="/vendor/echarts.min.js"></script>
+<script src="/vendor/echarts-gl.min.js"></script>
 <script>
 async function api(path, opts) {
   const res = await fetch(path, {
@@ -1817,6 +2037,12 @@ function renderStatus(data, opts = {}) {
   badge.textContent = st;
   badge.className = "state " + st;
   document.getElementById("wsName").textContent = data.workspace.name;
+  const envEl = document.getElementById("runtimeEnv");
+  if (envEl && data.runtimeEnv) {
+    envEl.hidden = false;
+    envEl.textContent = data.runtimeEnv;
+    envEl.className = "env-chip " + data.runtimeEnv;
+  }
   const p = data.plugs;
   const rows = [
     ["Tickets from", p.tickets, "Repos you chose to watch, and the issue label intake looks for there. Connecting a repo does not mean it already has labeled issues."],
@@ -2142,6 +2368,698 @@ document.getElementById("btnArchiveAll").onclick = async () => {
 
 refresh().catch((e) => setMsg("runMsg", e.message, false));
 setInterval(() => refresh().catch(() => {}), 15000);
+
+function usd(n) {
+  var v = Number(n || 0);
+  if (v !== 0 && Math.abs(v) < 0.01) return "$" + v.toFixed(4);
+  return "$" + v.toFixed(v >= 10 ? 0 : 2);
+}
+function dur(ms) {
+  if (ms == null) return "—";
+  var m = Math.max(0, Math.round(ms / 60000));
+  if (m < 60) return m + "m";
+  return Math.floor(m / 60) + "h " + (m % 60) + "m";
+}
+var FACT_LABEL = {
+  coder_run: "Cloud Agent run",
+  coder_start: "Agent started",
+  job_status: "Ticket update",
+};
+var STAGE_LABEL = {
+  intake: "Intake",
+  classify: "Classify",
+  waiting_on_you: "Waiting on you",
+  seat_wait: "Waiting for a seat",
+  coding: "Coding",
+  pr_checks: "PR checks",
+  ready: "Ready for you",
+  post_pr: "After the PR",
+};
+var usageDays = 7;
+var usageData = null;
+var improveData = null;
+var usagePick = null;
+var usageChart = null;
+var usageChartKind = "";
+var usageCube = null;
+var usageMix = [];
+var usageFace = "ticket";
+
+function el(tag, className, text) {
+  var node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+function shortId(id) {
+  var i = id.lastIndexOf("/");
+  return i >= 0 ? id.slice(i + 1) : id;
+}
+function rowMatches(f, rowKey) {
+  if (usageFace === "ticket") {
+    if (rowKey === "__untagged__") return !f.ticketId && f.kind === "coder_run";
+    return f.ticketId === rowKey;
+  }
+  if (usageFace === "stage") return f.stage === rowKey;
+  if (rowKey === "Judge") return f.kind.indexOf("judge") === 0;
+  return f.kind.indexOf("coder") === 0;
+}
+function factsFor(day, rowKey) {
+  return (usageData.facts || []).filter(function (f) {
+    if (day && f.at.slice(0, 10) !== day) return false;
+    return rowMatches(f, rowKey);
+  });
+}
+function buildCube() {
+  var data = usageData;
+  var days = data.trend.map(function (d) { return d.day; });
+  var rows = [];
+  if (usageFace === "ticket") {
+    data.byTicket.forEach(function (t) {
+      rows.push({ key: t.ticketId, label: shortId(t.ticketId), total: t.usd });
+    });
+    data.facts.forEach(function (f) {
+      if (!f.ticketId || rows.some(function (r) { return r.key === f.ticketId; })) return;
+      rows.push({ key: f.ticketId, label: shortId(f.ticketId), total: 0 });
+    });
+    if (data.facts.some(function (f) { return f.kind === "coder_run" && !f.ticketId && f.usd; })) {
+      rows.push({ key: "__untagged__", label: "Untagged", total: 0 });
+    }
+  } else if (usageFace === "tool") {
+    data.tools.forEach(function (t) {
+      rows.push({ key: t.name, label: t.name, total: t.name === "Judge" ? 0 : t.costUsd });
+    });
+  }
+  var bars = [];
+  var untimed = false;
+  rows.forEach(function (row, yi) {
+    var placed = 0;
+    days.forEach(function (day, xi) {
+      var matched = factsFor(day, row.key);
+      var value = matched.reduce(function (sum, f) { return sum + (f.usd || 0); }, 0);
+      if (value > 0) {
+        bars.push({ value: [xi, yi, value], day: day, rowKey: row.key });
+        placed += value;
+      }
+    });
+    if (usageFace === "ticket" && placed === 0 && row.total > 0) {
+      untimed = true;
+      bars.push({
+        value: [days.length, yi, row.total],
+        day: "",
+        rowKey: row.key,
+        untimed: true,
+      });
+    }
+  });
+  return { days: untimed ? days.concat(["recorded"]) : days, rows: rows, bars: bars };
+}
+function barValueText(n) {
+  return usd(n);
+}
+function paintFact(box, f) {
+  var line = el("div", "fact");
+  var left = el("span");
+  var who = el("b", "", f.ticketId || FACT_LABEL[f.kind] || f.kind);
+  left.appendChild(who);
+  left.appendChild(document.createTextNode(" " + (f.status || f.reason || "")));
+  line.appendChild(left);
+  var bits = [f.at.slice(5, 16).replace("T", " ")];
+  if (f.usd) bits.push(usd(f.usd));
+  if (f.minutes) bits.push(f.minutes + "m");
+  if (f.modelId) bits.push(f.modelId);
+  line.appendChild(el("span", "mark-value", bits.join(" · ")));
+  box.appendChild(line);
+}
+function ensureChart(kind) {
+  var node = document.getElementById("usageChart");
+  if (usageChart && usageChartKind !== kind) {
+    usageChart.dispose();
+    usageChart = null;
+  }
+  usageChartKind = kind;
+  usageChart = usageChart || echarts.init(node);
+  return usageChart;
+}
+function paintFront() {
+  var box = document.getElementById("usageFront");
+  box.innerHTML = "";
+  if (!usageData) return;
+  if (!usagePick) {
+    if (usageFace === "stage") {
+      var bn = usageData.bottleneck;
+      var o = usageData.outcomes || {};
+      var w = usageData.waste || {};
+      var line = "Started " + (o.ticketsStarted || 0) + ", finished " + (o.ticketsFinished || 0) + ".";
+      if (o.needsYouStops) line += " Stopped for you " + o.needsYouStops + " times.";
+      if (w.extraAgents) line += " " + w.extraAgents + " extra agents.";
+      line += bn
+        ? " " + (STAGE_LABEL[bn.stage] || bn.stage) + " is where tickets are waiting. Click a step to see them."
+        : " No ticket has moved through these steps in this window. A run can still cost money without being tied to a ticket.";
+      box.appendChild(el("p", "why", line));
+    } else if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
+      box.appendChild(el("p", "why", mixCaption()));
+    } else {
+      box.appendChild(el("p", "why", "Drag to turn the chart. Scroll to zoom. Click a bar to read the rows behind that day and ticket."));
+    }
+    return;
+  }
+  if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
+    var picked = (usageMix || []).filter(function (r) { return r.key === usagePick.rowKey; })[0];
+    if (!picked) return;
+    box.appendChild(el("h3", "", picked.label));
+    box.appendChild(el("p", "why", picked.note));
+    var mixFacts = factsFor("", picked.key).filter(function (f) {
+      if (usageFace === "model") return f.modelId === picked.key;
+      if (usageFace === "route" && picked.by === "model") {
+        return f.kind === "coder_model" && (f.modelId || "account default") === picked.modelId && f.reason === picked.reason;
+      }
+      if (usageFace === "route") return f.reason === picked.key;
+      return false;
+    });
+    mixFacts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
+    return;
+  }
+  if (usageFace === "stage") {
+    var stage = (usageData.stages || []).filter(function (s) { return s.stage === usagePick.rowKey; })[0];
+    if (!stage) return;
+    box.appendChild(el("h3", "", STAGE_LABEL[stage.stage] || stage.stage));
+    var summary = dur(stage.waitMs) + " waiting · " + stage.entered + " entered";
+    if (stage.failures) summary += " · " + stage.failures + " failed";
+    box.appendChild(el("p", "why", summary));
+    var stageFacts = factsFor("", stage.stage);
+    if (!stageFacts.length) {
+      box.appendChild(el("p", "why", stage.entered ? "No journal rows for this step." : "Nothing has entered this step."));
+      return;
+    }
+    stageFacts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
+    return;
+  }
+  var row = (usageCube.rows || []).filter(function (r) { return r.key === usagePick.rowKey; })[0];
+  box.appendChild(el("h3", "", (row ? row.label : usagePick.rowKey) + (usagePick.day ? " · " + usagePick.day : "")));
+  if (usagePick.untimed && row) {
+    box.appendChild(el("p", "why", usd(row.total) + " is recorded on this ticket. The journal has no day for it, so the bar sits under recorded."));
+  }
+  var facts = factsFor(usagePick.untimed ? "" : usagePick.day, usagePick.rowKey);
+  if (!facts.length) {
+    if (!usagePick.untimed) box.appendChild(el("p", "why", "No rows for this bar."));
+    return;
+  }
+  facts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
+}
+function reasonLabel(reason) {
+  if (reason === "start") return "First agent";
+  if (reason === "fresh_follow_up") return "New agent after the last one was archived";
+  if (reason === "cursor-account-default") return "Cursor account default";
+  if (reason.indexOf("judge:model-fallback:") === 0) return "Jev fell back to this model";
+  if (reason.indexOf("judge:model:") === 0) return "Jev picked this model";
+  if (reason.indexOf("judge:") === 0) return "Jev chose the " + reason.slice(6) + " band";
+  return reason;
+}
+function mixCaption() {
+  var o = usageData.outcomes || {};
+  var w = usageData.waste || {};
+  if (usageFace === "model") {
+    var share = usageData.tiles.cheapestShare == null ? "" : " " + Math.round(usageData.tiles.cheapestShare * 100) + "% of picks were a cheap model.";
+    return "Each bar is a coder model Jev can choose. The label is picks and dollars." + share;
+  }
+  if (usageFace === "route") return "Each bar is a model Jev chose, or why a new Cloud Agent was started. Click a bar for the picks.";
+  var time = o.medianTimeToPrMs == null ? "no pull request yet" : dur(o.medianTimeToPrMs) + " median to a pull request";
+  var cost = o.costPerFinishedUsd == null ? "no finished ticket" : usd(o.costPerFinishedUsd) + " per finished ticket";
+  var agents = o.agentsPerTicket == null ? "" : " " + o.agentsPerTicket + " agents per ticket.";
+  return "Started against finished, plus the waste around them. " + time + ". " + cost + "." + agents + (w.unfinishedCostUsd ? " Unfinished spend " + usd(w.unfinishedCostUsd) + "." : "");
+}
+function mixRows() {
+  if (usageFace === "model") {
+    var hasUsd = (usageData.modelMix || []).some(function (r) { return r.usd > 0; });
+    return {
+      xName: hasUsd ? "USD" : "Picks",
+      rows: (usageData.modelMix || []).map(function (r) {
+        return {
+          key: r.modelId,
+          label: r.modelId,
+          value: hasUsd ? r.usd : r.calls,
+          by: "model",
+          note: r.calls + (r.calls === 1 ? " pick" : " picks") + " · " + usd(r.usd),
+        };
+      }),
+    };
+  }
+  if (usageFace === "route") {
+    var routed = usageData.routing || [];
+    if (routed.length) {
+      return {
+        xName: "Picks",
+        rows: routed.map(function (r) {
+          return {
+            key: r.modelId + "\\n" + r.reason,
+            label: r.modelId,
+            value: r.count,
+            by: "model",
+            modelId: r.modelId,
+            reason: r.reason,
+            note: r.count + (r.count === 1 ? " pick" : " picks") + " · " + reasonLabel(r.reason) + (r.band ? " · " + r.band : ""),
+          };
+        }),
+      };
+    }
+    return {
+      xName: "Starts",
+      rows: (usageData.byReason || []).map(function (r) {
+        return { key: r.reason, label: reasonLabel(r.reason), value: r.count, by: "reason", note: r.count + (r.count === 1 ? " start" : " starts") };
+      }),
+    };
+  }
+  var o = usageData.outcomes || {};
+  var w = usageData.waste || {};
+  return {
+    xName: "Count",
+    rows: [
+      { key: "started", label: "Started", value: o.ticketsStarted || 0, by: "outcome", note: "Tickets that entered coding or a seat." },
+      { key: "finished", label: "Finished", value: o.ticketsFinished || 0, by: "outcome", note: "Tickets that opened or closed a pull request." },
+      { key: "needs_you", label: "Stopped for you", value: o.needsYouStops || 0, by: "outcome", note: "Times a ticket paused because it needed you." },
+      { key: "extra", label: "Extra agents", value: w.extraAgents || 0, by: "outcome", note: "Agents beyond the first one on a ticket." },
+      { key: "no_pr", label: "No pull request", value: w.ticketsWithoutPr || 0, by: "outcome", note: "Tickets that started an agent and have not opened a pull request." },
+    ],
+  };
+}
+function paintMixChart() {
+  var chart = ensureChart("2d");
+  var spec = mixRows();
+  usageMix = spec.rows;
+  chart.setOption({
+    backgroundColor: "transparent",
+    grid: { left: 148, right: 64, top: 16, bottom: 36 },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: function (items) {
+        var row = spec.rows[items[0].dataIndex];
+        return row ? row.label + "<br>" + row.note : "";
+      },
+    },
+    xAxis: {
+      type: "value",
+      name: spec.xName,
+      min: 0,
+      axisLabel: { color: "#667084", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
+      nameTextStyle: { color: "#667084", fontFamily: "Outfit, sans-serif" },
+      splitLine: { lineStyle: { color: "#e3e6ec" } },
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: spec.rows.length ? spec.rows.map(function (r) { return r.label; }) : ["—"],
+      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 13, width: 132, overflow: "truncate" },
+      axisTick: { show: false },
+      axisLine: { show: false },
+    },
+    graphic: spec.rows.length ? [] : [{
+      type: "text",
+      left: "center",
+      top: "middle",
+      style: { text: "Nothing recorded in this window yet.", fill: "#667084", font: "15px Outfit, sans-serif" },
+    }],
+    series: spec.rows.length ? [{
+      type: "bar",
+      barWidth: 16,
+      data: spec.rows.map(function (r) {
+        return { value: r.value, itemStyle: { color: "#0f766e", borderRadius: [0, 4, 4, 0] } };
+      }),
+      label: {
+        show: true,
+        position: "right",
+        color: "#2a2f3a",
+        fontFamily: "IBM Plex Mono, monospace",
+        fontSize: 12,
+        formatter: function (p) {
+          var row = spec.rows[p.dataIndex];
+          if (!row) return "";
+          return spec.xName === "USD" ? usd(row.value) : String(row.value);
+        },
+      },
+    }] : [],
+  }, true);
+  chart.off("click");
+  chart.on("click", function (params) {
+    var row = spec.rows[params.dataIndex];
+    if (!row) return;
+    usagePick = { day: "", rowKey: row.key, untimed: false };
+    paintFront();
+  });
+  chart.resize();
+}
+function paintStageChart() {
+  var chart = ensureChart("2d");
+  var stages = usageData.stages || [];
+  var bottleneck = usageData.bottleneck && usageData.bottleneck.stage;
+  chart.setOption({
+    backgroundColor: "transparent",
+    grid: { left: 148, right: 130, top: 16, bottom: 36 },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: function (items) {
+        var s = stages[items[0].dataIndex];
+        if (!s) return "";
+        var text = (STAGE_LABEL[s.stage] || s.stage) + "<br>" + dur(s.waitMs) + " waiting<br>" + s.entered + " entered";
+        if (s.failures) text += "<br>" + s.failures + " failed";
+        return text;
+      },
+    },
+    xAxis: {
+      type: "value",
+      name: "Minutes waiting",
+      min: 0,
+      axisLabel: { color: "#667084", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
+      nameTextStyle: { color: "#667084", fontFamily: "Outfit, sans-serif" },
+      splitLine: { lineStyle: { color: "#e3e6ec" } },
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: stages.map(function (s) { return STAGE_LABEL[s.stage] || s.stage; }),
+      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 13 },
+      axisTick: { show: false },
+      axisLine: { show: false },
+    },
+    series: [{
+      type: "bar",
+      barWidth: 16,
+      data: stages.map(function (s) {
+        return {
+          value: Math.round(s.waitMs / 60000),
+          itemStyle: { color: s.stage === bottleneck ? "#9a3412" : "#0f766e", borderRadius: [0, 4, 4, 0] },
+        };
+      }),
+      label: {
+        show: true,
+        position: "right",
+        color: "#2a2f3a",
+        fontFamily: "IBM Plex Mono, monospace",
+        fontSize: 12,
+        formatter: function (p) {
+          var s = stages[p.dataIndex];
+          if (!s || (!s.entered && !s.waitMs && !s.failures)) return "0";
+          var bits = [dur(s.waitMs)];
+          if (s.entered) bits.push(s.entered + (s.entered === 1 ? " ticket" : " tickets"));
+          if (s.failures) bits.push(s.failures + " failed");
+          return bits.join(" · ");
+        },
+      },
+    }],
+  }, true);
+  chart.off("click");
+  chart.on("click", function (params) {
+    var s = stages[params.dataIndex];
+    if (!s) return;
+    usagePick = { day: "", rowKey: s.stage, untimed: false };
+    paintFront();
+  });
+  chart.resize();
+}
+function paintChart() {
+  var node = document.getElementById("usageChart");
+  if (typeof echarts === "undefined") {
+    node.textContent = "The 3D chart library did not load.";
+    return;
+  }
+  if (usageFace === "stage") {
+    paintStageChart();
+    return;
+  }
+  if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
+    paintMixChart();
+    return;
+  }
+  usageCube = buildCube();
+  var cube = usageCube;
+  var chart = ensureChart("3d");
+  usageChart = chart;
+  var axisText = { color: "#667084", fontFamily: "Outfit, sans-serif", fontSize: 11 };
+  var option = {
+    backgroundColor: "transparent",
+    tooltip: {
+      formatter: function (p) {
+        var bar = cube.bars[p.dataIndex];
+        if (!bar) return "";
+        var row = cube.rows[bar.value[1]];
+        var when = bar.untimed ? "Not tied to one day" : bar.day;
+        return (row ? row.label : "") + "<br>" + when + "<br><b>" + barValueText(bar.value[2]) + "</b>";
+      },
+    },
+    xAxis3D: {
+      type: "category",
+      name: "Day",
+      data: cube.days.map(function (d) { return d === "recorded" ? "recorded" : d.slice(5); }),
+      axisLabel: axisText,
+      nameTextStyle: axisText,
+    },
+    yAxis3D: {
+      type: "category",
+      name: usageFace === "tool" ? "Tool" : "Ticket",
+      data: cube.rows.length ? cube.rows.map(function (r) { return r.label; }) : ["—"],
+      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 12 },
+      nameTextStyle: axisText,
+    },
+    zAxis3D: {
+      type: "value",
+      name: "USD",
+      min: 0,
+      axisLabel: {
+        color: "#667084",
+        fontFamily: "IBM Plex Mono, monospace",
+        fontSize: 11,
+        formatter: function (v) { return barValueText(v); },
+      },
+      nameTextStyle: axisText,
+    },
+    grid3D: {
+      boxWidth: 150,
+      boxDepth: Math.max(48, Math.min(120, cube.rows.length * 36)),
+      boxHeight: 80,
+      environment: "#ffffff",
+      axisPointer: { show: true, lineStyle: { color: "#0f766e" } },
+      light: { main: { intensity: 1.15, shadow: true }, ambient: { intensity: 0.45 } },
+      viewControl: {
+        projection: "perspective",
+        distance: 200,
+        alpha: 24,
+        beta: 38,
+        minDistance: 100,
+        maxDistance: 400,
+      },
+    },
+    series: cube.bars.length ? [{
+      type: "bar3D",
+      data: cube.bars.map(function (b) { return { value: b.value }; }),
+      shading: "lambert",
+      bevelSize: 0.3,
+      bevelSmoothness: 2,
+      itemStyle: { color: "#0f766e" },
+      label: {
+        show: true,
+        distance: 2,
+        formatter: function (p) { return barValueText(p.value[2]); },
+        textStyle: { fontSize: 12, fontFamily: "IBM Plex Mono, monospace", color: "#16181d" },
+      },
+      emphasis: { itemStyle: { color: "#115e59" } },
+    }] : [],
+  };
+  if (!cube.bars.length) {
+    option.graphic = [{
+      type: "text",
+      left: "center",
+      top: "middle",
+      style: { text: "Nothing measured on this face yet.", fill: "#667084", font: "15px Outfit, sans-serif" },
+    }];
+  }
+  chart.setOption(option, true);
+  chart.off("click");
+  chart.on("click", function (params) {
+    if (!params || params.componentType !== "series" || !params.value) return;
+    var bar = cube.bars[params.dataIndex];
+    if (!bar) return;
+    usagePick = { day: bar.day, rowKey: bar.rowKey, untimed: !!bar.untimed };
+    paintFront();
+  });
+  chart.resize();
+}
+function arguePrompt(p, envName) {
+  return [
+    "Environment: " + envName + ". This proposal belongs only to that data set.",
+    "Title: " + p.title,
+    "Evidence: " + p.evidence,
+    "Id: " + p.id,
+    "Discuss whether to implement this. Do not invent evidence, and do not mix dev with production.",
+  ].join("\\n");
+}
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  var area = document.createElement("textarea");
+  area.value = text;
+  document.body.appendChild(area);
+  area.select();
+  try {
+    var copied = document.execCommand("copy");
+    return copied ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+  } finally {
+    area.remove();
+  }
+}
+function paintProposals() {
+  var box = document.getElementById("improveCopy");
+  box.hidden = true;
+  box.value = "";
+  var root = document.getElementById("improveGrid");
+  root.innerHTML = "";
+  var envName = (improveData && improveData.runtimeEnv) || "unknown";
+  document.getElementById("improveNote").textContent =
+    "Reading " + envName + " data. The other environment keeps its own proposals. The daily cycle adds at most one, and it does not message you.";
+  var list = (improveData && improveData.proposals) || [];
+  if (!list.length) {
+    root.appendChild(el("p", "why", "No improvement is waiting."));
+    return;
+  }
+  list.slice().reverse().forEach(function (p) {
+    var settled = p.status !== "open";
+    var card = el("article", "proposal-card" + (settled ? " is-settled" : ""));
+    card.appendChild(el("p", "env", envName));
+    card.appendChild(el("h3", "", p.title));
+    card.appendChild(el("p", "why", p.evidence));
+    var state = p.status === "agreed" ? "Queued" : p.status === "rejected" ? "Dismissed" : p.status === "built" ? "Built" : "Open";
+    var line = el("p", "why", state + (p.verdictNote ? " — " + p.verdictNote : ""));
+    if (p.issueUrl) {
+      var a = el("a", "", p.issueUrl);
+      a.href = p.issueUrl;
+      a.target = "_blank";
+      a.rel = "noreferrer";
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(a);
+    }
+    card.appendChild(line);
+    if (p.status === "open") {
+      var actions = el("div", "actions");
+      var go = el("button", "primary", "Implement");
+      go.type = "button";
+      go.onclick = function () { decide(p.id, "implement", go); };
+      var no = el("button", "", "Dismiss");
+      no.type = "button";
+      no.onclick = function () { decide(p.id, "dismiss", no); };
+      var argue = el("button", "", "Argue");
+      argue.type = "button";
+      argue.onclick = function () {
+        var prompt = arguePrompt(p, envName);
+        var box = document.getElementById("improveCopy");
+        copyText(prompt).then(function () {
+          box.hidden = true;
+          box.value = "";
+          setMsg("improveMsg", "Copied. Paste it into Telegram or this chat.", true);
+        }).catch(function () {
+          box.hidden = false;
+          box.value = prompt;
+          box.focus();
+          box.select();
+          setMsg("improveMsg", "Clipboard was blocked. The prompt is selected below.", false);
+        });
+      };
+      actions.appendChild(go);
+      actions.appendChild(no);
+      actions.appendChild(argue);
+      card.appendChild(actions);
+    }
+    root.appendChild(card);
+  });
+}
+async function decide(id, action, btn) {
+  btn.disabled = true;
+  setMsg("improveMsg", "");
+  try {
+    var result = await api("/api/operator/proposals/" + encodeURIComponent(id) + "/decide", {
+      method: "POST",
+      body: JSON.stringify({ action: action }),
+    });
+    setMsg("improveMsg", result.issueError || (action === "implement" ? "Queued." : "Dismissed."), !result.issueError);
+    await renderImprovements();
+  } catch (e) {
+    setMsg("improveMsg", e.message, false);
+    btn.disabled = false;
+  }
+}
+async function renderImprovements() {
+  improveData = await api("/api/operator/usage?days=7");
+  paintProposals();
+}
+async function renderUsage() {
+  usageData = await api("/api/operator/usage?days=" + usageDays);
+  var windowLabel = usageDays === 1 ? "24 hours" : "7 days";
+  document.getElementById("usageNote").textContent =
+    "Run cost over " + windowLabel + " is " + usd(usageData.tiles.costUsd) +
+    ". Cursor this month " + usd(usageData.tiles.monthCursorUsd) +
+    ". Judge this month " + usd(usageData.tiles.monthTypesafeUsd) +
+    ". A run with no reported charge is minutes × $0.20.";
+  paintChart();
+  paintFront();
+}
+function showSection(name) {
+  document.getElementById("panelDesk").hidden = name !== "desk";
+  document.getElementById("panelUsage").hidden = name !== "usage";
+  document.getElementById("panelImprove").hidden = name !== "improve";
+  document.getElementById("tabDeskBtn").classList.toggle("is-on", name === "desk");
+  document.getElementById("tabUsageBtn").classList.toggle("is-on", name === "usage");
+  document.getElementById("tabImproveBtn").classList.toggle("is-on", name === "improve");
+}
+document.getElementById("tabDeskBtn").onclick = function () { showSection("desk"); };
+document.getElementById("tabUsageBtn").onclick = function () {
+  showSection("usage");
+  renderUsage().catch(function (e) {
+    document.getElementById("usageNote").textContent = e.message;
+  });
+};
+document.getElementById("tabImproveBtn").onclick = function () {
+  showSection("improve");
+  renderImprovements().catch(function (e) {
+    document.getElementById("improveNote").textContent = e.message;
+  });
+};
+document.getElementById("usageDay1").onclick = function () {
+  usageDays = 1;
+  usagePick = null;
+  document.getElementById("usageDay1").classList.add("is-on");
+  document.getElementById("usageDay7").classList.remove("is-on");
+  renderUsage().catch(function (e) { document.getElementById("usageNote").textContent = e.message; });
+};
+document.getElementById("usageDay7").onclick = function () {
+  usageDays = 7;
+  usagePick = null;
+  document.getElementById("usageDay7").classList.add("is-on");
+  document.getElementById("usageDay1").classList.remove("is-on");
+  renderUsage().catch(function (e) { document.getElementById("usageNote").textContent = e.message; });
+};
+function setUsageFace(face) {
+  usageFace = face;
+  usagePick = null;
+  ["faceTicket", "faceTool", "faceStage", "faceModel", "faceRoute", "faceOutcome"].forEach(function (id) {
+    document.getElementById(id).classList.remove("is-on");
+  });
+  var faceBtn = { ticket: "faceTicket", tool: "faceTool", stage: "faceStage", model: "faceModel", route: "faceRoute", outcome: "faceOutcome" };
+  document.getElementById(faceBtn[face] || "faceTicket").classList.add("is-on");
+  if (usageData) {
+    paintChart();
+    paintFront();
+  }
+}
+document.getElementById("faceTicket").onclick = function () { setUsageFace("ticket"); };
+document.getElementById("faceTool").onclick = function () { setUsageFace("tool"); };
+document.getElementById("faceStage").onclick = function () { setUsageFace("stage"); };
+document.getElementById("faceModel").onclick = function () { setUsageFace("model"); };
+document.getElementById("faceRoute").onclick = function () { setUsageFace("route"); };
+document.getElementById("faceOutcome").onclick = function () { setUsageFace("outcome"); };
+window.addEventListener("resize", function () {
+  if (usageChart) usageChart.resize();
+});
 </script>
 </body>
 </html>

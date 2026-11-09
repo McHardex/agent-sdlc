@@ -4,6 +4,8 @@
 
 The **manager** (this app) speaks **ports**. Vendors plug in as **adapters**. The product is not Telegram, GitHub, or Cursor — those are today’s wiring.
 
+Conceptually those pieces group as **ARMS** (Applications · Routines · Memory · Skills) — how we arm AI without renaming the factory. Ports = Applications + Memory contracts; Inngest workers = Routines; Matt playbooks = Skills. See [ARMS.md](ARMS.md).
+
 ```
 Ingress (webhooks / poll / human replies)
     → Manager (budget, queue, Judge, job loop, Manager LLM)

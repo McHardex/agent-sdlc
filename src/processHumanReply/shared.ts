@@ -2,6 +2,7 @@ import type { JobRecord } from "../ports.ts";
 import type { OpenNeedsYou } from "../judge.ts";
 import { latestByTicketId } from "../jobState.ts";
 import { fetchTicketById } from "../githubDeskOps.ts";
+import { isFactoryMessageNotTask } from "../cloudAgentLedger.ts";
 import { log } from "../log.ts";
 
 export function openNeedsYouJobs(jobs: JobRecord[]): OpenNeedsYou[] {
@@ -98,7 +99,7 @@ export function taskTextForTicket(
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
     const d = row.detail?.trim() ?? "";
-    if (!d || isNeedsYouAskShell(d)) continue;
+    if (!d || isNeedsYouAskShell(d) || isFactoryMessageNotTask(d)) continue;
     if (
       (row.status === "running" ||
         row.status === "queued" ||
@@ -112,14 +113,16 @@ export function taskTextForTicket(
   let best: string | undefined;
   for (const row of rows) {
     const d = row.detail?.trim();
-    if (!d || isNeedsYouAskShell(d)) continue;
+    if (!d || isNeedsYouAskShell(d) || isFactoryMessageNotTask(d)) continue;
     if (!looksLikeFullTicket(d) && d.length < 120) continue;
     if (!best || d.length > best.length) best = d;
   }
   if (best) return best;
 
   const fb = fallback.trim();
-  if (fb && !isNeedsYouAskShell(fb)) return fallback;
+  if (fb && !isNeedsYouAskShell(fb) && !isFactoryMessageNotTask(fb)) {
+    return fallback;
+  }
   // Never return a needs_you shell as the coding task.
   return "";
 }

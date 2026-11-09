@@ -33,6 +33,14 @@ export const COST_PER_MILLION_OUTPUT_USD = Number(
 );
 
 /**
+ * Fallback when Cloud Agents usage returns 0 tokens and 0 cents for a run.
+ * Default from 2026-11-09 top-ups: ~$17 over ~85 agent minutes.
+ */
+export const CLOUD_AGENT_COST_PER_MINUTE_USD = Number(
+  process.env.CLOUD_AGENT_COST_PER_MINUTE_USD ?? 0.2,
+);
+
+/**
  * Judge (TypeSafe) list price — billed on input tokens only; output is free.
  * https://docs.typesafe.ai/models
  */
@@ -60,7 +68,11 @@ export type UsageCost = {
   chargedCents?: number;
 };
 
-export type SpendSource = "billed" | "list_price" | "token_estimate";
+export type SpendSource =
+  | "billed"
+  | "list_price"
+  | "token_estimate"
+  | "minutes_estimate";
 
 export type SpendVendor = "cursor" | "typesafe";
 
@@ -360,9 +372,12 @@ export function estimateUsdFromTokens(usage: TokenUsage): number | null {
 export function resolveSpendUsd({
   cost,
   usage,
+  durationMs,
 }: {
   cost?: UsageCost;
   usage?: TokenUsage;
+  /** Run wall time — last resort when Cursor reports no tokens or cents. */
+  durationMs?: number;
 }): { amountUsd: number; source: SpendSource } | null {
   const charged = cost?.chargedCents ?? 0;
   if (charged > 0) {
@@ -378,6 +393,14 @@ export function resolveSpendUsd({
       return { amountUsd: estimated, source: "token_estimate" };
     }
   }
+  if (durationMs && durationMs > 0 && CLOUD_AGENT_COST_PER_MINUTE_USD > 0) {
+    return {
+      amountUsd: Number(
+        ((durationMs / 60_000) * CLOUD_AGENT_COST_PER_MINUTE_USD).toFixed(4),
+      ),
+      source: "minutes_estimate",
+    };
+  }
   return null;
 }
 
@@ -386,13 +409,19 @@ export async function recordVendorSpend({
   vendor,
   amountUsd,
   ticketId,
+  at,
 }: {
   vendor: SpendVendor;
   amountUsd: number;
   ticketId?: string;
+  /** When the spend happened (ISO). Other months are skipped; other days skip the day bucket. */
+  at?: string;
 }) {
   const add = Math.max(0, Number(amountUsd.toFixed(6)));
-  if (add <= 0) {
+  const atIso = at ?? new Date().toISOString();
+  const inMonth = atIso.slice(0, 7) === thisMonth();
+  const inDay = atIso.slice(0, 10) === today();
+  if (add <= 0 || !inMonth) {
     const data = await load();
     return {
       addedUsd: 0,
@@ -404,7 +433,8 @@ export async function recordVendorSpend({
 
   const data = await load();
   const bucket = data.byVendor[vendor];
-  bucket.daySpendUsd = Number((bucket.daySpendUsd + add).toFixed(6));
+  const dayAdd = inDay ? add : 0;
+  bucket.daySpendUsd = Number((bucket.daySpendUsd + dayAdd).toFixed(6));
   bucket.monthSpendUsd = Number((bucket.monthSpendUsd + add).toFixed(6));
   data.daySpendUsd = Number(
     (
@@ -429,10 +459,10 @@ export async function recordVendorSpend({
     };
     if (vendor === "cursor") {
       prev.cursorUsd = Number((prev.cursorUsd + add).toFixed(6));
-      prev.dayCursorUsd = Number((prev.dayCursorUsd + add).toFixed(6));
+      prev.dayCursorUsd = Number((prev.dayCursorUsd + dayAdd).toFixed(6));
     } else {
       prev.typesafeUsd = Number((prev.typesafeUsd + add).toFixed(6));
-      prev.dayTypesafeUsd = Number((prev.dayTypesafeUsd + add).toFixed(6));
+      prev.dayTypesafeUsd = Number((prev.dayTypesafeUsd + dayAdd).toFixed(6));
     }
     prev.day = today();
     prev.updatedAt = new Date().toISOString();

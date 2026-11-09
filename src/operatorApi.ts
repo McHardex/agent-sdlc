@@ -51,6 +51,9 @@ import {
   postPrAutomatedCapSummary,
 } from "./postPrAutomatedCap.ts";
 import { log } from "./log.ts";
+import { runtimeEnv } from "./workspacePaths.ts";
+import { buildUsageReport } from "./usageReport.ts";
+import { decideProposal } from "./proposalActions.ts";
 import { OPERATOR_HTML } from "./operatorUi.ts";
 
 function sendError(res: Response, status: number, error: string) {
@@ -144,6 +147,7 @@ async function statusPayload() {
   });
   return {
     ok: true,
+    runtimeEnv: runtimeEnv(),
     active,
     workspace: publicWorkspace(workspace),
     plugs,
@@ -516,6 +520,42 @@ export function mountOperatorRoutes(app: Express) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "activate failed";
       sendError(res, /not found/.test(message) ? 404 : 500, message);
+    }
+  });
+
+  app.post("/api/operator/proposals/:id/decide", async (req, res) => {
+    try {
+      const action = String(req.body?.action ?? "");
+      if (action !== "implement" && action !== "dismiss") {
+        sendError(res, 400, 'action must be "implement" or "dismiss"');
+        return;
+      }
+      const result = await decideProposal({
+        id: String(req.params.id),
+        action,
+      });
+      if (!result) {
+        sendError(res, 404, "proposal not found");
+        return;
+      }
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      log.error("operator", "proposal decision failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "proposal decision failed");
+    }
+  });
+
+  app.get("/api/operator/usage", async (req, res) => {
+    try {
+      const days = Number(req.query.days ?? 7);
+      res.json(await buildUsageReport(Number.isFinite(days) ? days : 7));
+    } catch (error) {
+      log.error("operator", "usage failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      sendError(res, 500, "usage failed");
     }
   });
 

@@ -248,6 +248,32 @@ export const scriptedSystemOne: SystemOneFn = async ({ state, questions }) => {
     };
   }
 
+  if (role === "manager_coder_model_pick") {
+    const criteria =
+      (questions as { model?: { criteria?: Record<string, string> } }).model
+        ?.criteria ?? {};
+    const t = text.toLowerCase();
+    const want = /figma|refactor|architect|redesign/.test(t)
+      ? "opus"
+      : /typo|copy|rename|wording/.test(t)
+        ? "composer"
+        : "sonnet";
+    const key =
+      Object.entries(criteria).find(([, line]) =>
+        line.toLowerCase().includes(want),
+      )?.[0] ?? Object.keys(criteria)[0];
+    return {
+      answers: {
+        model: {
+          type: "choice",
+          choice: key ?? "m_composer_2_5",
+          confidence: 0.9,
+          probabilities: {},
+        },
+      },
+    };
+  }
+
   if (role === "manager_coder_model") {
     const t = text.toLowerCase();
     const band = /figma|refactor|architect|redesign/.test(t)

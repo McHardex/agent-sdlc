@@ -3,6 +3,7 @@
  * Production uses TypeSafe Judge via createTypeSafeJudge (required).
  */
 import type { CiObservation, ClassifierPort, Priority } from "./ports.ts";
+import type { CoderModelOption } from "./coderModelCatalog.ts";
 
 export type NotifyAction = "now" | "digest" | "silent";
 
@@ -128,13 +129,17 @@ export type JudgePort = ClassifierPort & {
   }) => Promise<HumanReplyJudgment>;
 
   /**
-   * Pick a Cloud Agents model band for this ticket (mapped to real ids by the manager).
+   * Pick the Cloud Agents model for this ticket. With a catalog, Judge picks a
+   * concrete model by role/strength/cost; otherwise a band from the allowlist.
    */
   chooseCoderModel: (input: {
     text: string;
     priority?: Priority;
     allowlist: Partial<Record<CoderModelBand, string>>;
     defaultBand: CoderModelBand;
+    catalog?: CoderModelOption[];
+    /** Earlier coder runs on this ticket, e.g. "composer-2.5 → needs_you". */
+    history?: string[];
   }) => Promise<CoderModelChoice>;
 
   /**

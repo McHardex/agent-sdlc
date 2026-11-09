@@ -5,7 +5,12 @@ import type {
   NotifierPort,
   StartTaskResult,
 } from "../ports.ts";
-import { recordPrSpend } from "../budget.ts";
+import { meterCloudAgentRuns } from "../cloudAgentSpend.ts";
+import {
+  isAgentCapError,
+  latestAgentIdForTicket,
+  MAX_CLOUD_AGENTS_PER_TICKET,
+} from "../cloudAgentLedger.ts";
 import { checkPrReadiness } from "../prReadinessCheck.ts";
 import { runQualityGate } from "../qualityGate.ts";
 import { runPostPrQualityGateWithFixes } from "./postPrQualityGate.ts";
@@ -52,6 +57,24 @@ export type CoderAttemptLoopInput = {
   drainQueue: () => Promise<void>;
   qualityGate?: typeof runQualityGate;
 };
+
+async function meterSpendQuietly(who: string, memory: MemoryPort) {
+  try {
+    const metered = await meterCloudAgentRuns({ memory });
+    if (metered.metered > 0) {
+      log.info("job", "Recorded Cloud Agent spend", {
+        ticket: who,
+        runs: metered.metered,
+        addedUsd: metered.addedUsd,
+      });
+    }
+  } catch (error) {
+    log.warn("job", "Spend meter failed — cron will retry", {
+      ticket: who,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 /** Cloud Agent Coder start/followUp loop through PR readiness, quality gate, CI, and merge state. */
 export async function runCoderAttemptLoop(
@@ -135,6 +158,7 @@ export async function runCoderAttemptLoop(
               ...(prior.prUrl ? { prUrl: prior.prUrl } : {}),
               mode: modePick.action === "plan" ? "plan" : "agent",
               ...(modelId ? { modelId } : {}),
+              ...(ticketId ? { ticketId } : {}),
             });
             opened = {
               branch: followed.branch || branch,
@@ -175,6 +199,7 @@ export async function runCoderAttemptLoop(
               mode: modePick.action,
               verifyBand,
               ...(modelId ? { modelId } : {}),
+              ...(ticketId ? { ticketId } : {}),
               ...(startingRef ? { startingRef } : {}),
               ...(prior.branch && !startingRef
                 ? { startingRef: prior.branch }
@@ -182,14 +207,63 @@ export async function runCoderAttemptLoop(
             });
           }
         } else {
-          opened = await coder.startTask({
-            repoUrl,
-            task: input.codingBrief,
-            mode: modePick.action,
-            verifyBand,
-            ...(modelId ? { modelId } : {}),
-            ...(startingRef ? { startingRef } : {}),
-          });
+          const known = ticketId ? await latestAgentIdForTicket(ticketId) : undefined;
+          if (known) {
+            log.info("job", "Reusing the ticket's existing Cloud Agent", {
+              ticket: who,
+              agentId: known,
+            });
+            try {
+              const followed = await coder.followUp({
+                repoUrl,
+                branch: startingRef || "main",
+                comment: [
+                  "Continue this ticket on the existing agent.",
+                  "Do not open a second PR.",
+                  "",
+                  input.codingBrief,
+                ].join("\n"),
+                agentId: known,
+                mode: modePick.action === "plan" ? "plan" : "agent",
+                ...(modelId ? { modelId } : {}),
+                ...(ticketId ? { ticketId } : {}),
+              });
+              opened = {
+                branch: followed.branch || startingRef || "main",
+                agentId: known,
+                ...(followed.prUrl ? { prUrl: followed.prUrl } : {}),
+                ...(followed.needsHuman ? { needsHuman: followed.needsHuman } : {}),
+              };
+            } catch (reuseErr) {
+              log.warn("job", "Known Cloud Agent reuse failed — starting one new agent", {
+                ticket: who,
+                agentId: known,
+                error:
+                  reuseErr instanceof Error
+                    ? reuseErr.message.slice(0, 160)
+                    : String(reuseErr).slice(0, 160),
+              });
+              opened = await coder.startTask({
+                repoUrl,
+                task: input.codingBrief,
+                mode: modePick.action,
+                verifyBand,
+                ...(modelId ? { modelId } : {}),
+                ...(ticketId ? { ticketId } : {}),
+                ...(startingRef ? { startingRef } : {}),
+              });
+            }
+          } else {
+            opened = await coder.startTask({
+              repoUrl,
+              task: input.codingBrief,
+              mode: modePick.action,
+              verifyBand,
+              ...(modelId ? { modelId } : {}),
+              ...(ticketId ? { ticketId } : {}),
+              ...(startingRef ? { startingRef } : {}),
+            });
+          }
         }
         if (ticketId && opened.agentId) {
           await memory.saveJob({
@@ -239,6 +313,7 @@ export async function runCoderAttemptLoop(
           prUrl: opened.prUrl,
           branch: opened.branch,
           ...(modelId ? { modelId } : {}),
+          ...(ticketId ? { ticketId } : {}),
         });
         ({ needsCiFix, needsConflictFix } = resetPostOpenFixFlags());
       } else if (needsConflictFix) {
@@ -253,6 +328,7 @@ export async function runCoderAttemptLoop(
           ...(opened.agentId ? { agentId: opened.agentId } : {}),
           prUrl: opened.prUrl,
           ...(modelId ? { modelId } : {}),
+          ...(ticketId ? { ticketId } : {}),
         });
         needsConflictFix = false;
         refreshPrBody = true;
@@ -268,6 +344,7 @@ export async function runCoderAttemptLoop(
           ...(opened.agentId ? { agentId: opened.agentId } : {}),
           prUrl: opened.prUrl,
           ...(modelId ? { modelId } : {}),
+          ...(ticketId ? { ticketId } : {}),
         });
         needsCiFix = false;
         refreshPrBody = true;
@@ -310,6 +387,7 @@ export async function runCoderAttemptLoop(
           ...(opened.agentId ? { agentId: opened.agentId } : {}),
           prUrl: opened.prUrl,
           ...(modelId ? { modelId } : {}),
+          ...(ticketId ? { ticketId } : {}),
         });
         needsCiFix = false;
         needsConflictFix = false;
@@ -391,36 +469,7 @@ export async function runCoderAttemptLoop(
         );
       }
 
-      const spend = await recordPrSpend({
-        cost: opened.cost,
-        usage: opened.usage,
-        ...(ticketId ? { ticketId } : {}),
-      });
-      if (spend.skipped) {
-        log.warn(
-          "job",
-          "No real cost yet from Cloud Agents — budget not updated",
-          {
-            ticket: who,
-            daySpendUsd: spend.daySpendUsd,
-            monthSpendUsd: spend.monthSpendUsd,
-          },
-        );
-      } else {
-        const sourcePlain =
-          spend.source === "billed"
-            ? "what Cursor charged"
-            : spend.source === "list_price"
-              ? "list price before discounts"
-              : "token estimate (cost not settled yet)";
-        log.info("job", "Recorded spend for this pull request", {
-          ticket: who,
-          addedUsd: spend.addedUsd,
-          daySpendUsd: spend.daySpendUsd,
-          monthSpendUsd: spend.monthSpendUsd,
-          basedOn: sourcePlain,
-        });
-      }
+      await meterSpendQuietly(who, memory);
 
       const result = await finish("pr_opened", opened.prUrl, {
         branch: opened.branch,
@@ -459,9 +508,18 @@ export async function runCoderAttemptLoop(
         attempt,
         error: lastError,
       });
-      // Billing / auth won't succeed on the next two identical creates.
+      if (isAgentCapError(error)) {
+        await meterSpendQuietly(who, memory);
+        const failed = await finish(
+          "needs_you",
+          `This ticket already used ${MAX_CLOUD_AGENTS_PER_TICKET} Cloud Agents in the last 24h, so I stopped instead of starting another. Retry anyway?`,
+        );
+        if (!isDrain) await drainQueue();
+        return failed;
+      }
+      // Billing / auth / refused task won't succeed on the next identical create.
       if (
-        /usage_limit_exceeded|prepaid balance|Invalid User API Key|unauthorized/i.test(
+        /usage_limit_exceeded|prepaid balance|Invalid User API Key|unauthorized|not_a_coding_task/i.test(
           lastError,
         )
       ) {
@@ -470,6 +528,7 @@ export async function runCoderAttemptLoop(
     }
   }
 
+  await meterSpendQuietly(who, memory);
   const human = await humanizeJobBlockerAsk({
     rawError: lastError,
     ...(ticketId ? { ticketId } : {}),

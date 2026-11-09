@@ -1,0 +1,27 @@
+---
+description: After any code change, review and fix in a loop until a pass finds nothing
+alwaysApply: true
+---
+
+# Review until clean
+
+When a change touches code, the task is not done until a review of that change finds nothing left to fix. Do this without being asked. If the user has to ask for the review, this rule was skipped.
+
+## Cycle
+
+1. Review the diff you just wrote, not the whole repo.
+2. Fix every finding that is a real bug, a wrong edge, a guard that a second path undoes, or a mismatch with what was asked.
+3. Review the fixed lines again.
+4. Stop only when a pass finds nothing new. Then run the tests that cover the change.
+
+A judgement-call smell with no behavior at stake is not a finding. Do not invent a rewrite to keep the loop going.
+
+## What a finding is
+
+- The change does not do what was asked, or a second path skips a guard that was just added.
+- An error is swallowed and the caller treats that as success.
+- Dev and production, or two tickets, can read or write the same state.
+- A number, label, or empty state in the UI describes a different window or source than the data.
+- Secrets, tokens, or raw credentials are logged or stored.
+
+The full two-axis review (standards sub-agent plus spec sub-agent) is for an explicit "review since X". This cycle is the one that runs on every code change.

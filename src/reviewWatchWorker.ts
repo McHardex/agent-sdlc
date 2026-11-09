@@ -7,6 +7,7 @@ import { pollAndSendReviews } from "./reviewIntake.ts";
 import { clearStaleJobs } from "./staleJobs.ts";
 import { compactMemory, memory } from "./memory.ts";
 import { pruneFinishedCloudAgents } from "./cloudAgentPrune.ts";
+import { meterCloudAgentRuns } from "./cloudAgentSpend.ts";
 import { loadPlugs } from "./plugs.ts";
 import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
@@ -45,6 +46,17 @@ export const reviewWatchWorker = inngest.createFunction(
       }
     });
 
+    const spend = await step.run("meter-cloud-agent-spend", async () => {
+      try {
+        return await meterCloudAgentRuns({ memory });
+      } catch (error) {
+        log.warn("review-watch", "Spend meter skipped", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { metered: 0, addedUsd: 0, skipped: String(error) };
+      }
+    });
+
     const accepting = await step.run("check-run-state", async () =>
       isAcceptingWork(),
     );
@@ -57,6 +69,7 @@ export const reviewWatchWorker = inngest.createFunction(
         prSync,
         prunedAgents,
         migratedIds,
+        spend,
       };
     }
 
@@ -69,6 +82,6 @@ export const reviewWatchWorker = inngest.createFunction(
       archivedAgents: prunedAgents.archived.length,
       migratedIds,
     });
-    return { reviews, prunedAgents, staleCleared, prSync, migratedIds };
+    return { reviews, prunedAgents, staleCleared, prSync, migratedIds, spend };
   },
 );

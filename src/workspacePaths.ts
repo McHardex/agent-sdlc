@@ -1,11 +1,27 @@
 import path from "node:path";
 
-/** Override with AGENT_SDLC_DATA_DIR in tests so runs do not touch the real `.data/`. */
+export type RuntimeEnv = "dev" | "production";
+
+/**
+ * Which data set this process owns.
+ * `AGENT_SDLC_ENV` wins. Otherwise `INNGEST_DEV` means this machine is dev,
+ * and a deploy without that variable is production.
+ */
+export function runtimeEnv(): RuntimeEnv {
+  const explicit = process.env.AGENT_SDLC_ENV?.trim().toLowerCase();
+  if (explicit === "dev" || explicit === "development") return "dev";
+  if (explicit === "production" || explicit === "prod") return "production";
+  return process.env.INNGEST_DEV?.trim() ? "dev" : "production";
+}
+
+/**
+ * Dev and production never share a directory.
+ * `AGENT_SDLC_DATA_DIR` is an explicit override (tests) and is not split again.
+ */
 export function dataRoot() {
-  return (
-    process.env.AGENT_SDLC_DATA_DIR?.trim() ||
-    path.join(process.cwd(), ".data")
-  );
+  const override = process.env.AGENT_SDLC_DATA_DIR?.trim();
+  if (override) return override;
+  return path.join(process.cwd(), ".data", runtimeEnv());
 }
 
 export function workspacesDir() {

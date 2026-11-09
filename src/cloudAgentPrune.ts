@@ -186,17 +186,35 @@ export async function pruneFinishedCloudAgents(input: {
   // Live API agents: archive done-memory matches, and IDLE agents not holding
   // an active factory seat (running/queued/needs_you/pr_opened).
   const activeSeatIds = new Set<string>();
+  const liveTickets = new Set<string>();
   for (const job of latestByTicketId(jobs).values()) {
     if (
-      !job.agentId ||
-      !["running", "queued", "needs_you", "pr_opened", "pr_paused"].includes(
+      !job.ticketId ||
+      !["running", "queued", "needs_you", "pr_opened", "pr_paused", "paused_budget"].includes(
         job.status,
       )
     ) {
       continue;
     }
     if (isStaleJobLike(job)) continue;
-    activeSeatIds.add(job.agentId);
+    liveTickets.add(job.ticketId);
+    if (job.agentId) activeSeatIds.add(job.agentId);
+  }
+  // A resume row often drops agentId. Keep every agent that live ticket used,
+  // so prune does not archive it and force a second (capped) agent.
+  for (const job of jobs) {
+    if (job.agentId && job.ticketId && liveTickets.has(job.ticketId)) {
+      activeSeatIds.add(job.agentId);
+    }
+  }
+  try {
+    const { loadCloudAgentLedger } = await import("./cloudAgentLedger.ts");
+    const ledger = await loadCloudAgentLedger();
+    for (const start of ledger.starts) {
+      if (liveTickets.has(start.ticketId)) activeSeatIds.add(start.agentId);
+    }
+  } catch {
+    // ledger missing is fine
   }
 
   try {

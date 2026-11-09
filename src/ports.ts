@@ -119,6 +119,8 @@ export type CloudAgentCoderPort = {
      * Pre-PR verify band from runJob. Heavy keeps autoCreatePR off until Matt is done.
      */
     verifyBand?: "light" | "heavy";
+    /** Ticket key for the per-ticket Cloud Agent cap and spend attribution. */
+    ticketId?: string;
   }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch
@@ -132,6 +134,8 @@ export type CloudAgentCoderPort = {
     prUrl?: string;
     modelId?: string;
     mode?: "plan" | "agent";
+    /** Needed when the old agent is archived and a fresh one must be created. */
+    ticketId?: string;
   }) => Promise<{
     pushed: true;
     needsHuman?: { question: string };

@@ -8,6 +8,7 @@
  */
 import type { NotifierPort, NotifyChoice } from "./ports.ts";
 import { log } from "./log.ts";
+import { recordMessage } from "./messageJournal.ts";
 import { chunkTelegramHtml } from "./telegramFormat.ts";
 
 /** Telegram callback_data max 64 bytes. */
@@ -136,6 +137,7 @@ export function createTelegramNotifier({
         ];
       }
 
+      let delivered = true;
       for (let i = 0; i < bodies.length; i++) {
         if (i > 0) {
           await new Promise((r) => setTimeout(r, 350));
@@ -182,7 +184,8 @@ export function createTelegramNotifier({
               of: bodies.length,
               body: (await res.text()).slice(0, 200),
             });
-            return;
+            delivered = false;
+            break;
           }
           log.info("notify", "Telegram alert delivered", {
             status: res.status,
@@ -195,9 +198,17 @@ export function createTelegramNotifier({
             part: i + 1,
             of: bodies.length,
           });
-          return;
+          delivered = false;
+          break;
         }
       }
+      await recordMessage({
+        direction: "out",
+        title,
+        text: body,
+        ...(ticketId ? { ticketId } : {}),
+        delivered,
+      });
     },
   };
 }
