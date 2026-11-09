@@ -9,9 +9,10 @@ import {
   deriveAcceptanceCriteria,
   formatCriteriaFallbackSection,
 } from "./acceptance.ts";
-import { githubIssueClosingLine } from "./prTemplate.ts";
+import { buildPrBody, githubIssueClosingLine } from "./prTemplate.ts";
 import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
+import { createPullRequest } from "./githubDeskOps.ts";
 import { log } from "./log.ts";
 import {
   prBodyHasHeavyMattVerification,
@@ -563,16 +564,88 @@ async function ensureHeavyMattVerificationOnPr(input: {
   return { final, runId };
 }
 
-/** Heavy band: implement + Matt on branch first; explicit follow-up opens the PR last. */
+/** Prefer factory GITHUB_TOKEN PR create when Cloud Agent left the branch without a PR. */
+export function deriveFactoryPrTitle(task: string): string {
+  const stripped = task
+    .replace(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+\s*:\s*/i, "")
+    .replace(/^GH-\d+\s*:\s*/i, "")
+    .trim();
+  const line =
+    stripped
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith("#")) || "Factory PR";
+  return line.slice(0, 72);
+}
+
+async function ensurePrViaFactoryToken(input: {
+  repoUrl: string;
+  branch: string;
+  task: string;
+  resultText?: string;
+}): Promise<{ prUrl: string; number: number; created: boolean }> {
+  const base = await resolveStartingRef(input.repoUrl);
+  const { prBody } = buildPrBody({ task: input.task, template: null });
+  const verificationHint = input.resultText?.includes("## Verification")
+    ? `\n\n${input.resultText.slice(
+        input.resultText.indexOf("## Verification"),
+        input.resultText.indexOf("## Verification") + 1200,
+      )}`
+    : "";
+  const body = [
+    prBody,
+    verificationHint,
+    "",
+    "_PR opened by agent-sdlc with GITHUB_TOKEN after Cloud Agent finished (autoCreatePR off / agent could not open PR)._",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return createPullRequest({
+    repoUrl: input.repoUrl,
+    head: input.branch,
+    base,
+    title: deriveFactoryPrTitle(input.task),
+    body,
+  });
+}
+
+/** Heavy band: implement + Matt on branch first; factory opens the PR last via GITHUB_TOKEN. */
 async function openPullRequestAfterHeavyMatt(input: {
   verifyBand?: VerifyBand;
   agentId: string;
+  repoUrl: string;
   task: string;
   modelId?: string;
   final: RunWaitResult;
   runId: string;
 }): Promise<{ final: RunWaitResult; runId: string }> {
   if (autoCreatePrOnAgentStart(input.verifyBand)) {
+    // Light/standard: agent usually opened the PR; if not, factory still opens it.
+    if (!input.final.prUrl && input.final.branch) {
+      try {
+        const opened = await ensurePrViaFactoryToken({
+          repoUrl: input.repoUrl,
+          branch: input.final.branch,
+          task: input.task,
+          ...(input.final.resultText
+            ? { resultText: input.final.resultText }
+            : {}),
+        });
+        log.info("coder", "Factory opened PR after agent finished without one", {
+          ticket: deriveFactoryPrTitle(input.task).slice(0, 60),
+          prUrl: opened.prUrl,
+          created: opened.created,
+        });
+        return {
+          final: { ...input.final, prUrl: opened.prUrl },
+          runId: input.runId,
+        };
+      } catch (error) {
+        log.warn("coder", "Factory PR create failed after light/standard run", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     return { final: input.final, runId: input.runId };
   }
   if (input.verifyBand !== "heavy") {
@@ -591,35 +664,72 @@ async function openPullRequestAfterHeavyMatt(input: {
     });
   }
 
-  log.info("coder", "Heavy verify band — open PR after pre-PR Matt", {
+  if (!final.branch) {
+    throw new Error(
+      "Heavy verify band: Cloud Agent finished without a branch or PR URL",
+    );
+  }
+
+  log.info("coder", "Heavy verify band — factory opening PR after pre-PR Matt", {
     agentId: input.agentId,
+    branch: final.branch,
   });
-  const openPrompt = [
-    "Pre-PR work on this branch should be complete:",
-    "checks green, matt-pocock-code-review Spec+Standards clean, ## Verification drafted.",
-    "",
-    "Open exactly one pull request now (last step).",
-    "PR body MUST include filled ## Verification (band heavy, Spec + Standards summary).",
-    "If a PR already exists for this branch, update its body — do not open a second PR.",
-    "",
-    "Brief reminder:",
-    input.task.slice(0, 4000),
-  ].join("\n");
-  const opened = await followUpRun({
-    agentId: input.agentId,
-    promptText: openPrompt,
-    modelId: input.modelId,
-    needPr: true,
-  });
-  runId = opened.runId;
-  final = opened;
+
+  try {
+    const opened = await ensurePrViaFactoryToken({
+      repoUrl: input.repoUrl,
+      branch: final.branch,
+      task: input.task,
+      ...(final.resultText ? { resultText: final.resultText } : {}),
+    });
+    final = { ...final, prUrl: opened.prUrl };
+    log.info("coder", "Factory opened PR", {
+      prUrl: opened.prUrl,
+      created: opened.created,
+    });
+  } catch (error) {
+    // Last resort: ask the Cloud Agent (often fails with integration permissions).
+    log.warn("coder", "Factory PR create failed — asking Cloud Agent", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    const openPrompt = [
+      "Pre-PR work on this branch should be complete:",
+      "checks green, matt-pocock-code-review Spec+Standards clean, ## Verification drafted.",
+      "",
+      "Open exactly one pull request now (last step).",
+      "PR body MUST include filled ## Verification (band heavy, Spec + Standards summary).",
+      "If a PR already exists for this branch, update its body — do not open a second PR.",
+      "",
+      "Brief reminder:",
+      input.task.slice(0, 4000),
+    ].join("\n");
+    try {
+      const opened = await followUpRun({
+        agentId: input.agentId,
+        promptText: openPrompt,
+        modelId: input.modelId,
+        needPr: true,
+      });
+      runId = opened.runId;
+      final = opened;
+    } catch (agentError) {
+      throw new Error(
+        [
+          "Could not open PR automatically.",
+          `Factory GITHUB_TOKEN: ${error instanceof Error ? error.message : String(error)}`,
+          `Cloud Agent: ${agentError instanceof Error ? agentError.message : String(agentError)}`,
+          "Give GITHUB_TOKEN Pull requests: Read and write on this repo (fine-grained), then retry.",
+        ].join("\n"),
+      );
+    }
+  }
 
   if (final.needsHuman) {
     return { final, runId };
   }
   if (!final.prUrl) {
     throw new Error(
-      "Heavy verify band: open-PR follow-up finished without a PR URL",
+      "Heavy verify band: still no PR URL after factory + agent open attempts",
     );
   }
 
@@ -758,6 +868,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     ({ final, runId } = await openPullRequestAfterHeavyMatt({
       verifyBand,
       agentId: created.agent.id,
+      repoUrl: url,
       task,
       modelId,
       final,
@@ -839,8 +950,27 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
         }),
       });
       if (!followRes.ok) {
+        const errText = await followRes.text();
+        // Archived agents cannot take another run — start a fresh one on the branch.
+        if (
+          followRes.status === 409 &&
+          /agent_archived|archived/i.test(errText)
+        ) {
+          log.warn("coder", "Agent archived — starting a fresh follow-up agent", {
+            agentId,
+            branch,
+          });
+          return cloudAgentCoder.followUp({
+            repoUrl,
+            branch,
+            comment,
+            ...(prUrl ? { prUrl } : {}),
+            ...(modelId ? { modelId } : {}),
+            ...(mode ? { mode } : {}),
+          });
+        }
         throw new Error(
-          `Cloud Agent follow-up failed: ${followRes.status} ${await followRes.text()}`,
+          `Cloud Agent follow-up failed: ${followRes.status} ${errText}`,
         );
       }
       const created = (await followRes.json()) as { run: { id: string } };
@@ -856,6 +986,8 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       return {
         pushed: true as const,
         ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+        ...(waited.prUrl ? { prUrl: waited.prUrl } : {}),
+        ...(waited.branch ? { branch: waited.branch } : {}),
       };
     }
 
@@ -893,6 +1025,8 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     return {
       pushed: true as const,
       ...(waited.needsHuman ? { needsHuman: waited.needsHuman } : {}),
+      ...(waited.prUrl ? { prUrl: waited.prUrl } : {}),
+      ...(waited.branch ? { branch: waited.branch } : {}),
     };
   },
 

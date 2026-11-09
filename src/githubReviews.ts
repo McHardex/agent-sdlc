@@ -1,5 +1,6 @@
 /**
  * Read new human comments on an open PR (conversation + review threads).
+ * Uses If-None-Match / ETag so quiet PRs skip re-download.
  */
 import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
@@ -14,7 +15,10 @@ export type GithubPrComment = {
   kind: "issue" | "review" | "pr-review";
 };
 
-async function githubGet<T>({
+/** Process-local ETags — first poll after restart is always a full GET. */
+const etagByUrl = new Map<string, string>();
+
+async function githubGetList<T>({
   url,
   token,
   fetchImpl,
@@ -22,16 +26,25 @@ async function githubGet<T>({
   url: string;
   token: string;
   fetchImpl: typeof fetch;
-}): Promise<T> {
-  const res = await githubApiFetch(url, { token, fetchImpl });
+}): Promise<T[]> {
+  const headers: Record<string, string> = {};
+  const cached = etagByUrl.get(url);
+  if (cached) headers["If-None-Match"] = cached;
+
+  const res = await githubApiFetch(url, { token, fetchImpl, headers });
+  if (res.status === 304) {
+    return [];
+  }
   if (res.status === 404) {
-    // Missing / inaccessible PR (demo URLs, other orgs, deleted branches).
-    return [] as T;
+    etagByUrl.delete(url);
+    return [];
   }
   if (!res.ok) {
     throw new Error(`GitHub reviews API ${res.status}: ${await res.text()}`);
   }
-  return (await res.json()) as T;
+  const etag = res.headers.get("etag");
+  if (etag) etagByUrl.set(url, etag);
+  return (await res.json()) as T[];
 }
 
 /** True when the login looks like an automated reviewer (Bugbot, bots, Actions). */
@@ -86,39 +99,33 @@ export async function listPullRequestComments({
   const base = `https://api.github.com/repos/${owner}/${repo}`;
 
   const [issueComments, reviewComments, reviews] = await Promise.all([
-    githubGet<
-      Array<{
-        id: number;
-        body: string;
-        user?: { login?: string };
-        created_at: string;
-      }>
-    >({
+    githubGetList<{
+      id: number;
+      body: string;
+      user?: { login?: string };
+      created_at: string;
+    }>({
       url: `${base}/issues/${number}/comments?per_page=50`,
       token: auth,
       fetchImpl,
     }),
-    githubGet<
-      Array<{
-        id: number;
-        body: string;
-        user?: { login?: string };
-        created_at: string;
-      }>
-    >({
+    githubGetList<{
+      id: number;
+      body: string;
+      user?: { login?: string };
+      created_at: string;
+    }>({
       url: `${base}/pulls/${number}/comments?per_page=50`,
       token: auth,
       fetchImpl,
     }),
-    githubGet<
-      Array<{
-        id: number;
-        body?: string | null;
-        user?: { login?: string };
-        submitted_at?: string | null;
-        state?: string;
-      }>
-    >({
+    githubGetList<{
+      id: number;
+      body?: string | null;
+      user?: { login?: string };
+      submitted_at?: string | null;
+      state?: string;
+    }>({
       url: `${base}/pulls/${number}/reviews?per_page=50`,
       token: auth,
       fetchImpl,

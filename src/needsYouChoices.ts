@@ -66,6 +66,33 @@ export function controlChoices(): NotifyChoice[] {
   return [TYPE_MORE, SKIP];
 }
 
+/** Manager-desk “which ticket?” focus buttons (2A). */
+export function ticketPickChoices(ticketIds: string[]): NotifyChoice[] {
+  return ticketIds.slice(0, 6).map((id) => ({
+    label: id.slice(0, 64),
+    value: id.slice(0, 40),
+    kind: "focus" as const,
+  }));
+}
+
+/**
+ * When inquiry facts are thin: offer pick-another + coding instruction.
+ * PR link stays in the message body (adapters cannot open URLs from choices).
+ */
+export function thinInquiryChoices(input: {
+  otherTicketIds?: string[];
+}): NotifyChoice[] {
+  const picks = ticketPickChoices(input.otherTicketIds ?? []).slice(0, 3);
+  return [
+    ...picks,
+    {
+      label: "Send coding instruction…",
+      value: "code",
+      kind: "type_more" as const,
+    },
+  ];
+}
+
 /** "Buy now, Purchase, or Get started" / "A, B, or C". */
 function commaOrList(text: string): string[] {
   const m = text.match(

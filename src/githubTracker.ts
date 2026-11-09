@@ -1,11 +1,12 @@
 /**
  * TrackerPort backed by GitHub Issues.
- * Production binding uses one workspace coding repo (`codingRepoUrl` / `TRACKER_DEFAULT_REPO_URL`).
- * Each ticket’s repoUrl still comes from that issue’s repository context.
+ * Production: search open issues with the workspace label across every repo the PAT can see.
+ * Ticket id = `owner/repo#N`; repoUrl from the issue’s repository.
  */
 import type { Ticket, TrackerPort } from "./ports.ts";
 import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
+import { githubTicketId } from "./githubTicketId.ts";
 
 export type GithubIssue = {
   number: number;
@@ -66,14 +67,12 @@ export function issueToTicket({
   repoUrl,
   owner,
   repo,
-  idPrefix = "GH",
 }: {
   issue: GithubIssue;
   /** Prefer omitting — derived from issue.html_url when possible. */
   repoUrl?: string;
   owner?: string;
   repo?: string;
-  idPrefix?: string;
 }): Ticket {
   const body = issue.body ?? "";
   const fromHtml = repoUrlFromGithubHtmlUrl(issue.html_url);
@@ -83,7 +82,7 @@ export function issueToTicket({
 
   if (!resolvedRepoUrl && issue.repository_url) {
     const m = issue.repository_url.match(/repos\/([^/]+\/[^/]+)$/);
-    if (m) resolvedRepoUrl = githubCodingRepoUrl(m[1]);
+    if (m) resolvedRepoUrl = githubCodingRepoUrl(m[1]!);
   }
 
   if (resolvedRepoUrl && (!resolvedOwner || !resolvedRepo)) {
@@ -96,7 +95,7 @@ export function issueToTicket({
     }
   }
 
-  if (!resolvedRepoUrl) {
+  if (!resolvedOwner || !resolvedRepo || !resolvedRepoUrl) {
     throw new Error(
       `Cannot derive coding repo for issue #${issue.number} — missing html_url/repository`,
     );
@@ -104,15 +103,13 @@ export function issueToTicket({
 
   const url =
     issue.html_url ??
-    (resolvedOwner && resolvedRepo
-      ? `https://github.com/${resolvedOwner}/${resolvedRepo}/issues/${issue.number}`
-      : undefined);
+    `https://github.com/${resolvedOwner}/${resolvedRepo}/issues/${issue.number}`;
   return {
-    id: `${idPrefix}-${issue.number}`,
+    id: githubTicketId(resolvedOwner, resolvedRepo, issue.number),
     title: issue.title,
     body: body || issue.title,
     repoUrl: resolvedRepoUrl,
-    ...(url ? { url } : {}),
+    url,
   };
 }
 
@@ -128,9 +125,112 @@ export function canUseGithubTracker(preferredToken?: string): boolean {
   }
 }
 
+/** Normalize `owner/repo` allowlist entries. */
+export function normalizeGithubTrackerRepos(
+  repos: Iterable<string>,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of repos) {
+    try {
+      const { owner, repo } = parseOwnerRepo(String(raw));
+      const key = `${owner}/${repo}`;
+      const lower = key.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(key);
+    } catch {
+      // skip invalid
+    }
+  }
+  return out;
+}
+
 /**
- * Single workspace coding repo — open labeled issues only (production binding via resolveTrackerPort).
- * repoUrl on each ticket comes from that repo’s context, not a separate env.
+ * Multi-repo: open labeled issues in the operator-selected `repos` allowlist only.
+ * Empty allowlist → no tickets (pick repos in Operator).
+ */
+export function createGitHubLabeledIssuesTracker({
+  label = "agent",
+  repos = [],
+  token,
+  fetchImpl = fetch,
+}: {
+  label?: string;
+  /** `owner/repo` allowlist — required for intake. */
+  repos?: string[];
+  token?: string;
+  fetchImpl?: typeof fetch;
+}): TrackerPort {
+  const wantLabel = (label || "agent").trim() || "agent";
+  const allow = normalizeGithubTrackerRepos(repos);
+
+  return {
+    async listAssigned() {
+      if (allow.length === 0) return [];
+      const tickets: Ticket[] = [];
+      for (const ownerRepo of allow) {
+        const port = createGitHubIssuesTracker({
+          ownerRepo,
+          label: wantLabel,
+          token,
+          fetchImpl,
+        });
+        tickets.push(...(await port.listAssigned()));
+      }
+      return tickets;
+    },
+  };
+}
+
+/** Repos the PAT can see (owner / collaborator / org member) — for Operator picker. */
+export async function listGithubAccessibleRepos({
+  token,
+  fetchImpl = fetch,
+  maxPages = 5,
+}: {
+  token?: string;
+  fetchImpl?: typeof fetch;
+  maxPages?: number;
+} = {}): Promise<string[]> {
+  const auth = token ?? resolveGithubToken();
+  const repos: string[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= maxPages; page += 1) {
+    const params = new URLSearchParams({
+      per_page: "100",
+      page: String(page),
+      affiliation: "owner,collaborator,organization_member",
+      sort: "updated",
+      direction: "desc",
+    });
+    const res = await githubApiFetch(
+      `https://api.github.com/user/repos?${params}`,
+      { token: auth, fetchImpl },
+    );
+    if (!res.ok) {
+      throw new Error(
+        `GitHub user repos API ${res.status}: ${await res.text()}`,
+      );
+    }
+    const rows = (await res.json()) as Array<{ full_name?: string }>;
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      const name = row.full_name?.trim();
+      if (!name) continue;
+      const lower = name.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      repos.push(name);
+    }
+    if (rows.length < 100) break;
+  }
+  return repos;
+}
+
+/**
+ * Single-repo open labeled issues (tests / narrow callers).
+ * Prefer {@link createGitHubLabeledIssuesTracker} for production.
  */
 export function createGitHubIssuesTracker({
   ownerRepo,

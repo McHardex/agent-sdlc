@@ -10,15 +10,53 @@ import {
   shouldSkipWayfinder,
 } from "../mattWayfinder.ts";
 import { extractDecisionAsk, ticketOneLiner } from "../needsYouAsk.ts";
+import { shouldSkipGrill } from "../ticketGrill.ts";
+import { formatDecisionAsk } from "../operatorNotify.ts";
 import {
-  extractGrillQuestion,
-  formatGrillAsk,
-  shouldSkipGrill,
-} from "../ticketGrill.ts";
+  formatOrientAsk,
+  produceOrientBrief,
+  shouldSkipOrient,
+} from "../ticketOrient.ts";
 
 export type ProductGateBlock = {
   detail: string;
 };
+
+/** Optional plain-English ticket brief when Judge says the operator needs orientation. */
+export async function runTicketOrientGate(input: {
+  who: string;
+  text: string;
+  notifyPriority: "P0" | "P1" | "P2" | undefined;
+  judge: JudgePort;
+}): Promise<ProductGateBlock | null> {
+  if (shouldSkipOrient(input.text)) return null;
+
+  const orient = await input.judge.orientTicket({
+    text: input.text,
+    priority: input.notifyPriority,
+  });
+  log.info("job", "Ticket orient gate", {
+    ticket: input.who,
+    action: orient.action,
+    reason: orient.reason,
+  });
+  if (orient.action !== "orient") return null;
+
+  const brief = await produceOrientBrief({ ticketText: input.text });
+  if (!brief.briefMarkdown.trim()) {
+    log.info("job", "Orient brief empty — fail open to grill/coding", {
+      ticket: input.who,
+      summary: brief.summary,
+    });
+    return null;
+  }
+  return {
+    detail: formatOrientAsk({
+      briefMarkdown: brief.briefMarkdown,
+      ticketPreview: ticketOneLiner(input.text),
+    }),
+  };
+}
 
 /** Layer 1 brake: Matt grilling when Judge says product fog. */
 export async function runTicketGrillGate(input: {
@@ -45,19 +83,21 @@ export async function runTicketGrillGate(input: {
     conversation: input.text,
     round: 1,
   });
-  const detail =
-    !round.frontierEmpty && round.roundMarkdown.trim()
-      ? formatGrillRoundAsk({
-          round: 1,
-          roundMarkdown: round.roundMarkdown,
-          decisionsSoFar: round.decisionsSoFar,
-          ticketPreview: ticketOneLiner(input.text),
-        })
-      : formatGrillAsk(
-          extractGrillQuestion(input.text),
-          ticketOneLiner(input.text),
-        );
-  return { detail };
+  if (round.frontierEmpty || !round.roundMarkdown.trim()) {
+    log.info("job", "Grill frontier empty — fail open to coding", {
+      ticket: input.who,
+      summary: round.summary,
+    });
+    return null;
+  }
+  return {
+    detail: formatGrillRoundAsk({
+      round: 1,
+      roundMarkdown: round.roundMarkdown,
+      decisionsSoFar: round.decisionsSoFar,
+      ticketPreview: ticketOneLiner(input.text),
+    }),
+  };
 }
 
 /** Wayfinder map before spending stacked coder runs. */
@@ -85,9 +125,8 @@ export async function runWayfinderGate(input: {
   return { detail };
 }
 
-/** needs_you from classify — formatted ask for the operator. */
+/** needs_you from classify — Decision mark (not Grill). */
 export function formatClassifyNeedsYouDetail(text: string): string {
-  const question = extractDecisionAsk(text);
   const about = ticketOneLiner(text);
-  return formatGrillAsk(question, about);
+  return formatDecisionAsk(extractDecisionAsk(text), about);
 }

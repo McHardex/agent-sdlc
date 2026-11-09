@@ -16,6 +16,9 @@ import {
 import type { CoderModelBand } from "../judge.ts";
 import type { JudgePort } from "../judge.ts";
 import { log } from "../log.ts";
+import { reactivateTicketCloudAgent } from "../jobArchive.ts";
+import { humanizeJobBlockerAsk } from "../jobBlockerAsk.ts";
+import { formatDecisionAsk } from "../operatorNotify.ts";
 import type { VerifyBand } from "../verifyContract.ts";
 import { resetPostOpenFixFlags, syncOpenedPrBody } from "./syncPrBody.ts";
 import { followThroughStackedPrLayer } from "./stackFollowThrough.ts";
@@ -101,14 +104,93 @@ export async function runCoderAttemptLoop(
     });
     try {
       if (!opened) {
-        opened = await coder.startTask({
-          repoUrl,
-          task: input.codingBrief,
-          mode: modePick.action,
-          verifyBand,
-          ...(modelId ? { modelId } : {}),
-          ...(startingRef ? { startingRef } : {}),
-        });
+        const prior = ticketId
+          ? await reactivateTicketCloudAgent({ memory, ticketId })
+          : { agentUnarchived: false };
+
+        // Cursor caps concurrent Cloud Agents. If we already have one for this
+        // ticket, always reuse it — never unarchive + startTask (that would be 2).
+        if (prior.agentId) {
+          const branch = prior.branch || startingRef || "main";
+          log.info("job", "Reusing Cloud Agent from before archive", {
+            ticket: who,
+            agentId: prior.agentId,
+            branch,
+            prUrl: prior.prUrl ?? null,
+            agentUnarchived: prior.agentUnarchived,
+          });
+          try {
+            const followed = await coder.followUp({
+              repoUrl,
+              branch,
+              comment: [
+                "Continue this ticket after it was archived and picked up again.",
+                prior.prUrl
+                  ? "Stay on this branch / PR — do not open a second PR."
+                  : "Continue on this agent; open a PR on this branch if one does not exist yet.",
+                "",
+                input.codingBrief,
+              ].join("\n"),
+              agentId: prior.agentId,
+              ...(prior.prUrl ? { prUrl: prior.prUrl } : {}),
+              mode: modePick.action === "plan" ? "plan" : "agent",
+              ...(modelId ? { modelId } : {}),
+            });
+            opened = {
+              branch: followed.branch || branch,
+              agentId: prior.agentId,
+              ...(followed.prUrl || prior.prUrl
+                ? { prUrl: followed.prUrl || prior.prUrl }
+                : {}),
+              ...(prior.agentUrl ? { agentUrl: prior.agentUrl } : {}),
+              ...(followed.needsHuman
+                ? { needsHuman: followed.needsHuman }
+                : {}),
+            };
+            if (!opened.prUrl && !opened.needsHuman) {
+              return finish(
+                "needs_you",
+                "Reactivated the existing Cloud Agent (no new agent — Cursor seat limit). No PR was on file yet; reply to steer it, or say clear when a PR is ready.",
+                {
+                  branch,
+                  agentId: prior.agentId,
+                  ...(prior.agentUrl ? { agentUrl: prior.agentUrl } : {}),
+                  ...(modelId ? { modelId } : {}),
+                },
+              );
+            }
+          } catch (reuseErr) {
+            // Agent gone / unusable — only then create one new seat.
+            log.warn("job", "Prior Cloud Agent reuse failed — starting one new agent", {
+              ticket: who,
+              agentId: prior.agentId,
+              error:
+                reuseErr instanceof Error
+                  ? reuseErr.message.slice(0, 160)
+                  : String(reuseErr).slice(0, 160),
+            });
+            opened = await coder.startTask({
+              repoUrl,
+              task: input.codingBrief,
+              mode: modePick.action,
+              verifyBand,
+              ...(modelId ? { modelId } : {}),
+              ...(startingRef ? { startingRef } : {}),
+              ...(prior.branch && !startingRef
+                ? { startingRef: prior.branch }
+                : {}),
+            });
+          }
+        } else {
+          opened = await coder.startTask({
+            repoUrl,
+            task: input.codingBrief,
+            mode: modePick.action,
+            verifyBand,
+            ...(modelId ? { modelId } : {}),
+            ...(startingRef ? { startingRef } : {}),
+          });
+        }
         if (ticketId && opened.agentId) {
           await memory.saveJob({
             eventId: `${eventId}-agent`,
@@ -132,13 +214,22 @@ export async function runCoderAttemptLoop(
             question: opened.needsHuman.question.slice(0, 120),
             agentId: opened.agentId ?? null,
           });
-          return finish("needs_you", opened.needsHuman.question, {
-            ...(opened.branch ? { branch: opened.branch } : {}),
-            ...(opened.agentId ? { agentId: opened.agentId } : {}),
-            ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
-            ...(opened.activeRunId ? { activeRunId: opened.activeRunId } : {}),
-            ...(modelId ? { modelId } : {}),
-          });
+          return finish(
+            "needs_you",
+            formatDecisionAsk(
+              opened.needsHuman.question,
+              String(text || who).slice(0, 240),
+            ),
+            {
+              ...(opened.branch ? { branch: opened.branch } : {}),
+              ...(opened.agentId ? { agentId: opened.agentId } : {}),
+              ...(opened.agentUrl ? { agentUrl: opened.agentUrl } : {}),
+              ...(opened.activeRunId
+                ? { activeRunId: opened.activeRunId }
+                : {}),
+              ...(modelId ? { modelId } : {}),
+            },
+          );
         }
         if (!opened.prUrl) {
           throw new Error("Coder returned neither PR nor ASK_HUMAN");
@@ -368,13 +459,23 @@ export async function runCoderAttemptLoop(
         attempt,
         error: lastError,
       });
+      // Billing / auth won't succeed on the next two identical creates.
+      if (
+        /usage_limit_exceeded|prepaid balance|Invalid User API Key|unauthorized/i.test(
+          lastError,
+        )
+      ) {
+        break;
+      }
     }
   }
 
-  const failed = await finish(
-    "needs_you",
-    `Cloud Agent Coder failed ${MAX_CLOUD_AGENT_CODER_ATTEMPTS} times: ${lastError}`,
-  );
+  const human = await humanizeJobBlockerAsk({
+    rawError: lastError,
+    ...(ticketId ? { ticketId } : {}),
+    attempts: MAX_CLOUD_AGENT_CODER_ATTEMPTS,
+  });
+  const failed = await finish("needs_you", human.detail);
   if (!isDrain) await drainQueue();
   return failed;
 }

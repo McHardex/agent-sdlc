@@ -14,7 +14,8 @@ const CHAT_MODELS = [
   process.env.VOICE_STT_FALLBACK_MODEL?.trim() || "gemini-3.8-flash",
 ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
-const DEFAULT_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
+const DEFAULT_TRANSCRIBE_MODEL =
+  process.env.VOICE_STT_TRANSCRIBE_MODEL?.trim() || "gemini-3.5-transcribe";
 /** Per-model hard cap — Telegram inbox must not stall for minutes. */
 const PER_MODEL_TIMEOUT_MS = Number(
   process.env.VOICE_STT_TIMEOUT_MS?.trim() || 12_000,
@@ -151,7 +152,78 @@ export async function voiceSttObject<T extends z.ZodType>(input: {
   return object;
 }
 
-/** Transcribe Telegram voice (ogg/opus) or other short audio. Today: Gemini transcription. */
+/**
+ * Prefer dedicated Gemini transcribe model; on 503/unavailable fall back to a
+ * Flash multimodal generateText pass (works with keys that can call Gemini
+ * generateContent but not the Interactions transcription endpoint).
+ */
+async function transcribeViaDedicatedModel(input: {
+  audio: Uint8Array | Buffer;
+  mediaType?: string;
+}): Promise<string> {
+  const result = await withTimeout(PER_MODEL_TIMEOUT_MS, "transcribe", async () => {
+    const out = await transcribe({
+      model: googleNs.transcription(DEFAULT_TRANSCRIBE_MODEL),
+      audio: input.audio,
+      ...(input.mediaType ? { mediaType: input.mediaType } : {}),
+      maxRetries: 0,
+    });
+    const text = out.text.trim();
+    if (!text) throw new Error("Voice transcription was empty");
+    return text;
+  });
+  log.info("voice-stt", "Transcribed voice", {
+    model: DEFAULT_TRANSCRIBE_MODEL,
+    chars: result.length,
+  });
+  return result;
+}
+
+async function transcribeViaFlashFallback(input: {
+  audio: Uint8Array | Buffer;
+  mediaType?: string;
+}): Promise<string> {
+  const google = client();
+  const mediaType = input.mediaType?.trim() || "audio/ogg";
+  const { value: text, modelId } = await withModelFailover(
+    "transcribe-fallback",
+    async (modelId) => {
+      const { text } = await generateText({
+        model: google(modelId),
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: "Transcribe this voice note verbatim. Reply with only the spoken words. If there is no speech, reply EMPTY.",
+              },
+              {
+                type: "file",
+                data: input.audio,
+                mediaType,
+              },
+            ],
+          },
+        ],
+        maxRetries: 0,
+      });
+      const out = text.trim();
+      if (!out) throw new Error("Voice transcription fallback returned empty text");
+      if (/^EMPTY$/i.test(out)) {
+        throw new Error("Voice transcription fallback heard no speech");
+      }
+      return out;
+    },
+  );
+  log.info("voice-stt", "Transcribed voice via Flash fallback", {
+    model: modelId,
+    chars: text.length,
+  });
+  return text;
+}
+
+/** Transcribe Telegram voice (ogg/opus) or other short audio. Today: Gemini. */
 export async function transcribeVoice(input: {
   audio: Uint8Array | Buffer;
   mediaType?: string;
@@ -163,25 +235,20 @@ export async function transcribeVoice(input: {
     );
   }
   // @ai-sdk/google transcription() reads this SDK env slot; our plug key is VOICE_STT_API_KEY.
-  // Set only for the call, then restore — do not leak the plug key into process-global state.
+  // Set only for the dedicated-transcribe call, then restore.
   const prevGoogleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   process.env.GOOGLE_GENERATIVE_AI_API_KEY = apiKey;
   try {
-    const text = await withTimeout(PER_MODEL_TIMEOUT_MS, "transcribe", async () => {
-      const result = await transcribe({
-        model: googleNs.transcription(DEFAULT_TRANSCRIBE_MODEL),
-        audio: input.audio,
-        maxRetries: 0,
+    try {
+      return await transcribeViaDedicatedModel(input);
+    } catch (error) {
+      if (!isBusyError(error)) throw error;
+      log.warn("voice-stt", "Dedicated transcribe unavailable — Flash fallback", {
+        model: DEFAULT_TRANSCRIBE_MODEL,
+        err: error instanceof Error ? error.message : String(error),
       });
-      const out = result.text.trim();
-      if (!out) throw new Error("Voice transcription was empty");
-      return out;
-    });
-    log.info("voice-stt", "Transcribed voice", {
-      model: DEFAULT_TRANSCRIBE_MODEL,
-      chars: text.length,
-    });
-    return text;
+      return await transcribeViaFlashFallback(input);
+    }
   } finally {
     if (prevGoogleKey === undefined) {
       delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;

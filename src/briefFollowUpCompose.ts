@@ -2,7 +2,14 @@
  * Manager-authored prose for brief follow-up.
  */
 import type { LastBriefItem } from "./lastBrief.ts";
-import { bold, blocks, bullet, esc, labeledUrl } from "./telegramFormat.ts";
+import {
+  bold,
+  blocks,
+  bullet,
+  esc,
+  labeled,
+  labeledUrl,
+} from "./telegramFormat.ts";
 
 export function composeBriefAnswer(input: {
   humanText: string;
@@ -42,46 +49,135 @@ export function composeBriefAnswer(input: {
   return lines.join("\n");
 }
 
+const DESK_SECTION_HEADER =
+  /^(do|note|what it is|what happened|what you should do|status|next|summary|overview|links|you asked|answer|context|still open|started|skipped|blocked|intake|pickup|retry)\b/i;
+
+function firstSentence(s: string, max = 160): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  if (!t) return t;
+  const m = t.match(/^(.+?[.!?])(\s|$)/);
+  const one = (m?.[1] || t).trim();
+  return one.length <= max
+    ? one
+    : `${one.slice(0, max).replace(/\s+\S*$/, "").trimEnd()}…`;
+}
+
+/**
+ * Action-first desk copy. Drops Status. Collapses Answer/Next → Note/Do.
+ * Unlabeled walls become a single Do line.
+ */
+export function ensureDeskReplyStructure(plain: string): string {
+  const t = plain.replace(/\r\n/g, "\n").trim();
+  if (!t) return t;
+
+  const sections = new Map<string, string>();
+  let cur: string | undefined;
+  let buf: string[] = [];
+  const flush = () => {
+    if (!cur) return;
+    const body = buf.join(" ").replace(/\s+/g, " ").trim();
+    if (body) sections.set(cur, body);
+    cur = undefined;
+    buf = [];
+  };
+  for (const line of t.split("\n")) {
+    const s = line.trim();
+    if (s.length > 0 && s.length < 48 && DESK_SECTION_HEADER.test(s) && !/[.!?].+\w/.test(s)) {
+      flush();
+      cur = s.replace(/:$/, "").toLowerCase();
+      continue;
+    }
+    if (cur) buf.push(s);
+  }
+  flush();
+
+  // Natural chat: leave short unlabeled prose alone (Cursor-like).
+  if (sections.size === 0) {
+    if (t.length <= 400) return t;
+    return firstSentence(t, 280);
+  }
+
+  const doText =
+    sections.get("do") ||
+    sections.get("next") ||
+    sections.get("still open") ||
+    sections.get("what you should do") ||
+    "";
+  const noteText =
+    sections.get("note") ||
+    sections.get("answer") ||
+    sections.get("context") ||
+    sections.get("what happened") ||
+    "";
+  // Collapse legacy labeled walls into natural prose (Status dropped).
+
+  const doLine = doText ? firstSentence(doText, 140) : "";
+  const noteLine = noteText ? firstSentence(noteText, 140) : "";
+  if (doLine && noteLine && noteLine !== doLine) {
+    return `${noteLine}\n\n${doLine}`;
+  }
+  return doLine || noteLine || firstSentence(t, 280);
+}
+
+function isDeskHeaderLine(line: string): boolean {
+  const t = line.trim();
+  if (!t || t.length >= 48) return false;
+  if (/^GH-\d+\s*[—–-]/i.test(t)) return true;
+  // Header alone on the line — not a sentence that starts with "Status …"
+  if (DESK_SECTION_HEADER.test(t) && !/[.!?].+\w/.test(t)) return true;
+  return false;
+}
+
+function renderDeskBodyLines(lines: string[]): string {
+  return lines
+    .map((line) => {
+      if (!line.trim()) return "";
+      if (/^[-•*]\s+/.test(line)) {
+        return bullet(linkifyLine(line.replace(/^[-•*]\s+/, "")));
+      }
+      return linkifyLine(line);
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
 /**
  * Turn a plain brief answer into scannable Telegram HTML.
- * Keeps blank lines; bolds short section headers; linkifies URLs.
+ * Line-based section headers (Answer / Status / Next) — works even without blank lines.
  */
 export function formatBriefReplyHtml(plain: string): string {
-  const paragraphs = plain
-    .replace(/\r\n/g, "\n")
-    .trim()
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const structured = ensureDeskReplyStructure(plain);
+  const lines = structured.split("\n").map((l) => l.trimEnd());
+  const sections: Array<{ title?: string; body: string[] }> = [];
+  let cur: { title?: string; body: string[] } = { body: [] };
 
-  const htmlParts = paragraphs.map((para) => {
-    const lines = para.split("\n").map((line) => line.trimEnd());
-    const first = lines[0] ?? "";
-    const isHeader =
-      /^GH-\d+\s*[—–-]/i.test(first) ||
-      /^(what it is|what happened|status|next|summary|overview|links|you asked)\b/i.test(
-        first,
-      );
-
-    const bodyLines = isHeader ? lines.slice(1) : lines;
-    const rendered = bodyLines
-      .map((line) => {
-        if (!line.trim()) return "";
-        if (/^[-•*]\s+/.test(line)) {
-          return bullet(linkifyLine(line.replace(/^[-•*]\s+/, "")));
-        }
-        return linkifyLine(line);
-      })
-      .filter(Boolean)
-      .join("\n");
-
-    if (isHeader) {
-      return blocks(bold(first), rendered || null);
+  const flush = () => {
+    if (cur.title || cur.body.some((l) => l.trim())) {
+      sections.push(cur);
     }
-    return rendered;
-  });
+    cur = { body: [] };
+  };
 
-  return htmlParts.filter(Boolean).join("\n\n");
+  for (const line of lines) {
+    if (isDeskHeaderLine(line)) {
+      flush();
+      cur = { title: line.trim().replace(/:$/, ""), body: [] };
+      continue;
+    }
+    cur.body.push(line);
+  }
+  flush();
+
+  return sections
+    .map((sec) => {
+      const rendered = renderDeskBodyLines(sec.body);
+      if (sec.title) {
+        return rendered ? labeled(sec.title, rendered) : bold(sec.title);
+      }
+      return rendered;
+    })
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function linkifyLine(line: string): string {

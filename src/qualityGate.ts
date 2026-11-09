@@ -56,12 +56,15 @@ function parsePr(
   return { owner: m[1]!, repo: m[2]!, number: m[3]! };
 }
 
-/** Fetch a short diff + file list for the quality-gate reviewer. */
+/** Fetch a short diff + file list for the quality-gate reviewer / desk inquiry. */
 export async function fetchPrReviewContext(prUrl: string): Promise<{
   title: string;
   body: string;
   files: string[];
   diffExcerpt: string;
+  /** GitHub PR state: open | closed. */
+  state?: string;
+  merged?: boolean;
 }> {
   const parsed = parsePr(prUrl);
   if (!parsed) {
@@ -70,7 +73,14 @@ export async function fetchPrReviewContext(prUrl: string): Promise<{
   const { owner, repo, number } = parsed;
   const pr = (await githubGetJson(
     `/repos/${owner}/${repo}/pulls/${number}`,
-  )) as { title?: string; body?: string | null } | undefined;
+  )) as
+    | {
+        title?: string;
+        body?: string | null;
+        state?: string;
+        merged?: boolean;
+      }
+    | undefined;
   const files = (await githubGetJson(
     `/repos/${owner}/${repo}/pulls/${number}/files?per_page=40`,
   )) as Array<{ filename?: string; patch?: string }> | undefined;
@@ -91,6 +101,8 @@ export async function fetchPrReviewContext(prUrl: string): Promise<{
     body: (pr?.body ?? "").trim(),
     files: names,
     diffExcerpt: patches.slice(0, 14_000),
+    ...(pr?.state ? { state: pr.state } : {}),
+    ...(typeof pr?.merged === "boolean" ? { merged: pr.merged } : {}),
   };
 }
 

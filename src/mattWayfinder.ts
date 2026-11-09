@@ -91,20 +91,14 @@ export async function produceWayfinderRound(input: {
     };
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
-    log.warn("wayfinder", "Wayfinder Ask unavailable", {
+    log.warn("wayfinder", "Wayfinder Ask unavailable — fail open to coding", {
       err: err.slice(0, 160),
     });
+    // Same as grill/orient: an Ask outage must not invent a blocking question.
     return {
-      mapClear: false,
-      mapMarkdown: [
-        "## Destination",
-        "Clarify the stacked / multi-layer outcome before coding.",
-        "",
-        "❓ **Q1** - **Layer boundaries**: What is the smallest first shippable slice?",
-        "",
-        "➡️ Ship the thinnest vertical slice that proves the architecture.",
-      ].join("\n"),
-      summary: `wayfinder-fallback:${err.slice(0, 80)}`,
+      mapClear: true,
+      mapMarkdown: "",
+      summary: `wayfinder-fail-open:${err.slice(0, 80)}`,
     };
   }
 }

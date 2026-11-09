@@ -1,8 +1,8 @@
 # agent-sdlc
 
-A **software factory** control plane. It turns tickets into pull requests and protects your attention.
+A **software factory manager**. It turns tickets into pull requests and protects your attention.
 
-You manage. This app runs the loop. A **Cloud Agent Coder** (the hosted Cursor Cloud Agent that opens the pull request) writes the code — not this repo.
+You manage the factory. This app runs the line. A **Cloud Agent Coder** (the hosted Cursor Cloud Agent that opens the pull request) writes the code — not this repo.
 
 **Ports, not vendors.** Fixed roles (Tracker, Cloud Agent Coder, Notifier, CI, Memory). GitHub, Telegram, Slack, Jira, Cursor, and Judge plug in as adapters. **Gemini** is used only for optional voice STT on Telegram (`voiceStt.ts`), not as a generic port.
 
@@ -78,12 +78,12 @@ Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [arc
 |---|---|
 | **Ticket Intake / HTTP** | `/api/github/webhook`, `/api/inngest`, Operator UI `/`, workspace APIs |
 | **Workers** | Inngest ids: `ticket-run`, `pr-review`, `ticket-intake` (`*/15`), `morning-briefing` (weekdays 08:00 UTC), `skills-update` (~monthly) |
-| **Trackers** | GitHub Issues (`agent` label) in **one repo** — workspace `codingRepoUrl` or env `TRACKER_DEFAULT_REPO_URL`; Jira Cloud API optional |
+| **Trackers** | GitHub Issues (`agent` label) on Operator-selected repos; Jira Cloud API optional (default coding repo for Jira) |
 | **Notify** | Telegram bot + inbox; Slack incoming webhook; console / generic webhook |
 | **Judgment** | TypeSafe Judge (`JUDGE_API_KEY`) — required |
 | **Local LLM** | Manager LLM = Cursor SDK (`managerLlm.ts`); Voice STT = Gemini AI Studio today (`voiceStt.ts`) |
 | **Skills** | Grill (relentless plan/idea interview), Wayfinder (decision map until the way is clear), matt-pocock-code-review (two layers: pre-PR in-agent + post-PR Manager); improve-codebase-architecture installed, not in the job loop yet |
-| **Ticket Intake** | Pulls new labeled tickets into the worker so coding can start (`ticketIntake.ts`, webhooks + 15m poll) |
+| **Ticket Intake** | On-demand (Operator / notifier / CLI) + 4h safety; open PRs watched every 5m; optional GitHub webhooks |
 | **Cloud Agent Coder** | The hosted Cursor Cloud Agent that opens the pull request (`cloudAgentCoder.ts`, `resolveCloudAgentCoder.ts`) |
 | **Cloud Agent seat** | Limited seats for Cloud Agents running at once, like chairs at a table (`cloudAgentSeatLock.ts`, `maxCloudAgentSeats`) |
 | **Stacked PRs** | Breaks one ticket into ordered pull requests that land in sequence (`stackedPrs.ts`, promote on CI green) |
@@ -92,7 +92,7 @@ Clickable tours: [architecture-onion.html](docs/architecture-onion.html) · [arc
 | **Host** | OCI Always Free + Cloudflare Tunnel — [HOSTING.md](docs/HOSTING.md) |
 
 **Later (needs stable HTTPS):** Slack OAuth notify; Jira Automation → our Ticket Intake webhook.  
-**Frozen:** UC2 meeting → ticket mining only (`meetingIntake.ts` — not wired into the `*/15` cron). **Ticket Intake** (webhooks + 15m poll) still runs for UC1.
+**Frozen:** UC2 meeting → ticket mining only (`meetingIntake.ts` — not wired into the main crons). **Ticket Intake** is on-demand (+ 4h safety); open PRs are watched every 5m.
 
 ## Quick start (local)
 
@@ -122,7 +122,6 @@ Label a GitHub issue `agent`. Set Telegram in env/UI to get pings.
 | `JUDGE_API_KEY` | Yes | Judge (today: TypeSafe Judge) |
 | `INNGEST_DEV=1` | Local only | Talk to Inngest Dev |
 | `TRACKER` + `TRACKER_*` | TrackerPort | Tickets (today: GitHub or Jira) |
-| `TICKET_INTAKE_WEBHOOK_SECRET` | Webhooks | Ticket Intake HMAC (today: GitHub) |
 | `NOTIFIER` + `NOTIFIER_*` | NotifierPort | How we ping you |
 | `VOICE_STT_API_KEY` | Optional | Voice STT for Telegram notes (today: Gemini AI Studio) |
 

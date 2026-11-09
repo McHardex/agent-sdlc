@@ -33,6 +33,16 @@ export function section(title: string): string {
   return bold(title);
 }
 
+/**
+ * Label + content with breathing room Telegram actually renders.
+ * Prefer this over nesting `blocks(section(), quote())`.
+ */
+export function labeled(title: string, contentHtml: string): string {
+  const body = contentHtml.trim();
+  if (!body) return bold(title);
+  return `${bold(title)}\n${body}`;
+}
+
 /** One bullet line; `text` may already contain HTML spans (code/link). */
 export function bullet(text: string): string {
   return `• ${text}`;
@@ -42,12 +52,19 @@ export function quote(s: string): string {
   return `<blockquote>${esc(s)}</blockquote>`;
 }
 
-/** Join non-empty blocks with blank lines. */
+/**
+ * Join non-empty blocks with a blank line between them.
+ * Collapses accidental multi-blank runs so phones stay scannable, not sparse-or-cramped.
+ */
 export function blocks(...parts: Array<string | false | null | undefined>): string {
   return parts
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+    .map((p) => p.replace(/\n{3,}/g, "\n\n").trim())
     .join("\n\n");
 }
+
+/** Soft cap for a single Telegram message body (leave room for title). */
+export const TELEGRAM_BODY_SOFT_MAX = 2800;
 
 /**
  * Derive a short human label for any URL (PR, issue, host/path, …).

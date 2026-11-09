@@ -22,6 +22,8 @@ import type {
   JudgePort,
   NotifyAction,
   NotifyJudgment,
+  OrientAction,
+  OrientJudgment,
   OutcomeKind,
   PrWatchAction,
   PrWatchJudgment,
@@ -73,7 +75,7 @@ const CI_JUDGE_CRITERIA = {
 
 const HUMAN_REPLY_CRITERIA = {
   resume_coding:
-    "The human gave a usable preference/fact for the open decision (even with extra chatter) — continue coding.",
+    "Continue coding: they answered the open decision with a usable preference/fact, OR the open needs_you was a setup/infra/coding failure and they indicate they fixed it or want another attempt.",
   dismiss:
     "The human cancelled or said not to do this — stop without coding.",
   human_question:
@@ -107,6 +109,13 @@ const GRILL_CRITERIA = {
     "Enough product fact is present to code or plan without inventing preferences (copy, color, behavior, scope).",
   ask:
     "A material product decision is missing or ambiguous — ask the human one question before spending a Cloud Agent run.",
+} as const;
+
+const ORIENT_CRITERIA = {
+  clear:
+    "The ticket is short, familiar, or self-explanatory — the operator does not need a plain-English brief before grill/coding.",
+  orient:
+    "The ticket looks complex, domain-heavy, or packed with external references (specs, designs, docs) — send a simple-English brief with link digests so the operator can engage without reading everything first.",
 } as const;
 
 const DELIVERY_SHAPE_CRITERIA = {
@@ -226,6 +235,7 @@ const VALID_HUMAN_REPLY = new Set([
 const VALID_CODER_MODEL = new Set(["cheap", "standard", "strong"]);
 const VALID_CODER_MODE = new Set(["plan", "agent", "needs_you"]);
 const VALID_GRILL = new Set(["clear", "ask"]);
+const VALID_ORIENT = new Set(["clear", "orient"]);
 const VALID_DELIVERY_SHAPE = new Set(["single_pr", "stacked"]);
 
 export function createTypeSafeJudge({
@@ -497,6 +507,7 @@ export function createTypeSafeJudge({
             "Map the reply onto one open needs_you ticket when several exist.",
             "You only choose the route — you do not write the Telegram reply.",
             "resume_coding when they state a usable preference/fact for the open decision (even with extra chatter).",
+            "Also resume_coding when the open needs_you was a coding/setup failure and they say they fixed the blocker or want to try again — do not require a product preference in that case.",
             "Example: 'use green but can I see the button?' → resume_coding.",
             "human_question when they mainly ask for missing context instead of answering (e.g. 'what is the CTA label?').",
             "still_needs_you when the reply is vague with neither an answer nor a clear question.",
@@ -676,6 +687,43 @@ export function createTypeSafeJudge({
       const action = answer.choice as GrillAction;
       if (!VALID_GRILL.has(action)) {
         throw new Error(`TypeSafe Judge returned invalid grill action: ${action}`);
+      }
+      return { action, reason: `judge:${action}` };
+    },
+
+    async orientTicket({ text, priority }): Promise<OrientJudgment> {
+      const result = await callSystemOne({
+        model,
+        state: {
+          role: "manager_ticket_orient",
+          text,
+          priority: priority ?? null,
+          guidance: [
+            "Decide whether the human needs a plain-English ticket brief before grill/coding.",
+            "orient when complexity, unfamiliar domain, or many external links would leave them unable to answer later questions.",
+            "clear for short familiar tickets — do not brief every ticket.",
+            "You only choose clear vs orient — the manager writes the brief.",
+          ].join(" "),
+        },
+        questions: {
+          action: {
+            type: "choice",
+            instructions:
+              "Should we send a simple-English orientation brief for this ticket, or skip straight to grill/coding?",
+            criteria: { ...ORIENT_CRITERIA },
+          },
+        },
+      });
+
+      const answer = result.answers.action;
+      if (!answer) {
+        throw new Error("TypeSafe Judge response missing orient action");
+      }
+      const action = answer.choice as OrientAction;
+      if (!VALID_ORIENT.has(action)) {
+        throw new Error(
+          `TypeSafe Judge returned invalid orient action: ${action}`,
+        );
       }
       return { action, reason: `judge:${action}` };
     },

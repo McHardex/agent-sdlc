@@ -87,6 +87,17 @@ describe("Telegram choice callbacks", () => {
       kind: "dismiss",
     });
     expect(decodeChoiceCallback(skip)?.kind).toBe("dismiss");
+
+    const focus = encodeChoiceCallback("desk", {
+      label: "GH-30",
+      value: "GH-30",
+      kind: "focus",
+    });
+    expect(decodeChoiceCallback(focus)).toEqual({
+      kind: "focus",
+      ticketId: "GH-30",
+      value: "GH-30",
+    });
   });
 
   it("lays out answers on one row and controls on another", () => {

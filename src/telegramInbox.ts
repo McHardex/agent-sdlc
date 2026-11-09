@@ -10,9 +10,11 @@ import { loadPlugs } from "./plugs.ts";
 import { memory } from "./memory.ts";
 import { processHumanReply } from "./processHumanReply.ts";
 import { resolveCloudAgentCoder } from "./resolveCloudAgentCoder.ts";
+import { setBriefThreadFocus } from "./briefThread.ts";
 import { decodeChoiceCallback } from "./telegramNotifier.ts";
 import { resolveTelegramMessageText } from "./telegramVoice.ts";
 import { log } from "./log.ts";
+import { tryAcquireTelegramInboxLock } from "./telegramInboxLock.ts";
 
 const OFFSET_FILE = () => path.join(dataRoot(), "telegram-offset.json");
 
@@ -45,12 +47,33 @@ type TelegramUpdate = {
   };
 };
 
+/** Only one long-poll loop per process — restarts must not stack pollers (409). */
+let telegramInboxStarted = false;
+
 /**
  * Background loop: getUpdates long poll while Telegram is the alert channel.
  */
 export function startTelegramInbox(): void {
+  if (telegramInboxStarted) {
+    log.warn(
+      "telegram-inbox",
+      "Inbox already running in this process — skip duplicate start",
+    );
+    return;
+  }
+  if (!tryAcquireTelegramInboxLock()) {
+    log.error(
+      "telegram-inbox",
+      "Not starting inbox — another live process already owns getUpdates. Kill the other agent-sdlc (or delete .data/telegram-inbox.lock if stale) or Telegram replies will 409 forever.",
+    );
+    return;
+  }
+  telegramInboxStarted = true;
+
   void (async () => {
     let backoffMs = 2000;
+    let clearedWebhook = false;
+    let conflictNotices = 0;
     for (;;) {
       try {
         const settings = await getEffectiveSettings();
@@ -64,27 +87,66 @@ export function startTelegramInbox(): void {
           continue;
         }
 
+        // Drop any leftover webhook so getUpdates is the sole consumer.
+        if (!clearedWebhook) {
+          try {
+            await fetch(
+              `https://api.telegram.org/bot${ns.botToken}/deleteWebhook?drop_pending_updates=false`,
+              { signal: AbortSignal.timeout(8_000) },
+            );
+            clearedWebhook = true;
+          } catch {
+            /* soft — poll anyway */
+          }
+        }
+
         const offset = await readTelegramPollOffset();
+        // After a 409, use a short poll to steal ownership fast; otherwise long-poll.
+        const longPoll = conflictNotices === 0;
         const url = new URL(
           `https://api.telegram.org/bot${ns.botToken}/getUpdates`,
         );
-        url.searchParams.set("timeout", "25");
+        url.searchParams.set("timeout", longPoll ? "25" : "0");
         url.searchParams.set("offset", String(offset));
         url.searchParams.set(
           "allowed_updates",
           JSON.stringify(["message", "callback_query"]),
         );
 
-        const res = await fetch(url, { signal: AbortSignal.timeout(35_000) });
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(longPoll ? 35_000 : 12_000),
+        });
         if (!res.ok) {
+          const body = (await res.text()).slice(0, 240);
           log.warn("telegram-inbox", "getUpdates failed", {
             status: res.status,
-            body: (await res.text()).slice(0, 200),
+            body,
           });
+          // 409 = another getUpdates client. Do NOT back off hard — keep
+          // reclaiming so a dying prod poller cannot hold the token forever.
+          if (res.status === 409) {
+            conflictNotices += 1;
+            clearedWebhook = false;
+            if (conflictNotices === 1 || conflictNotices % 20 === 0) {
+              log.error(
+                "telegram-inbox",
+                "Telegram 409 conflict — reclaiming getUpdates (stop any other agent-sdlc / prod bot poller if this keeps looping).",
+                { notices: conflictNotices },
+              );
+            }
+            await sleep(Math.min(3_000, 500 + conflictNotices * 200));
+            continue;
+          }
           await sleep(backoffMs);
           backoffMs = Math.min(backoffMs * 2, 60_000);
           continue;
         }
+        if (conflictNotices > 0) {
+          log.info("telegram-inbox", "Reclaimed Telegram getUpdates", {
+            afterConflicts: conflictNotices,
+          });
+        }
+        conflictNotices = 0;
 
         const data = (await res.json()) as {
           ok?: boolean;
@@ -120,18 +182,19 @@ export function startTelegramInbox(): void {
             }
             try {
               if (decoded.kind === "type_more") {
-                await plugs.notifier.notify({
-                  title: "Type your answer",
-                  body: [
-                    `Ticket: ${decoded.ticketId}`,
-                    "",
-                    "Reply in this chat with your decision (and any extra facts).",
-                    "Buttons stay valid until you answer or Skip.",
-                  ].join("\n"),
-                  ticketId: decoded.ticketId,
-                });
-                log.info("telegram-inbox", "Handled Type instead", {
+                // No second ping — the open needs_you message already asks for a reply.
+                // Just acknowledge the tap so Telegram stops the spinner.
+                log.info("telegram-inbox", "Handled Type instead (no extra ping)", {
                   ticket: decoded.ticketId,
+                });
+                continue;
+              }
+              if (decoded.kind === "focus") {
+                const focusId = decoded.value || decoded.ticketId;
+                await setBriefThreadFocus(focusId);
+                // No extra ping — the tap already chose the ticket; next message is the ask.
+                log.info("telegram-inbox", "Handled desk focus (no extra ping)", {
+                  ticket: focusId,
                 });
                 continue;
               }
@@ -178,9 +241,8 @@ export function startTelegramInbox(): void {
             if (!resolved) continue;
 
             if (resolved.via === "voice") {
-              await plugs.notifier.notify({
-                title: "Heard you",
-                body: `Transcript:\n${resolved.text}`,
+              log.info("telegram-inbox", "Voice transcript ready", {
+                preview: resolved.text.slice(0, 120),
               });
             }
 
@@ -203,9 +265,21 @@ export function startTelegramInbox(): void {
               error: message,
             });
             try {
+              const { buildDeskAckNotify } = await import("./operatorNotify.ts");
+              const archived = /agent_archived|agent is archived/i.test(message);
+              const ping = buildDeskAckNotify({
+                kind: archived ? "Starting fresh" : "Couldn't process",
+                lead: archived
+                  ? "That Cloud Agent was archived, so I couldn't continue it. Say retry and I'll start a new one on the ticket."
+                  : "Something failed while handling that message. Say it again in one short line.",
+                next: archived
+                  ? "Retry starts a new agent — the old one is gone."
+                  : "Or tap a button on the open needs_you.",
+              });
               await plugs.notifier.notify({
-                title: "Could not process that",
-                body: message.slice(0, 400),
+                title: ping.title,
+                body: ping.body,
+                bodyIsHtml: true,
               });
             } catch {
               // ignore notify failure

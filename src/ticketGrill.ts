@@ -17,10 +17,10 @@ export function shouldSkipGrill(text: string): boolean {
 }
 
 /**
- * Pick one material question from the ticket.
- * Prefer an explicit "?" sentence; otherwise a short generic grill prompt.
+ * Pick one material question from the ticket when it already asks something.
+ * Returns null when there is no explicit "?" sentence (no generic template).
  */
-export function extractGrillQuestion(text: string): string {
+export function extractGrillQuestion(text: string): string | null {
   const cleaned = text.replace(/\r\n/g, "\n").trim();
   const sentences = cleaned.split(/(?<=[?])\s+/);
   for (const part of sentences) {
@@ -31,7 +31,7 @@ export function extractGrillQuestion(text: string): string {
     const q = line.replace(/\s+/g, " ").slice(0, 280);
     if (q.length >= 8) return q.endsWith("?") ? q : `${q}?`;
   }
-  return "What's the one product decision I must not invent before coding this? (Or reply clear to proceed as written.)";
+  return null;
 }
 
 /** Format needs_you detail for a grill turn. */

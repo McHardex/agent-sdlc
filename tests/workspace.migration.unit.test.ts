@@ -64,39 +64,39 @@ describe("migrateLegacyIfNeeded", () => {
   });
 });
 
-describe("migrateTicketIntakeWebhookSecret", () => {
-  it("renames githubWebhookSecret onto ticketIntakeWebhookSecret without env", () => {
+describe("migrateGithubWebhookSecret", () => {
+  it("renames ticketIntakeWebhookSecret onto githubWebhookSecret without env", () => {
     const { diskSecret, shouldPersist } = migrateTicketIntakeWebhookSecret({
       id: "x",
-      githubWebhookSecret: "from-disk-old",
+      ticketIntakeWebhookSecret: "from-disk-old",
     });
     expect(diskSecret).toBe("from-disk-old");
     expect(shouldPersist).toBe(true);
   });
 
-  it("prefers the new field over the legacy field", () => {
+  it("prefers the canonical field over the legacy field", () => {
     const { diskSecret, shouldPersist } = migrateTicketIntakeWebhookSecret({
       id: "x",
-      ticketIntakeWebhookSecret: "new",
-      githubWebhookSecret: "old",
+      githubWebhookSecret: "new",
+      ticketIntakeWebhookSecret: "old",
     });
     expect(diskSecret).toBe("new");
     expect(shouldPersist).toBe(true);
   });
 
   it("does not bake env into the disk secret when both fields are empty", () => {
-    const prev = process.env.TICKET_INTAKE_WEBHOOK_SECRET;
-    process.env.TICKET_INTAKE_WEBHOOK_SECRET = "env-only-secret";
+    const prev = process.env.GITHUB_WEBHOOK_SECRET;
+    process.env.GITHUB_WEBHOOK_SECRET = "env-only-secret";
     try {
       const { diskSecret, shouldPersist } = migrateTicketIntakeWebhookSecret({
         id: "x",
-        ticketIntakeWebhookSecret: "",
+        githubWebhookSecret: "",
       });
       expect(diskSecret).toBe("");
       expect(shouldPersist).toBe(false);
     } finally {
-      if (prev === undefined) delete process.env.TICKET_INTAKE_WEBHOOK_SECRET;
-      else process.env.TICKET_INTAKE_WEBHOOK_SECRET = prev;
+      if (prev === undefined) delete process.env.GITHUB_WEBHOOK_SECRET;
+      else process.env.GITHUB_WEBHOOK_SECRET = prev;
     }
   });
 });
@@ -135,13 +135,13 @@ describe("workspace getWorkspace migration", () => {
       );
 
       const beforeRead = await getWorkspace(id);
-      expect(beforeRead?.ticketIntakeWebhookSecret).toBe("legacy-hook");
+      expect(beforeRead?.githubWebhookSecret).toBe("legacy-hook");
       expect(beforeRead?.maxCloudAgentSeats).toBe(5);
 
       expect(await migrateWorkspaceOnDisk(id)).toBe(true);
 
       const ws = await getWorkspace(id);
-      expect(ws?.ticketIntakeWebhookSecret).toBe("legacy-hook");
+      expect(ws?.githubWebhookSecret).toBe("legacy-hook");
       expect(ws?.cloudAgentCoderApiKey).toBe("legacy-cursor");
       expect(ws?.judgeApiKey).toBe("legacy-jev");
       expect(ws?.maxCloudAgentSeats).toBe(5);
@@ -149,8 +149,8 @@ describe("workspace getWorkspace migration", () => {
       const disk = JSON.parse(
         await readFile(workspaceConfigPath(id), "utf8"),
       ) as Record<string, unknown>;
-      expect(disk.ticketIntakeWebhookSecret).toBe("legacy-hook");
-      expect(disk).not.toHaveProperty("githubWebhookSecret");
+      expect(disk.githubWebhookSecret).toBe("legacy-hook");
+      expect(disk).not.toHaveProperty("ticketIntakeWebhookSecret");
       expect(disk).not.toHaveProperty("cursorApiKey");
       expect(disk).not.toHaveProperty("jevApiKey");
       expect(disk).not.toHaveProperty("maxConcurrentCoders");
@@ -209,10 +209,8 @@ describe("workspace getWorkspace migration", () => {
 
   it("falls back to env for effective settings without writing env into config", async () => {
     await withIsolatedData(async () => {
-      const prevSecret = process.env.TICKET_INTAKE_WEBHOOK_SECRET;
       const prevCoder = process.env.CLOUD_AGENT_CODER_API_KEY;
       const prevJudge = process.env.JUDGE_API_KEY;
-      process.env.TICKET_INTAKE_WEBHOOK_SECRET = "env-webhook-secret";
       process.env.CLOUD_AGENT_CODER_API_KEY = "env-coder";
       process.env.JUDGE_API_KEY = "env-judge";
       try {
@@ -224,7 +222,6 @@ describe("workspace getWorkspace migration", () => {
             id,
             name: "env-only",
             codingRepoUrl: "https://github.com/example/app.git",
-            ticketIntakeWebhookSecret: "",
             cloudAgentCoderApiKey: "",
             judgeApiKey: "",
             ciMode: "github",
@@ -241,19 +238,15 @@ describe("workspace getWorkspace migration", () => {
         );
 
         const settings = await getEffectiveSettings();
-        expect(settings.ticketIntakeWebhookSecret).toBe("env-webhook-secret");
         expect(settings.cloudAgentCoderApiKey).toBe("env-coder");
         expect(settings.judgeApiKey).toBe("env-judge");
 
         const disk = JSON.parse(
           await readFile(workspaceConfigPath(id), "utf8"),
         ) as Record<string, unknown>;
-        expect(disk.ticketIntakeWebhookSecret).toBe("");
         expect(disk.cloudAgentCoderApiKey).toBe("");
         expect(disk.judgeApiKey).toBe("");
       } finally {
-        if (prevSecret === undefined) delete process.env.TICKET_INTAKE_WEBHOOK_SECRET;
-        else process.env.TICKET_INTAKE_WEBHOOK_SECRET = prevSecret;
         if (prevCoder === undefined) delete process.env.CLOUD_AGENT_CODER_API_KEY;
         else process.env.CLOUD_AGENT_CODER_API_KEY = prevCoder;
         if (prevJudge === undefined) delete process.env.JUDGE_API_KEY;

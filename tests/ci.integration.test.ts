@@ -188,7 +188,7 @@ describe("workspace ciMode", () => {
         expect(obs.detail).toMatch(/not configured|allowing/i);
 
         const summary = await describePlugs();
-        expect(summary.checks).toBe("permissive");
+        expect(summary.checks).toMatch(/don’t wait on CI/i);
       });
     } finally {
       if (prevJudge === undefined) delete process.env.JUDGE_API_KEY;

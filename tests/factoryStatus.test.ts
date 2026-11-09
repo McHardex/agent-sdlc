@@ -22,6 +22,8 @@ describe("looksLikeStatusAsk", () => {
     // iOS / Telegram curly apostrophe must not fall through to needs_you Q&A.
     expect(looksLikeStatusAsk("What’s running?")).toBe(true);
     expect(looksLikeStatusAsk("What’s next?")).toBe(true);
+    // Spend questions are Manager-classified — not this regex fast path.
+    expect(looksLikeStatusAsk("Why is the cursor spend 0?")).toBe(false);
   });
 
   it("does not treat product answers as status", () => {

@@ -31,6 +31,10 @@ import {
   clampMaxCloudAgentSeats,
   type WorkspaceConfig,
 } from "./workspaceTypes.ts";
+import {
+  normalizeGithubTrackerRepos,
+  parseOwnerRepo,
+} from "./githubTracker.ts";
 
 function nowIso() {
   return new Date().toISOString();
@@ -58,7 +62,9 @@ export async function migrateLegacyIfNeeded(defaultId: string) {
 /** Raw on-disk shape may still carry pre-rename / flat keys. */
 export type WorkspaceConfigRaw = Partial<WorkspaceConfig> & {
   id?: string;
-  githubWebhookSecret?: string;
+  githubTrackerRepos?: unknown;
+  /** Legacy name before GITHUB_WEBHOOK_SECRET / githubWebhookSecret. */
+  ticketIntakeWebhookSecret?: string;
   cursorApiKey?: string;
   jevApiKey?: string;
   maxConcurrentCoders?: unknown;
@@ -80,30 +86,35 @@ export type WorkspaceConfigRaw = Partial<WorkspaceConfig> & {
 };
 
 /**
- * Rename legacy webhook secret field → ticketIntakeWebhookSecret on disk.
- * Disk value = new field or old field only — never bake env into config.json.
- * Effective settings still fall back to TICKET_INTAKE_WEBHOOK_SECRET.
+ * Canonical disk field: githubWebhookSecret.
+ * Also accepts legacy ticketIntakeWebhookSecret; never bake env into config.json.
+ * Effective settings fall back to GITHUB_WEBHOOK_SECRET.
  */
-export function migrateTicketIntakeWebhookSecret(raw: WorkspaceConfigRaw): {
+export function migrateGithubWebhookSecret(raw: WorkspaceConfigRaw): {
   diskSecret: string;
   shouldPersist: boolean;
 } {
-  const fromNew =
-    typeof raw.ticketIntakeWebhookSecret === "string"
-      ? raw.ticketIntakeWebhookSecret.trim()
-      : "";
-  const fromOld =
+  const fromCanonical =
     typeof raw.githubWebhookSecret === "string"
       ? raw.githubWebhookSecret.trim()
       : "";
+  const fromLegacy =
+    typeof raw.ticketIntakeWebhookSecret === "string"
+      ? raw.ticketIntakeWebhookSecret.trim()
+      : "";
   const hadLegacyKey = Object.prototype.hasOwnProperty.call(
     raw,
-    "githubWebhookSecret",
+    "ticketIntakeWebhookSecret",
   );
-  const missingNew = typeof raw.ticketIntakeWebhookSecret !== "string";
-  const diskSecret = fromNew || fromOld;
-  const shouldPersist = hadLegacyKey || (missingNew && fromOld !== "");
+  const missingCanonical = typeof raw.githubWebhookSecret !== "string";
+  const diskSecret = fromCanonical || fromLegacy;
+  const shouldPersist = hadLegacyKey || (missingCanonical && fromLegacy !== "");
   return { diskSecret, shouldPersist };
+}
+
+/** @deprecated Use migrateGithubWebhookSecret */
+export function migrateTicketIntakeWebhookSecret(raw: WorkspaceConfigRaw) {
+  return migrateGithubWebhookSecret(raw);
 }
 
 function coalesceTrackerSettings(raw: WorkspaceConfigRaw): TrackerSettings {
@@ -178,6 +189,25 @@ function coalesceNotifierSettings(raw: WorkspaceConfigRaw): NotifierSettings {
   });
 }
 
+function coerceGithubTrackerRepos(
+  cfg: WorkspaceConfigRaw,
+): string[] {
+  if (Array.isArray(cfg.githubTrackerRepos)) {
+    return normalizeGithubTrackerRepos(
+      cfg.githubTrackerRepos.map(String),
+    );
+  }
+  // Seed from legacy single codingRepoUrl so existing profiles keep intake.
+  const coding = (cfg.codingRepoUrl ?? "").trim();
+  if (!coding) return [];
+  try {
+    const { owner, repo } = parseOwnerRepo(coding);
+    return normalizeGithubTrackerRepos([`${owner}/${repo}`]);
+  } catch {
+    return [];
+  }
+}
+
 /** In-memory normalize only — does not write config.json. */
 export function normalizeWorkspaceFromRaw(
   cfg: WorkspaceConfigRaw,
@@ -185,7 +215,7 @@ export function normalizeWorkspaceFromRaw(
   if (cfg.id == null || cfg.id === "") {
     throw new Error("workspace config missing id");
   }
-  const { diskSecret } = migrateTicketIntakeWebhookSecret(cfg);
+  const { diskSecret } = migrateGithubWebhookSecret(cfg);
   const seatsRaw =
     cfg.maxCloudAgentSeats ??
     (cfg as WorkspaceConfigRaw).maxConcurrentCoders;
@@ -193,6 +223,7 @@ export function normalizeWorkspaceFromRaw(
     id: cfg.id,
     name: cfg.name ?? "workspace",
     codingRepoUrl: cfg.codingRepoUrl ?? "",
+    githubTrackerRepos: coerceGithubTrackerRepos(cfg),
     trackerSettings: coalesceTrackerSettings(cfg),
     notifierSettings: coalesceNotifierSettings(cfg),
     ciMode:
@@ -207,7 +238,7 @@ export function normalizeWorkspaceFromRaw(
       cfg.judgeApiKey?.trim() ||
       (typeof cfg.jevApiKey === "string" ? cfg.jevApiKey.trim() : "") ||
       "",
-    ticketIntakeWebhookSecret: diskSecret,
+    githubWebhookSecret: diskSecret,
     coderModelCheap: cfg.coderModelCheap ?? "",
     coderModelStandard: cfg.coderModelStandard ?? "",
     coderModelStrong: cfg.coderModelStrong ?? "",
@@ -219,7 +250,7 @@ export function normalizeWorkspaceFromRaw(
 }
 
 const LEGACY_WORKSPACE_KEYS = [
-  "githubWebhookSecret",
+  "ticketIntakeWebhookSecret",
   "cursorApiKey",
   "jevApiKey",
   "maxConcurrentCoders",

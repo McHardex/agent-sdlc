@@ -4,7 +4,12 @@ import {
   githubIssueNumber,
 } from "../githubIssueComment.ts";
 import { completeTaskSummary, shortSummary } from "../humanBrief.ts";
-import { buildNeedsYouNotify } from "../needsYouNotify.ts";
+import {
+  buildBudgetPausedNotify,
+  buildNeedsYouNotify,
+  buildPrReadyNotify,
+} from "../operatorNotify.ts";
+import { jobStatusPlainLabel } from "./jobStatusLabel.ts";
 import { log } from "../log.ts";
 import { latestByTicketId } from "../jobState.ts";
 import type {
@@ -14,7 +19,6 @@ import type {
 } from "../ports.ts";
 import type { JudgePort, OutcomeKind } from "../judge.ts";
 import { setRunState } from "../workspace.ts";
-import { jobStatusPlainLabel } from "./jobStatusLabel.ts";
 import type { RunJobInput } from "./types.ts";
 
 export type JobFinishExtras = {
@@ -100,7 +104,7 @@ export function createJobFinishHelpers(input: {
     detail: string,
     extras?: JobFinishExtras,
   ): Promise<JobFinishResult> => {
-    const plain = jobStatusPlainLabel(status);
+    const plain = jobStatusPlainLabel(status, detail);
     log.info("job", plain, {
       ticket: who,
       status,
@@ -179,10 +183,24 @@ export function createJobFinishHelpers(input: {
         }
       }
 
+      const prior = ticketId
+        ? latestByTicketId(await memory.listJobs()).get(ticketId)
+        : undefined;
+      const ping = buildPrReadyNotify({
+        ...(ticketId ? { ticketId } : {}),
+        prUrl: detail,
+        ...(prior?.agentUrl || extras?.agentUrl
+          ? { agentUrl: prior?.agentUrl || extras?.agentUrl }
+          : {}),
+        ...(ticketSummary ? { summary: ticketSummary } : {}),
+        repoUrl,
+      });
       await maybeNotify({
         outcome: "pr_opened",
-        title: "PR ready for your review",
-        body: detail,
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
+        ...(ticketId ? { notifyTicketId: ticketId } : {}),
       });
     }
 
@@ -229,17 +247,15 @@ export function createJobFinishHelpers(input: {
           error: error instanceof Error ? error.message : String(error),
         });
       }
+      const ping = buildBudgetPausedNotify({
+        ...(ticketId ? { ticketId } : {}),
+        detail,
+      });
       await maybeNotify({
         outcome: "paused_budget",
-        title: "Paused — daily budget reached",
-        body: [
-          detail,
-          "",
-          "New tickets will not start until you raise the cap or wait for tomorrow, then Start again.",
-          ticketId ? `Blocked ticket: ${ticketId}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
         ...(ticketId ? { notifyTicketId: ticketId } : {}),
       });
     }

@@ -9,6 +9,7 @@ import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { log } from "./log.ts";
 import {
   formatClassifyNeedsYouDetail,
+  runTicketOrientGate,
   runTicketGrillGate,
 } from "./runJob/productGates.ts";
 import { getEffectiveSettings } from "./workspace.ts";
@@ -131,6 +132,18 @@ async function runJobBody(input: RunJobInput): Promise<{
       "needs_you",
       formatClassifyNeedsYouDetail(text),
     );
+    if (!isDrain) await drainQueue(input);
+    return result;
+  }
+
+  const orientBlock = await runTicketOrientGate({
+    who,
+    text,
+    notifyPriority,
+    judge,
+  });
+  if (orientBlock) {
+    const result = await finish("needs_you", orientBlock.detail);
     if (!isDrain) await drainQueue(input);
     return result;
   }

@@ -117,17 +117,15 @@ export async function produceGrillRound(input: {
     };
   } catch (error) {
     const err = error instanceof Error ? error.message : String(error);
-    log.warn("grill", "Grill Ask unavailable", { err: err.slice(0, 160) });
-    // Fail closed into one material question so we still brake.
+    log.warn("grill", "Grill Ask unavailable — fail open to coding", {
+      err: err.slice(0, 160),
+    });
+    // Fail open: no template question. Coding proceeds without a fake HITL ask.
     return {
-      frontierEmpty: false,
-      roundMarkdown: [
-        "❓ **Q1** - **Product decision**: What is the one product call we must not invent before coding?",
-        "",
-        "➡️ Proceed with the ticket as written if nothing material is missing.",
-      ].join("\n"),
+      frontierEmpty: true,
+      roundMarkdown: "",
       decisionsSoFar: "",
-      summary: `grill-ask-fallback:${err.slice(0, 80)}`,
+      summary: `grill-ask-fail-open:${err.slice(0, 80)}`,
     };
   }
 }

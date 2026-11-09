@@ -9,6 +9,7 @@ import { latestByTicketId } from "./jobState.ts";
 import { isENOENT } from "./fsErrors.ts";
 import { writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
+import { POST_PR_AUTO_EVENT_PREFIX } from "./postPrAutomatedCap.ts";
 
 async function jobsFile(): Promise<string> {
   const { workspaceId } = await getActive();
@@ -43,12 +44,20 @@ async function saveAll(jobs: JobRecord[]) {
   await writeJsonAtomic(await jobsFile(), jobs);
 }
 
+function isPostPrAutoRow(job: JobRecord): boolean {
+  return job.eventId.startsWith(POST_PR_AUTO_EVENT_PREFIX);
+}
+
 /**
  * Collapse history to one enriched row per ticketId (+ orphans without ticketId).
- * Drops ignored_duplicate rows. Backfills agentId/branch/repoUrl from prior rows.
+ * Keeps post-pr automated follow-up counter rows. Drops other ignored_duplicate.
+ * Backfills agentId/branch/repoUrl from prior rows.
  */
 export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
-  const useful = jobs.filter((j) => j.status !== "ignored_duplicate");
+  const autoRows = jobs.filter(isPostPrAutoRow);
+  const useful = jobs.filter(
+    (j) => j.status !== "ignored_duplicate" && !isPostPrAutoRow(j),
+  );
   const withTicket = useful.filter((j) => j.ticketId);
   const orphans = useful.filter((j) => !j.ticketId);
 
@@ -112,18 +121,83 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
     if (!prev || prev.createdAt <= job.createdAt) orphanLatest.set(key, job);
   }
   compacted.push(...orphanLatest.values());
+  compacted.push(...autoRows);
 
   return compacted.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export type ArchivedCoderHint = {
+  agentId?: string;
+  agentUrl?: string;
+  branch?: string;
+  prUrl?: string;
+};
+
+/** Pull Cloud Agent binding from the newest archived row for a ticket. */
+export function harvestArchivedCoderHint(
+  jobs: JobRecord[],
+  ticketId: string,
+): ArchivedCoderHint {
+  const archived = jobs
+    .filter((j) => j.ticketId === ticketId && j.status === "archived")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const row of archived) {
+    if (!row.agentId) continue;
+    const fromDetail = row.detail?.match(
+      /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i,
+    )?.[0];
+    return {
+      agentId: row.agentId,
+      ...(row.agentUrl ? { agentUrl: row.agentUrl } : {}),
+      ...(row.branch ? { branch: row.branch } : {}),
+      ...(fromDetail ? { prUrl: fromDetail } : {}),
+    };
+  }
+  return {};
+}
+
+/**
+ * One ticket → one current life: drop archived rows when a live job is saved.
+ */
+export function dropSupersededArchived(
+  jobs: JobRecord[],
+  ticketId: string,
+): JobRecord[] {
+  return jobs.filter(
+    (j) => !(j.ticketId === ticketId && j.status === "archived"),
+  );
 }
 
 export const memory: MemoryPort = {
   async saveJob(job) {
     const agentUrl = resolveCloudAgentUrl(job);
-    const normalized: JobRecord = agentUrl
+    let normalized: JobRecord = agentUrl
       ? { ...job, agentUrl }
       : job;
-    const jobs = await load();
-    jobs.push(normalized);
+    let jobs = await load();
+    // Reactivation: carry Cloud Agent binding off the archived row, then drop it.
+    if (
+      normalized.ticketId &&
+      normalized.status !== "archived" &&
+      normalized.status !== "ignored_duplicate" &&
+      !isPostPrAutoRow(normalized)
+    ) {
+      const hint = harvestArchivedCoderHint(jobs, normalized.ticketId);
+      if (hint.agentId && !normalized.agentId) {
+        normalized = {
+          ...normalized,
+          agentId: hint.agentId,
+          ...(hint.agentUrl && !normalized.agentUrl
+            ? { agentUrl: hint.agentUrl }
+            : {}),
+          ...(hint.branch && !normalized.branch ? { branch: hint.branch } : {}),
+        };
+      }
+      jobs.push(normalized);
+      jobs = dropSupersededArchived(jobs, normalized.ticketId);
+    } else {
+      jobs.push(normalized);
+    }
     await saveAll(jobs);
   },
   async listJobs() {

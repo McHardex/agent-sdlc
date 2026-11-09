@@ -30,8 +30,7 @@ npx tsx src/notifySink.ts
 | Var | Role |
 |---|---|
 | `GITHUB_TOKEN` | GitHub personal access token for the GitHub Issues tracker adapter (repo access). Machine-level / sensitive — not per-workspace. Fallback: `gh auth login` |
-| `TRACKER` + `TRACKER_*` (optional) | TrackerPort kind / Jira site defaults only. **Jira API token** = workspace in Operator → Tickets. No `TRACKER_REPO` lock — coding repo = workspace `codingRepoUrl` or ticket `repoUrl:` |
-| `TICKET_INTAKE_WEBHOOK_SECRET` | Ticket Intake webhook HMAC — today GitHub; poll backup still runs |
+| `TRACKER` + `TRACKER_*` (optional) | TrackerPort kind / Jira site defaults only. **Jira API token** = workspace in Operator → Tickets. GitHub repos = Operator allowlist. |
 | `CLOUD_AGENT_CODER_API_KEY` | Cloud Agent Coder + Manager LLM — today Cursor (**required**; shared key) |
 | `CLOUD_AGENT_CODER_STARTING_REF` | Optional base branch (unset: repo default, else `main`) |
 | `NOTIFIER` + `NOTIFIER_*` | NotifierPort — today Telegram / Slack / webhook / console |
@@ -64,7 +63,7 @@ Open agent PRs are watched for:
 - new human conversation / line comments / submitted review bodies
 - merge conflicts with the base branch (rebase follow-up)
 
-Cron does this every 15m. To run now:
+Prefer Operator **Run intake** or notifier chat. A 4h safety cron also runs. To run now from CLI:
 
 ```bash
 npx tsx src/reviewIntake.ts
@@ -93,35 +92,15 @@ Writes `lastBrief.json` for the active workspace. After that, Telegram idle chat
 
 Needs `VOICE_STT_API_KEY` for Telegram voice-note transcription (today: Gemini). Brief chat text uses Manager LLM (same Cursor key as Cloud Agent Coder).
 
-## GitHub webhooks (local via tunnel — no permanent host)
+## Ticket + review intake (no GitHub webhooks)
 
-GitHub cannot hit `localhost`. Use a temporary public tunnel while you develop.
-
-1. Keep `TICKET_INTAKE_WEBHOOK_SECRET` set in `.env` (same value as the GitHub webhook secret).
-2. Run the usual two processes: app (`npx tsx src/index.ts`) + Inngest Dev.
-   Cron still polls every 15m as a backup if a delivery is missed.
-3. Open a third terminal and tunnel port 3000:
-
-```bash
-npx cloudflared tunnel --url http://localhost:3000
-```
-
-Copy the printed `https://….trycloudflare.com` URL.
-
-4. Repo → Settings → Webhooks → Add / edit webhook:
-   - Payload URL: `https://….trycloudflare.com/api/github/webhook`
-   - Content type: `application/json`
-   - Secret: same as `TICKET_INTAKE_WEBHOOK_SECRET`
-   - Events: **Issues**, **Issue comments**, **Pull request reviews**, **Pull request review comments**
-5. Restart the app and confirm boot logs include **`Connected pieces`** with `ticketIntake: "github-webhooks (+ 15m poll backup)"` (same summary as `npx tsx src/show-plugs.ts`). In GitHub → Recent Deliveries, redeliver until you see **200**.
-
-When the free tunnel URL changes (new `cloudflared` run), update the GitHub payload URL. Manual Ticket Intake (`npx tsx src/ticketIntake.ts`) still works anytime.
+Pick repos in Operator → Settings → Tickets, label issues `agent`, then **Run intake** (or ask the notifier chat). Open PRs are polled every 5 minutes. A 4h safety cron catches leftovers. CLI: `npx tsx src/ticketIntake.ts`.
 
 ### Production host (always-on, free)
 
-Do **not** use Vercel/Netlify/Firebase for this app — they go idle or are serverless; webhooks need **24/7**.
+Do **not** use Vercel/Netlify/Firebase for this app — they go idle or are serverless.
 
-See **[HOSTING.md](./HOSTING.md)** — Oracle Cloud Always Free VM + HTTPS + Inngest Cloud. Same webhook path on a stable URL (e.g. `https://agent.sinmisola.nl/api/github/webhook`).
+See **[HOSTING.md](./HOSTING.md)** — optional example path (Oracle VM + HTTPS + Inngest Cloud). Host anywhere that runs Node.
 
 ## Deferred (not UC1)
 

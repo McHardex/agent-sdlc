@@ -6,6 +6,7 @@ import { getSpendBreakdown } from "./budget.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import type { JobRecord, Priority } from "./ports.ts";
 import { githubIssueNumber } from "./githubIssueComment.ts";
+import { parseGithubTicketId } from "./githubTicketId.ts";
 import { parseOwnerRepo } from "./githubTracker.ts";
 import {
   bold,
@@ -44,7 +45,10 @@ export function shortSummary(text: string, max = 90): string {
     if (/^https?:\/\//i.test(line)) continue;
     if (/^---+$/.test(line)) continue;
     const cleaned = line
-      .replace(/^(?:GH-\d+|[A-Z][A-Z0-9]+-\d+)\s*:\s*/i, "")
+      .replace(
+        /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+|GH-\d+|[A-Z][A-Z0-9]+-\d+)\s*:\s*/i,
+        "",
+      )
       .trim();
     if (cleaned.length >= 8) return softClip(cleaned, max);
   }
@@ -368,11 +372,15 @@ export function repoUrlFromJob(job: JobRecord): string | undefined {
   return match ? `https://github.com/${match[1]}.git` : undefined;
 }
 
-/** `https://github.com/owner/repo/issues/30` from coding repo + GH-30. */
+/** `https://github.com/owner/repo/issues/30` from `owner/repo#30` or legacy GH-30 + repoUrl. */
 export function ticketIssueUrl(
   ticketId: string,
   repoUrl?: string,
 ): string | undefined {
+  const canonical = parseGithubTicketId(ticketId);
+  if (canonical) {
+    return `https://github.com/${canonical.owner}/${canonical.repo}/issues/${canonical.number}`;
+  }
   const number = githubIssueNumber(ticketId);
   if (number === null || !repoUrl?.trim()) return undefined;
   try {
@@ -388,7 +396,7 @@ export function ticketIssueUrl(
   }
 }
 
-/** Issue link for a job card when the ticket is GH-N. */
+/** Issue link for a job card when the ticket is a GitHub issue id. */
 export function issueUrlForJob(job: JobRecord): string | undefined {
   return ticketIssueUrl(ticketLabel(job), repoUrlFromJob(job));
 }

@@ -26,6 +26,18 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
     stackFacts?: string;
   }) => {
     const t = text.toLowerCase();
+    // Short needs_you answers (color / plan) — Judge path, not desk.
+    if (
+      /^(use\s+)?(blue|green|red|skip|implement|plan|casual|formal)\b/.test(
+        t.trim(),
+      )
+    ) {
+      return {
+        understanding: "Answering open needs_you",
+        action: "answer_needs_you",
+        reply: "",
+      };
+    }
     if (/^thanks\b|^ok\b|^got it\b/.test(t)) {
       return {
         understanding: "Ack",
@@ -34,38 +46,57 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
       };
     }
     if (
-      /\b(keep working|continue|mocks?|refactor|implement|add tests|fix)\b/.test(
+      /\b(keep working|continue|mocks?|refactor|implement|add tests|fix|change|use the|rename)\b/.test(
         t,
       )
     ) {
       const ticketId =
         hintedTicketId ??
         items.find((i) => t.includes(i.ticketId.toLowerCase()))?.ticketId;
+      if (
+        !ticketId &&
+        items.length > 1 &&
+        !items.some((i) => t.includes(i.ticketId.toLowerCase()))
+      ) {
+        return {
+          understanding: "Coding instruction but ambiguous ticket",
+          action: "ask_which_ticket",
+          candidateTicketIds: items.map((i) => i.ticketId),
+          reply: `Which ticket? ${items.map((i) => i.ticketId).join(", ")}`,
+        };
+      }
       return {
         understanding: "Wants coding changes",
-        action: "continue_pr",
+        action: "coding_instruction",
         ticketId,
         coderInstruction: text,
         reply: `Got it — I'll push that to the coder on ${ticketId ?? "the PR"}.`,
       };
     }
-    if (/\b(how to merge|merge (?:the |a )?stack|stacked pr|merge guide)\b/.test(t)) {
+    if (
+      /\b(how to merge|merge (?:the |a )?stack|stacked pr|merge guide)\b/.test(t) ||
+      /\b(anything running|what's running|what is running|status|what's next)\b/.test(t)
+    ) {
       return {
-        understanding: "Wants stack merge steps",
-        action: "reply",
-        ticketId: hintedTicketId ?? "GH-30",
-        reply: [
-          "From the stack facts on file:",
-          stackFacts?.slice(0, 200) || "(no stack)",
-          "",
-          "Use Merge stack / gh stack merge on the ready tip. I will not merge for you.",
-        ].join("\n"),
+        understanding: /merge|stack/.test(t)
+          ? "Wants stack merge steps"
+          : "Factory status",
+        action: "overview_status",
+        ticketId: /merge|stack/.test(t) ? hintedTicketId ?? "GH-30" : undefined,
+        reply: /merge|stack/.test(t)
+          ? [
+              "From the stack facts on file:",
+              stackFacts?.slice(0, 200) || "(no stack)",
+              "",
+              "Use Merge stack / gh stack merge on the ready tip. I will not merge for you.",
+            ].join("\n")
+          : "Nothing running right now — factory is idle.",
       };
     }
     if (/close the pr|merge/.test(t)) {
       return {
         understanding: "Asked to close/merge",
-        action: "reply",
+        action: "ticket_question",
         ticketId: hintedTicketId,
         reply: `Close the PR? I cannot close PRs from chat. You asked: ${text}`,
       };
@@ -77,7 +108,8 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
     ) {
       return {
         understanding: "Ambiguous item",
-        action: "reply",
+        action: "ask_which_ticket",
+        candidateTicketIds: items.map((i) => i.ticketId),
         reply: `Which brief item? ${items.map((i) => i.ticketId).join(", ")}`,
       };
     }
@@ -87,7 +119,7 @@ vi.mock("../src/briefChatUnderstand.ts", () => ({
       items[0]?.ticketId;
     return {
       understanding: "Question about factory / brief",
-      action: "reply",
+      action: "ticket_question",
       ticketId,
       reply: [
         ticketId ? `Direct answer for ${ticketId}.` : "Factory answer.",
@@ -192,9 +224,15 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("chat_reply");
+      expect(result.status).toBe("ask_which_ticket");
       expect(notifier.bodies.at(-1)).toMatch(/Which brief item/i);
       expect(notifier.bodies.at(-1)).toMatch(/GH-30/);
+      expect(notifier.choiceBatches.at(-1)?.some((c) => c.kind === "focus")).toBe(
+        true,
+      );
+      expect(notifier.choiceBatches.at(-1)?.map((c) => c.value)).toEqual(
+        expect.arrayContaining(["GH-30", "GH-31"]),
+      );
     });
   });
 
@@ -249,8 +287,9 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("factory_status");
+      expect(result.status).toBe("chat_reply");
       expect(notifier.titles.length).toBeGreaterThan(0);
+      expect(notifier.bodies.at(-1)).toMatch(/merge|stack/i);
     });
   });
 
@@ -334,8 +373,8 @@ describe("brief follow-up chat", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("factory_status");
-      expect(notifier.bodies.at(-1)).toMatch(/running|Factory|Start here/i);
+      expect(result.status).toBe("chat_reply");
+      expect(notifier.bodies.at(-1)).toMatch(/running|idle|Factory/i);
     });
   });
 
@@ -356,13 +395,46 @@ describe("brief follow-up chat", () => {
           steer: vi.fn(),
         },
       });
-      // No ticket → chat reply (cannot continue_pr); mock returns continue without ticketId
-      expect(["chat_reply", "brief_continued", "brief_clarify"]).toContain(
-        result.status,
+      // No ticket + multiple brief items → ask which (2A)
+      expect(result.status).toBe("ask_which_ticket");
+      expect(followUp).not.toHaveBeenCalled();
+      expect(notifier.choiceBatches.at(-1)?.some((c) => c.kind === "focus")).toBe(
+        true,
       );
-      if (result.status === "chat_reply") {
-        expect(followUp).not.toHaveBeenCalled();
-      }
+    });
+  });
+
+  it("does not steer the live coder for a ticket question", async () => {
+    await withIsolatedData(async () => {
+      await seedBrief();
+      const memory = memoryStub();
+      await memory.saveJob({
+        eventId: "run-30",
+        status: "running",
+        detail: "Wire spend display",
+        createdAt: new Date().toISOString(),
+        ticketId: "GH-30",
+        repoUrl: "https://github.com/a/b.git",
+        branch: "cursor/gh-30-spend",
+        agentId: "agent-30",
+      });
+      const steer = vi.fn(async () => ({ delivery: "steered" as const }));
+      const notifier = notifierStub();
+      const result = await processHumanReply({
+        text: "What's GH-30 about?",
+        source: "telegram",
+        memory,
+        judge: scriptedJudge(),
+        notifier,
+        coder: {
+          startTask: vi.fn(),
+          followUp: vi.fn(),
+          steer,
+        },
+      });
+      expect(result.status).toBe("chat_reply");
+      expect(steer).not.toHaveBeenCalled();
+      expect(notifier.bodies.at(-1)).toMatch(/Direct answer for GH-30|GH-30/);
     });
   });
 });

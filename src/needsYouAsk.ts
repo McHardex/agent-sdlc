@@ -5,7 +5,68 @@
 import { completeTaskSummary } from "./humanBrief.ts";
 import { extractGrillQuestion } from "./ticketGrill.ts";
 
-const GRILL_MARK = /^##\s*Grill\s*$/im;
+/** Non-capturing — `String.split` must not insert capture groups into the array. */
+export const GRILL_MARK = /^##\s*Grill(?:\s+round\s+\d+)?\b/im;
+export const ORIENT_MARK = /^##\s*Orient\b/im;
+export const DECISION_MARK = /^##\s*Decision\b/im;
+export const WAYFINDER_MARK = /^##\s*Wayfinder\b/im;
+
+/**
+ * Prose after a ## Mark heading, stopping at Ticket: / next ##.
+ * Shared by notify builders and resolveNeedsYouAsk.
+ * Uses exec+slice (never split-with-captures) so optional round groups stay safe.
+ */
+export function proseAfterMark(detail: string, mark: RegExp): string {
+  const raw = detail.replace(/\r\n/g, "\n").trim();
+  const re = new RegExp(mark.source, mark.flags.replace("g", ""));
+  const m = re.exec(raw);
+  if (!m) return "";
+  const after = raw.slice(m.index + m[0].length);
+  const beforeTicket = (after.split(/\nTicket:\s*/i)[0] ?? after).trim();
+  return cleanNotifyProse(
+    beforeTicket
+      .replace(/^Here is a plain-English brief[\s\S]*?skip ahead\.\s*/i, "")
+      .replace(/^This work needs a decision map[\s\S]*?\n+/i, "")
+      .replace(/^Reply\s+\*\*got it\*\*[^\n]*\n+/im, "")
+      .replace(/^Answer each question[^\n]*\n+/im, "")
+      .replace(/^Reply in Telegram[^\n]*\n+/im, "")
+      .replace(/^Reply with your answers[^\n]*\n+/im, ""),
+  );
+}
+
+/**
+ * Latest ## Grill / ## Grill round N body (multiline, instructions stripped).
+ * Prefer this over resolveNeedsYouAsk for Grill pings — keeps Q blocks intact.
+ */
+export function extractLatestGrillBody(detail: string): {
+  round?: number;
+  body: string;
+} {
+  const raw = detail.replace(/\r\n/g, "\n");
+  let start = -1;
+  let markLen = 0;
+  let round: number | undefined;
+  for (const m of raw.matchAll(/^##\s*Grill(?:\s+round\s+(\d+))?\b[^\n]*/gim)) {
+    start = m.index ?? -1;
+    markLen = m[0].length;
+    const n = m[1] ? Number(m[1]) : undefined;
+    if (n != null && Number.isFinite(n)) round = n;
+  }
+  if (start < 0) {
+    const fallback = proseAfterMark(raw, GRILL_MARK);
+    return fallback ? { body: fallback } : { body: "" };
+  }
+  let body = raw.slice(start + markLen);
+  body = (body.split(/\nTicket:\s*/i)[0] ?? body).trim();
+  body = body
+    .replace(/^Answer each question[^\n]*\n+/im, "")
+    .replace(/^Reply in Telegram[^\n]*\n+/im, "")
+    .replace(/^Reply with your answers[^\n]*\n+/im, "")
+    // LLM sometimes repeats "Grill round N** — reply…" inside the body.
+    .replace(/^\*{0,2}Grill round \d+\*{0,2}[^\n]*\n+/im, "")
+    .trim();
+  return round != null ? { round, body } : { body };
+}
 
 /** Strip markdown chrome for phone-sized copy. */
 export function cleanNotifyProse(s: string): string {
@@ -81,11 +142,14 @@ export function buildDecisionContext(taskText: string): string {
  */
 export function resolveNeedsYouAsk(detail: string): string {
   const raw = detail.replace(/\r\n/g, "\n").trim();
-  if (GRILL_MARK.test(raw)) {
-    const after = raw.split(GRILL_MARK)[1] ?? "";
-    const beforeTicket = after.split(/\nTicket:\s*/i)[0] ?? after;
-    const q = cleanNotifyProse(beforeTicket);
-    if (q.length >= 8) return q.slice(0, 280);
+  for (const [mark, max] of [
+    [ORIENT_MARK, 420],
+    [GRILL_MARK, 280],
+    [WAYFINDER_MARK, 360],
+    [DECISION_MARK, 320],
+  ] as const) {
+    const q = proseAfterMark(raw, mark);
+    if (q.length >= 8) return q.slice(0, max);
   }
   return extractDecisionAsk(raw);
 }
@@ -127,15 +191,13 @@ export function extractDecisionAsk(text: string): string {
   }
 
   const fromQ = extractGrillQuestion(cleaned);
-  if (
-    fromQ &&
-    !/^What's the one product decision/i.test(fromQ) &&
-    fromQ.length < 220
-  ) {
+  if (fromQ && fromQ.length < 220) {
     return cleanNotifyProse(fromQ);
   }
 
+  // No template product-decision ask — ground the ping in this ticket.
+  const about = ticketOneLiner(cleaned);
   return cleanNotifyProse(
-    "What's the one product decision I must not invent before coding? Reply clear to proceed as written.",
+    `Need your call on: ${about}. Reply with the decision, or clear to proceed as written.`,
   );
 }

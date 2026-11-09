@@ -25,11 +25,26 @@ import {
 } from "./workspace.ts";
 import type { NotifierSettings } from "./notifierSettings.ts";
 import { canUseTypeSafeJudge } from "./typeSafeJudge.ts";
+import {
+  canUseGithubTracker,
+  listGithubAccessibleRepos,
+  normalizeGithubTrackerRepos,
+} from "./githubTracker.ts";
 import { describePlugs, loadPlugs } from "./plugs.ts";
+import { pollAndSendTickets } from "./ticketIntake.ts";
 import { compactJobRecords, memory } from "./memory.ts";
+import {
+  archiveAllRememberedJobs,
+  archiveRememberedJob,
+  unarchiveRememberedJob,
+} from "./jobArchive.ts";
 import { resolveCloudAgentUrl } from "./cloudAgentUrl.ts";
 import { listStackedPrManifests, stackedPrPositionLabel } from "./stackedPrs.ts";
-import { completeTaskSummary } from "./humanBrief.ts";
+import {
+  completeTaskSummary,
+  issueUrlForJob,
+  ticketIssueUrl,
+} from "./humanBrief.ts";
 import type { JobRecord } from "./ports.ts";
 import {
   isGitHubPrUrl,
@@ -64,13 +79,17 @@ async function statusPayload() {
   const plugs = await describePlugs();
   const settings = await getEffectiveSettings();
   const allJobs = await memory.listJobs();
-  const jobs = compactJobRecords(allJobs).sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
-  );
+  const jobs = compactJobRecords(allJobs)
+    .filter(
+      (j) =>
+        j.status !== "ignored_duplicate" &&
+        !j.eventId.startsWith("post-pr-auto:"),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const stacks = await listStackedPrManifests();
   const stackByTicket = new Map(stacks.map((s) => [s.ticketId, s]));
 
-  const latestJobs = jobs.slice(0, 40);
+  const latestJobs = jobs.slice(0, 120);
   const recentJobs = latestJobs.map((job) => {
     const prUrl = isGitHubPrUrl(job.detail) ? job.detail : null;
     const postPrAutomatedCap = prUrl
@@ -90,8 +109,22 @@ async function statusPayload() {
     const title = job.summary?.trim()
       ? job.summary.trim().slice(0, 120)
       : null;
+    const ticketUrl =
+      (job.ticketId
+        ? issueUrlForJob(job) ??
+          ticketIssueUrl(
+            job.ticketId,
+            job.repoUrl || settings.codingRepoUrl,
+          )
+        : undefined) ?? null;
+    const prNumber = prUrl
+      ? (prUrl.match(/\/pull\/(\d+)/i)?.[1] ?? null)
+      : null;
     return {
+      eventId: job.eventId,
       ticketId: job.ticketId ?? null,
+      ticketUrl,
+      repoUrl: job.repoUrl ?? null,
       status: job.status,
       detail: (job.detail ?? "").slice(0, 160),
       summary: job.summary?.trim() || null,
@@ -100,6 +133,7 @@ async function statusPayload() {
       priority: job.priority ?? null,
       createdAt: job.createdAt,
       prUrl,
+      prNumber,
       postPrAutomatedCap,
       agentId: job.agentId ?? null,
       agentUrl,
@@ -113,7 +147,6 @@ async function statusPayload() {
     active,
     workspace: publicWorkspace(workspace),
     plugs,
-    hasWebhookSecret: Boolean(settings.ticketIntakeWebhookSecret),
     jobCount: jobs.length,
     maxCloudAgentSeats: settings.maxCloudAgentSeats,
     recentJobs,
@@ -167,11 +200,11 @@ export function mountOperatorRoutes(app: Express) {
       }
       if (runState === "running") {
         const settings = await getEffectiveSettings();
-        if (!settings.codingRepoUrl.trim()) {
+        if (settings.tracker === "github" && !canUseGithubTracker()) {
           sendError(
             res,
             400,
-            "Set codingRepoUrl on the workspace before starting",
+            "GITHUB_TOKEN required (or gh auth login) before starting with GitHub Issues",
           );
           return;
         }
@@ -249,6 +282,12 @@ export function mountOperatorRoutes(app: Express) {
       str("name");
       str("codingRepoUrl");
 
+      if (Array.isArray(body.githubTrackerRepos)) {
+        patch.githubTrackerRepos = normalizeGithubTrackerRepos(
+          body.githubTrackerRepos.map(String),
+        );
+      }
+
       // Secrets: only overwrite when a non-empty value is sent (UI leaves blank = keep).
       if (typeof body.cloudAgentCoderApiKey === "string" && body.cloudAgentCoderApiKey.trim()) {
         patch.cloudAgentCoderApiKey = body.cloudAgentCoderApiKey.trim();
@@ -256,16 +295,8 @@ export function mountOperatorRoutes(app: Express) {
       if (typeof body.judgeApiKey === "string" && body.judgeApiKey.trim()) {
         patch.judgeApiKey = body.judgeApiKey.trim();
       }
-      if (
-        typeof body.ticketIntakeWebhookSecret === "string" &&
-        body.ticketIntakeWebhookSecret.trim()
-      ) {
-        patch.ticketIntakeWebhookSecret = body.ticketIntakeWebhookSecret.trim();
-      }
-
       if (body.clearCloudAgentCoderApiKey === true) patch.cloudAgentCoderApiKey = "";
       if (body.clearJudgeApiKey === true) patch.judgeApiKey = "";
-      if (body.clearTicketIntakeWebhookSecret === true) patch.ticketIntakeWebhookSecret = "";
 
       const notifierPatch: Partial<NotifierSettings> = {};
       if (body.notifier !== undefined) {
@@ -335,6 +366,51 @@ export function mountOperatorRoutes(app: Express) {
     }
   });
 
+  /** Repos the machine GITHUB_TOKEN can see — for the Operator allowlist picker. */
+  app.get("/api/operator/github-repos", async (_req, res) => {
+    try {
+      if (!canUseGithubTracker()) {
+        sendError(
+          res,
+          400,
+          "GITHUB_TOKEN required (or gh auth login) to list repos",
+        );
+        return;
+      }
+      const repos = await listGithubAccessibleRepos();
+      res.json({ ok: true, repos });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "list repos failed",
+      );
+    }
+  });
+
+  /** Force Ticket Intake now (same as notifier run_intake). */
+  app.post("/api/operator/intake", async (_req, res) => {
+    try {
+      const { isAcceptingWork } = await import("./workspace.ts");
+      if (!(await isAcceptingWork())) {
+        sendError(res, 409, "Workspace is not running — Start first");
+        return;
+      }
+      const tickets = await pollAndSendTickets();
+      log.info("operator", "Manual ticket intake", {
+        newTickets: tickets.count,
+        skipped: tickets.skippedCount,
+      });
+      res.json({ ok: true, tickets, ...(await statusPayload()) });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "intake failed",
+      );
+    }
+  });
+
   app.post("/api/operator/test-notify", async (_req, res) => {
     try {
       const summary = await describePlugs();
@@ -347,6 +423,84 @@ export function mountOperatorRoutes(app: Express) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "notify failed";
       sendError(res, 500, message);
+    }
+  });
+
+  /** Prune one remembered job → status archived + Cloud Agent archive. */
+  app.post("/api/operator/jobs/archive", async (req, res) => {
+    try {
+      const ticketId =
+        typeof req.body?.ticketId === "string" ? req.body.ticketId.trim() : "";
+      const eventId =
+        typeof req.body?.eventId === "string" ? req.body.eventId.trim() : "";
+      if (!ticketId && !eventId) {
+        sendError(res, 400, "ticketId or eventId required");
+        return;
+      }
+      const result = await archiveRememberedJob({
+        memory,
+        ticketId: ticketId || undefined,
+        eventId: eventId || undefined,
+      });
+      if (result.error === "job not found") {
+        sendError(res, 404, result.error);
+        return;
+      }
+      res.json({ ok: true, ...result, ...(await statusPayload()) });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "archive failed",
+      );
+    }
+  });
+
+  /** Prune every non-archived remembered job. */
+  app.post("/api/operator/jobs/archive-all", async (_req, res) => {
+    try {
+      const { results, archived } = await archiveAllRememberedJobs({ memory });
+      log.info("operator", "Archived all remembered jobs", {
+        archived,
+        total: results.length,
+      });
+      res.json({ ok: true, archived, results, ...(await statusPayload()) });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "archive-all failed",
+      );
+    }
+  });
+
+  /** Restore archived job + Cloud Agent. */
+  app.post("/api/operator/jobs/unarchive", async (req, res) => {
+    try {
+      const ticketId =
+        typeof req.body?.ticketId === "string" ? req.body.ticketId.trim() : "";
+      const eventId =
+        typeof req.body?.eventId === "string" ? req.body.eventId.trim() : "";
+      if (!ticketId && !eventId) {
+        sendError(res, 400, "ticketId or eventId required");
+        return;
+      }
+      const result = await unarchiveRememberedJob({
+        memory,
+        ticketId: ticketId || undefined,
+        eventId: eventId || undefined,
+      });
+      if (result.error === "job not found") {
+        sendError(res, 404, result.error);
+        return;
+      }
+      res.json({ ok: true, ...result, ...(await statusPayload()) });
+    } catch (error) {
+      sendError(
+        res,
+        500,
+        error instanceof Error ? error.message : "unarchive failed",
+      );
     }
   });
 

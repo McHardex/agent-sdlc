@@ -64,6 +64,7 @@ export {
 } from "./workspacePaths.ts";
 export {
   migrateLegacyIfNeeded,
+  migrateGithubWebhookSecret,
   migrateTicketIntakeWebhookSecret,
   normalizeWorkspaceFromRaw,
   workspaceNeedsDiskMigration,
@@ -93,6 +94,9 @@ function emptyConfig(
     id,
     name: partial.name,
     codingRepoUrl: partial.codingRepoUrl ?? "",
+    githubTrackerRepos: Array.isArray(partial.githubTrackerRepos)
+      ? partial.githubTrackerRepos
+      : [],
     trackerSettings: emptyTrackerSettings(partial.trackerSettings),
     notifierSettings: emptyNotifierSettings(partial.notifierSettings),
     ciMode:
@@ -100,7 +104,7 @@ function emptyConfig(
       (process.env.CI_MODE === "permissive" ? "permissive" : "github"),
     cloudAgentCoderApiKey: partial.cloudAgentCoderApiKey ?? "",
     judgeApiKey: partial.judgeApiKey ?? "",
-    ticketIntakeWebhookSecret: partial.ticketIntakeWebhookSecret ?? "",
+    githubWebhookSecret: partial.githubWebhookSecret ?? "",
     coderModelCheap: partial.coderModelCheap ?? "",
     coderModelStandard:
       partial.coderModelStandard ??
@@ -299,6 +303,9 @@ export function publicWorkspace(ws: WorkspaceConfig) {
     id: ws.id,
     name: ws.name,
     codingRepoUrl: ws.codingRepoUrl,
+    githubTrackerRepos: Array.isArray(ws.githubTrackerRepos)
+      ? ws.githubTrackerRepos
+      : [],
     tracker: ts.kind,
     trackerLabel: ts.label,
     trackerBaseUrl: ts.baseUrl,
@@ -313,9 +320,6 @@ export function publicWorkspace(ws: WorkspaceConfig) {
     ciMode: ws.ciMode ?? "github",
     hasCloudAgentCoderApiKey: Boolean(ws.cloudAgentCoderApiKey?.trim()),
     hasJudgeApiKey: Boolean(ws.judgeApiKey?.trim()),
-    hasTicketIntakeWebhookSecret: Boolean(
-      ws.ticketIntakeWebhookSecret?.trim(),
-    ),
     coderModelCheap: ws.coderModelCheap?.trim() || "",
     coderModelStandard: ws.coderModelStandard?.trim() || "",
     coderModelStrong: ws.coderModelStrong?.trim() || "",
@@ -334,6 +338,7 @@ export async function getEffectiveSettings(): Promise<{
   workspace: WorkspaceConfig;
   runState: RunState;
   codingRepoUrl: string;
+  githubTrackerRepos: string[];
   trackerSettings: TrackerSettings;
   tracker: TrackerKind;
   trackerLabel: string;
@@ -346,7 +351,6 @@ export async function getEffectiveSettings(): Promise<{
   ciMode: CiMode;
   cloudAgentCoderApiKey: string;
   judgeApiKey: string;
-  ticketIntakeWebhookSecret: string;
   coderModelCheap: string;
   coderModelStandard: string;
   coderModelStrong: string;
@@ -357,7 +361,6 @@ export async function getEffectiveSettings(): Promise<{
   const workspace = (await getWorkspace(active.workspaceId))!;
   const envCoder = process.env.CLOUD_AGENT_CODER_API_KEY?.trim() || "";
   const envJudge = process.env.JUDGE_API_KEY?.trim() || "";
-  const envSecret = process.env.TICKET_INTAKE_WEBHOOK_SECRET?.trim() || "";
   const envModel = process.env.CLOUD_AGENT_CODER_MODEL_ID?.trim() || "";
   const envCiPermissive = process.env.CI_MODE === "permissive";
 
@@ -378,6 +381,9 @@ export async function getEffectiveSettings(): Promise<{
     workspace,
     runState: active.runState,
     codingRepoUrl,
+    githubTrackerRepos: Array.isArray(workspace.githubTrackerRepos)
+      ? workspace.githubTrackerRepos
+      : [],
     trackerSettings,
     tracker: trackerSettings.kind,
     trackerLabel: trackerSettings.label || "agent",
@@ -397,15 +403,6 @@ export async function getEffectiveSettings(): Promise<{
           : "github",
     cloudAgentCoderApiKey: workspace.cloudAgentCoderApiKey?.trim() || envCoder,
     judgeApiKey: workspace.judgeApiKey?.trim() || envJudge,
-    ticketIntakeWebhookSecret: (() => {
-      const raw = workspace.ticketIntakeWebhookSecret;
-      if (raw != null && typeof raw !== "string") {
-        throw new Error(
-          `workspace ${workspace.id}: ticketIntakeWebhookSecret must be a string (got ${typeof raw})`,
-        );
-      }
-      return (typeof raw === "string" ? raw.trim() : "") || envSecret;
-    })(),
     coderModelCheap: workspace.coderModelCheap?.trim() || "",
     coderModelStandard:
       workspace.coderModelStandard?.trim() || envModel || "",

@@ -3,17 +3,29 @@
  * Transport delivers text → Judge judges → manager acts (resume / steer / clarify).
  */
 import { inngest } from "./client.ts";
-import type { CloudAgentCoderPort, MemoryPort, NotifierPort } from "./ports.ts";
+import type {
+  CloudAgentCoderPort,
+  JobRecord,
+  MemoryPort,
+  NotifierPort,
+} from "./ports.ts";
 import type { HumanReplyJudgment, JudgePort } from "./judge.ts";
 import {
   appendThreadTurn,
-  composeHumanQuestionReply,
   composeStillNeedsYouReply,
   decisionOnly,
 } from "./humanReplyCompose.ts";
-import { needsYouChoices } from "./needsYouChoices.ts";
-import { buildNeedsYouNotify } from "./needsYouNotify.ts";
+import { answerNeedsYouClarification } from "./factoryDeskAnswer.ts";
+import {
+  buildChatReplyNotify,
+  buildDeskAckNotify,
+  buildDismissNotify,
+  buildNeedsYouNotify,
+  buildWhichTicketNotify,
+} from "./operatorNotify.ts";
+import { resolveNeedsYouAsk } from "./needsYouAsk.ts";
 import { grillSettledMarker } from "./ticketGrill.ts";
+import { orientSettledMarker } from "./ticketOrient.ts";
 import { wayfinderSettledMarker } from "./mattWayfinder.ts";
 import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { log } from "./log.ts";
@@ -24,15 +36,31 @@ import {
   notifySimplePostPrCapExceeded,
   postPrCoderFollowUp,
 } from "./postPrAutomatedCap.ts";
+import { understandBriefChat } from "./briefChatUnderstand.ts";
+import { getSpendBreakdown } from "./budget.ts";
+import { loadLastBrief } from "./lastBrief.ts";
+import { loadBriefThread } from "./briefThread.ts";
+import {
+  buildTicketInquiry,
+  formatTicketInquiryFacts,
+} from "./ticketInquiry.ts";
 import {
   carryBrief,
   claimedRunningJobs,
+  isNeedsYouAskShell,
   latestJob,
   openNeedsYouJobs,
   repoForTicket,
+  formatSpendFactsPlain,
+  resolveCodingTaskText,
   steerableJobs,
   taskTextForTicket,
 } from "./processHumanReply/shared.ts";
+import {
+  looksLikeNeedsYouAnswer,
+  looksLikeSyncPrRequest,
+  pickNeedsYouTicketForAnswer,
+} from "./notifierChatHeuristics.ts";
 
 export type ProcessHumanReplyInput = {
   text: string;
@@ -58,82 +86,138 @@ export async function processHumanReply(
 
   const jobs = await input.memory.listJobs();
   let open = openNeedsYouJobs(jobs);
-  const steerable = steerableJobs(jobs);
   const claimed = claimedRunningJobs(jobs);
 
   log.info("human-reply", "Got a natural-language reply", {
     source: input.source,
     openNeedsYou: open.length,
     running: claimed.length,
-    steerable: steerable.length,
+    steerable: steerableJobs(jobs).length,
     preview: text.slice(0, 120),
     via: input.judgmentOverride ? "button" : "nl",
   });
 
-  const judgment =
-    input.judgmentOverride ??
-    null;
+  const judgment = input.judgmentOverride ?? null;
+  let heuristicAnswerTicket: string | undefined;
 
-  if (!judgment && open.length === 0 && steerable.length === 1 && input.coder) {
-    const job = steerable[0]!;
-    const ticketId = job.ticketId!;
-    const steerText = [
-      "Human steering note (mid-run):",
+  // No open needs_you → full manager desk (no auto-steer).
+  if (!judgment && open.length === 0) {
+    return handleBriefFollowUp({
       text,
-      "",
-      "Apply this guidance on the current task. Do not invent further product preferences.",
-    ].join("\n");
-    try {
-      const steered = await input.coder.steer({
-        agentId: job.agentId!,
-        text: steerText,
-      });
-      await input.memory.saveJob({
-        eventId: `${input.source}-steer-${ticketId}-${Date.now()}`,
-        status: "running",
-        detail: taskTextForTicket(jobs, ticketId, job.detail),
-        createdAt: new Date().toISOString(),
-        ticketId,
-        ...(job.repoUrl ? { repoUrl: job.repoUrl } : {}),
-        agentId: job.agentId,
-        ...(job.agentUrl ? { agentUrl: job.agentUrl } : {}),
-        ...(job.branch ? { branch: job.branch } : {}),
-      });
-      await input.notifier.notify({
-        title: "Steered the coder",
-        body: `${ticketId}\n${steered.delivery}: using your note.`,
-      });
-      return { status: "steered", detail: ticketId };
-    } catch (error) {
-      log.warn("human-reply", "Mid-run steer failed — falling back to chat", {
-        ticket: ticketId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
+      jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      source: input.source,
+      ...(input.coder ? { coder: input.coder } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.send ? { send: input.send } : {}),
+    });
   }
 
-  if (!judgment) {
-    if (open.length === 0) {
+  // Open needs_you: Manager classifies first — factory Q&A stays on the desk;
+  // only answer_needs_you continues to Judge. High-confidence short answers
+  // skip the LLM gate so "yes" / "1 yes 2 yes" never wander to the wrong ticket.
+  if (!judgment && open.length > 0) {
+    const threadEarly = await loadBriefThread().catch(() => ({
+      turns: [],
+      updatedAt: new Date().toISOString(),
+      focusTicketId: undefined as string | undefined,
+    }));
+
+    if (looksLikeSyncPrRequest(text)) {
+      const syncTicket = preferNeedsYouFocus(open, threadEarly.focusTicketId);
+      log.info("human-reply", "Heuristic sync_pr — desk links existing PR", {
+        ticket: syncTicket ?? null,
+        preview: text.slice(0, 80),
+      });
       return handleBriefFollowUp({
         text,
         jobs,
         memory: input.memory,
         notifier: input.notifier,
-        coder: input.coder,
-        modelId: input.modelId,
         source: input.source,
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+        preUnderstood: {
+          understanding: "Link existing open PR on GitHub to this ticket",
+          action: "sync_pr",
+          reply: "Looking up the open PR and linking it.",
+          ...(syncTicket ? { ticketId: syncTicket } : {}),
+        },
       });
+    }
+
+    if (looksLikeNeedsYouAnswer(text)) {
+      heuristicAnswerTicket = pickNeedsYouTicketForAnswer(
+        open,
+        threadEarly.focusTicketId,
+      );
+      log.info("human-reply", "Heuristic needs_you answer — skip desk gate", {
+        ticket: heuristicAnswerTicket ?? null,
+        preview: text.slice(0, 80),
+      });
+      // Fall through to Judge (no desk Q&A).
+    } else {
+      const spend = await getSpendBreakdown().catch(() => null);
+      const spendFacts = spend
+        ? formatSpendFactsPlain(spend)
+        : "(spend ledger unavailable)";
+      const openNeedsYou = open
+        .map(
+          (o) =>
+            `${o.ticketId}: ${decisionOnly(o.detail).replace(/\s+/g, " ").slice(0, 160)}`,
+        )
+        .join("\n");
+      const brief = await loadLastBrief().catch(() => null);
+      const items = brief?.items ?? [];
+      const factoryLive = [
+        `needs_you open: ${open.map((o) => o.ticketId).join(", ")}`,
+        openNeedsYou,
+      ].join("\n");
+      const hinted = preferNeedsYouFocus(open, threadEarly.focusTicketId);
+      try {
+        const gate = await understandBriefChat({
+          text,
+          items,
+          priorTurns: threadEarly.turns,
+          openNeedsYou,
+          spendFacts,
+          factoryLive,
+          ...(hinted ? { hintedTicketId: hinted } : {}),
+          candidateTicketIds: open.map((o) => o.ticketId),
+        });
+        if (gate.action !== "answer_needs_you") {
+          return handleBriefFollowUp({
+            text,
+            jobs,
+            memory: input.memory,
+            notifier: input.notifier,
+            source: input.source,
+            ...(input.coder ? { coder: input.coder } : {}),
+            ...(input.modelId ? { modelId: input.modelId } : {}),
+            ...(input.send ? { send: input.send } : {}),
+            preUnderstood: gate,
+          });
+        }
+      } catch (error) {
+        log.warn("human-reply", "Desk gate failed — falling through to Judge", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
 
   const judged =
     judgment ??
     (await withJudgeSpendTicket(
-      open.length === 1 ? open[0]!.ticketId : undefined,
+      heuristicAnswerTicket ||
+        (open.length === 1 ? open[0]!.ticketId : undefined),
       () => input.judge.judgeHumanReply({ text, openNeedsYou: open }),
     ));
   const ticketId =
     judged.ticketId ||
+    heuristicAnswerTicket ||
     (open.length === 1 ? open[0]!.ticketId : undefined);
 
   if (
@@ -167,9 +251,10 @@ export async function processHumanReply(
       jobs,
       memory: input.memory,
       notifier: input.notifier,
-      coder: input.coder,
-      modelId: input.modelId,
       source: input.source,
+      ...(input.coder ? { coder: input.coder } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.send ? { send: input.send } : {}),
     });
   }
   if (judged.action === "ignore") {
@@ -177,13 +262,17 @@ export async function processHumanReply(
   }
 
   if (!ticketId) {
+    const ping = buildWhichTicketNotify({
+      ticketIds: open.map((item) => item.ticketId),
+      draft:
+        "You have more than one open question. Tap a ticket, or reply with the full id.",
+    });
     await input.notifier.notify({
-      title: "Which ticket is this about?",
-      body: [
-        "You have more than one open question. Reply again and mention the ticket id.",
-        "",
-        ...open.map((item) => `• ${item.ticketId}: ${decisionOnly(item.detail).slice(0, 120)}`),
-      ].join("\n"),
+      title: ping.title,
+      body: ping.body,
+      bodyIsHtml: true,
+      ...(ping.ticketId ? { ticketId: ping.ticketId } : {}),
+      ...(ping.choices?.length ? { choices: ping.choices } : {}),
     });
     return { status: "need_ticket_id" };
   }
@@ -200,9 +289,15 @@ export async function processHumanReply(
       createdAt: new Date().toISOString(),
       ticketId,
     });
+    const stop = buildDismissNotify({
+      ticketId,
+      note: judged.note || text,
+    });
     await input.notifier.notify({
-      title: "Got it — stopped",
-      body: `${ticketId}\n${judged.note || text}`.slice(0, 500),
+      title: stop.title,
+      body: stop.body,
+      bodyIsHtml: true,
+      ticketId,
     });
     return { status: "dismissed", detail: ticketId };
   }
@@ -212,10 +307,32 @@ export async function processHumanReply(
     judged.action === "human_question"
   ) {
     const priorDetail = prior?.detail ?? text.slice(0, 240);
-    const managerText =
-      judged.action === "human_question"
-        ? composeHumanQuestionReply({ humanText: text, detail: priorDetail })
-        : composeStillNeedsYouReply(priorDetail);
+    const decision = decisionOnly(priorDetail);
+    let managerText: string;
+    if (judged.action === "human_question") {
+      let ticketFacts: string | undefined;
+      try {
+        const facts = await buildTicketInquiry({
+          ticketId,
+          jobs,
+        });
+        ticketFacts = formatTicketInquiryFacts(facts);
+      } catch {
+        ticketFacts = undefined;
+      }
+      const spend = await getSpendBreakdown().catch(() => null);
+      const spendFacts = spend ? formatSpendFactsPlain(spend) : undefined;
+      managerText = await answerNeedsYouClarification({
+        question: text,
+        ticketId,
+        decision,
+        ...(ticketFacts ? { ticketFacts } : {}),
+        ...(spendFacts ? { spendFacts } : {}),
+        factoryLive: `needs_you open on ${ticketId}`,
+      });
+    } else {
+      managerText = composeStillNeedsYouReply(priorDetail);
+    }
     const nextDetail =
       judged.action === "human_question"
         ? appendThreadTurn(priorDetail, text, managerText)
@@ -235,10 +352,11 @@ export async function processHumanReply(
       ...(job?.activeRunId ? { activeRunId: job.activeRunId } : {}),
     });
 
+    const openAsk = decisionOnly(nextDetail);
     const ping = buildNeedsYouNotify({
       ticketId,
-      ask: decisionOnly(nextDetail),
-      taskPreview: taskTextForTicket(jobs, ticketId, decisionOnly(nextDetail)),
+      ask: openAsk,
+      taskPreview: taskTextForTicket(jobs, ticketId, openAsk),
       ...(job?.summary ? { summary: job.summary } : {}),
       ...(job?.blurb ? { context: job.blurb } : {}),
       ...(job?.repoUrl || prior?.repoUrl
@@ -247,19 +365,37 @@ export async function processHumanReply(
       agentUrl: job?.agentUrl,
       prUrl: job?.status === "pr_opened" ? job.detail : undefined,
     });
-    await input.notifier.notify({
-      title:
-        judged.action === "human_question"
-          ? "Here’s what I know"
-          : ping.title,
-      body:
-        judged.action === "human_question"
-          ? [ticketId, "", managerText].join("\n")
-          : ping.body,
-      ...(judged.action === "human_question" ? {} : { bodyIsHtml: true as const }),
-      ticketId,
-      choices: needsYouChoices(decisionOnly(nextDetail)),
-    });
+    if (judged.action === "human_question") {
+      const chat = buildChatReplyNotify({
+        title: `Answer · ${ticketId}`,
+        ticketId,
+        reply: [
+          "Answer",
+          managerText.trim(),
+          "",
+          "Still open",
+          resolveNeedsYouAsk(openAsk),
+          "",
+          "Next",
+          "Reply with the decision when ready (buttons stay on the earlier needs_you ping).",
+        ].join("\n"),
+        // Don't re-attach product choices on a clarifier — that floods the chat.
+      });
+      await input.notifier.notify({
+        title: chat.title,
+        body: chat.body,
+        bodyIsHtml: true,
+        ticketId,
+      });
+    } else {
+      await input.notifier.notify({
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
+        ticketId,
+        ...(ping.choices?.length ? { choices: ping.choices } : {}),
+      });
+    }
     return { status: judged.action, detail: ticketId };
   }
 
@@ -268,8 +404,12 @@ export async function processHumanReply(
     repoForTicket(jobs, ticketId) ||
     prior?.repoUrl ||
     job?.repoUrl;
+  const priorDetailEarly = prior?.detail ?? job?.detail ?? "";
+  const setupBlocked = /^##\s*Setup blocked\b/im.test(priorDetailEarly);
 
-  if (agentId && input.coder) {
+  // Setup-blocked retries must start a fresh Cloud Agent. The old one is
+  // archived or never created — steering it throws agent_archived.
+  if (agentId && input.coder && !setupBlocked) {
     const answer = judged.note?.trim() || text;
     const steerText = [
       "Human decision for the open question:",
@@ -298,15 +438,24 @@ export async function processHumanReply(
         ...(job?.agentUrl ? { agentUrl: job.agentUrl } : {}),
         ...(job?.branch ? { branch: job.branch } : {}),
       });
+      const steeredPing = buildDeskAckNotify({
+        kind: "Steered",
+        ticketId,
+        lead: `${steered.delivery}: using your answer.`,
+        next: "I'll ping when there is a PR or another question.",
+      });
       await input.notifier.notify({
-        title: "Steered the coder",
-        body: `${ticketId}\n${steered.delivery}: using your answer.`,
+        title: steeredPing.title,
+        body: steeredPing.body,
+        bodyIsHtml: true,
+        ticketId,
       });
       return { status: "steered", detail: ticketId };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (job?.branch && repoUrl) {
         const prUrl = isGitHubPrUrl(job.detail) ? job.detail.trim() : undefined;
+        try {
         const followResult = await postPrCoderFollowUp({
           memory: input.memory,
           coder: input.coder,
@@ -346,11 +495,27 @@ export async function processHumanReply(
           branch: job.branch,
           ...(job.agentUrl ? { agentUrl: job.agentUrl } : {}),
         });
+        const followPing = buildDeskAckNotify({
+          kind: "Follow-up",
+          ticketId,
+          lead: `Steer unavailable (${message.slice(0, 80)}); sent a follow-up run instead.`,
+          next: "I'll ping when there is a PR or another question.",
+        });
         await input.notifier.notify({
-          title: "Followed up with the coder",
-          body: `${ticketId}\nSteer unavailable (${message.slice(0, 80)}); sent a follow-up run instead.`,
+          title: followPing.title,
+          body: followPing.body,
+          bodyIsHtml: true,
+          ticketId,
         });
         return { status: "followed_up", detail: ticketId };
+        } catch (followErr) {
+          const followMsg =
+            followErr instanceof Error ? followErr.message : String(followErr);
+          log.warn("human-reply", "Follow-up failed; falling back to fresh run", {
+            ticket: ticketId,
+            error: followMsg.slice(0, 180),
+          });
+        }
       }
       log.warn("human-reply", "Steer failed; falling back to resume queue", {
         ticket: ticketId,
@@ -360,54 +525,73 @@ export async function processHumanReply(
   }
 
   if (!repoUrl) {
+    const missing = buildDeskAckNotify({
+      kind: "Can't resume",
+      ticketId,
+      lead: "No coding repo is on file for this ticket.",
+      next: "Set the profile repo in Operator, or reopen the ticket from intake.",
+    });
     await input.notifier.notify({
-      title: "Can't resume — missing repo",
-      body: `${ticketId} has no coding repo on file. Set the profile repo or reopen the ticket.`,
+      title: missing.title,
+      body: missing.body,
+      bodyIsHtml: true,
+      ticketId,
     });
     return { status: "missing_repo", detail: ticketId };
   }
 
-  const baseTask = taskTextForTicket(
-    jobs,
-    ticketId,
-    decisionOnly(prior?.detail ?? text),
-  );
   const priorDetail = prior?.detail ?? "";
   const priorWasGrill = /##\s*Grill\b/i.test(priorDetail);
+  const priorWasOrient = /##\s*Orient\b/i.test(priorDetail);
+  const priorWasSetup = /^##\s*Setup blocked\b/im.test(priorDetail);
+  const priorWasDecision = /^##\s*Decision\b/im.test(priorDetail);
   const humanAnswer = judged.note?.trim() || text;
+  const baseTask = await resolveCodingTaskText({
+    jobs,
+    ticketId,
+    fallback: decisionOnly(priorDetail),
+  });
   const conversation = [priorDetail, "", "## Human answer", humanAnswer].join(
     "\n",
   );
 
   const priorWasWayfinder = /##\s*Wayfinder\b/i.test(priorDetail);
 
-  const gateResult = await tryGrillOrWayfinderContinue({
-    eventId,
-    ticketId,
-    repoUrl,
-    baseTask,
-    conversation,
-    priorDetail,
-    priorWasGrill,
-    priorWasWayfinder,
-    jobs,
-    prior,
-    job,
-    memory: input.memory,
-    notifier: input.notifier,
-  });
+  // Orient / Setup blocked are not multi-round grill continues.
+  const gateResult =
+    priorWasOrient || priorWasSetup
+      ? null
+      : await tryGrillOrWayfinderContinue({
+          eventId,
+          ticketId,
+          repoUrl,
+          baseTask,
+          conversation,
+          priorDetail,
+          priorWasGrill,
+          priorWasWayfinder,
+          jobs,
+          prior,
+          job,
+          memory: input.memory,
+          notifier: input.notifier,
+        });
   if (gateResult) {
     return gateResult;
   }
 
+  // Never append needs_you shells into the coder prompt — only the real ticket + answer.
   const codingText = [
     baseTask,
-    priorDetail.includes("## Thread")
+    !isNeedsYouAskShell(priorDetail) && priorDetail.includes("## Thread")
       ? `\n${priorDetail.slice(priorDetail.indexOf("## Thread"))}`
       : "",
     "",
     "## Human answer",
-    humanAnswer,
+    priorWasSetup
+      ? `${humanAnswer}\n(Operator asked to retry after fixing Cloud Agent setup/billing/auth.)`
+      : humanAnswer,
+    priorWasOrient ? orientSettledMarker() : "",
     priorWasGrill ? grillSettledMarker() : "",
     priorWasWayfinder ? wayfinderSettledMarker() : "",
   ]
@@ -433,10 +617,48 @@ export async function processHumanReply(
     },
   });
 
+  const resumePing = buildDeskAckNotify({
+    kind: priorWasSetup ? "Retry" : "Resuming",
+    ticketId,
+    lead: priorWasSetup
+      ? "Retrying coding on the real ticket."
+      : priorWasDecision || priorWasGrill || priorWasOrient
+        ? "Continuing with your answer."
+        : "Continuing coding with your reply.",
+    next: "I'll ping only if something needs you again, or when a PR is ready.",
+  });
   await input.notifier.notify({
-    title: "Thanks — coding again",
-    body: `${ticketId}\nUsing your reply to continue.`,
+    title: resumePing.title,
+    body: resumePing.body,
+    bodyIsHtml: true,
+    ticketId,
   });
 
   return { status: "resumed", detail: ticketId };
+}
+
+/**
+ * When several needs_you are open, prefer Grill/Decision over Setup blocked
+ * so short yes/product answers don't stick to a stale billing focus.
+ */
+export function preferNeedsYouFocus(
+  open: JobRecord[],
+  focusTicketId?: string,
+): string | undefined {
+  if (open.length === 0) return focusTicketId;
+  if (open.length === 1) return open[0]!.ticketId;
+  if (focusTicketId && open.some((o) => o.ticketId === focusTicketId)) {
+    const focused = open.find((o) => o.ticketId === focusTicketId)!;
+    // Stale setup-blocked focus loses to an open Grill/Decision.
+    const isSetup = /##\s*Setup blocked\b/i.test(focused.detail);
+    const productWait = open.find((o) =>
+      /^##\s*(Grill|Decision|Orient|Wayfinder)\b/im.test(o.detail),
+    );
+    if (isSetup && productWait?.ticketId) return productWait.ticketId;
+    return focusTicketId;
+  }
+  const productWait = open.find((o) =>
+    /^##\s*(Grill|Decision|Orient|Wayfinder)\b/im.test(o.detail),
+  );
+  return productWait?.ticketId ?? open[0]?.ticketId;
 }

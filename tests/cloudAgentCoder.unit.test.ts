@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   autoCreatePrOnAgentStart,
+  deriveFactoryPrTitle,
   heavyBandPrMattVerificationReady,
 } from "../src/cloudAgentCoder.ts";
 
@@ -12,6 +13,16 @@ describe("autoCreatePrOnAgentStart", () => {
 
   it("turns autoCreatePR off for heavy band", () => {
     expect(autoCreatePrOnAgentStart("heavy")).toBe(false);
+  });
+});
+
+describe("deriveFactoryPrTitle", () => {
+  it("strips ticket id prefix", () => {
+    expect(
+      deriveFactoryPrTitle(
+        "McHardex/apod#19: Scan for tech debt in this repository. Find max 10.",
+      ),
+    ).toMatch(/^Scan for tech debt/);
   });
 });
 

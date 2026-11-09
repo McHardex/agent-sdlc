@@ -132,7 +132,13 @@ export type CloudAgentCoderPort = {
     prUrl?: string;
     modelId?: string;
     mode?: "plan" | "agent";
-  }) => Promise<{ pushed: true; needsHuman?: { question: string } }>;
+  }) => Promise<{
+    pushed: true;
+    needsHuman?: { question: string };
+    /** Set when the follow-up run already opened or updated a PR. */
+    prUrl?: string;
+    branch?: string;
+  }>;
   /**
    * Inject guidance into a live Cloud Agent turn (delivery: steer).
    * Used when the human steers a running job from Telegram/Slack.
@@ -146,6 +152,7 @@ export type CloudAgentCoderPort = {
 /**
  * Job lifecycle statuses.
  * - abandoned: stale claim cleared; does not block Ticket Intake again
+ * - archived: operator pruned; Cloud Agent archived when present; does not block Ticket Intake
  * - pr_opened: actively watching (reviews / conflicts)
  * - pr_paused: still our PR, but Judge says do not follow up yet (e.g. draft)
  * - pr_closed: merged/closed/Judge said stop; blocks Ticket Intake again; dropped from review poll
@@ -161,7 +168,8 @@ export type JobStatus =
   | "paused_budget"
   | "ignored_duplicate"
   | "ignored_noise"
-  | "abandoned";
+  | "abandoned"
+  | "archived";
 
 /** One persisted job row. */
 export type JobRecord = {
@@ -220,8 +228,11 @@ export type NotifyChoice = {
   label: string;
   /** Short stable value (Telegram callback_data budget is tight). */
   value: string;
-  /** answer = resume with value; dismiss = skip; type_more = keep asking, type in chat. */
-  kind: "answer" | "dismiss" | "type_more";
+  /**
+   * answer = resume with value; dismiss = skip; type_more = keep asking in chat;
+   * focus = set manager-desk ticket focus (no coder resume).
+   */
+  kind: "answer" | "dismiss" | "type_more" | "focus";
 };
 
 /**

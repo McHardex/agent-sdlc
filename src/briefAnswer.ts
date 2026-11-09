@@ -23,7 +23,7 @@ const SYSTEM = [
   "Do not invent product/brand/design facts that are not in the context.",
   "Do not paste raw PR templates, HTML comments, or unchecked agent verification lists.",
   "Use Factory live facts when they ask whether something is running, queued, or whether a review was picked up.",
-  "You cannot close, merge, approve, or delete PRs from chat — say so clearly and point at the PR link.",
+  "You may close a PR or comment on a PR when the human asks (desk run-actions). You MUST NOT merge, approve, or delete PRs — say so and point at the PR link.",
   "Never pretend you already shipped a change unless Factory live facts show a new follow-up/running job.",
   "Never reply with vague acknowledgements like “understood, leaving it alone” when they asked a real question.",
   "",

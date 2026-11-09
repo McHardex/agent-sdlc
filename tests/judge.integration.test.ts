@@ -213,7 +213,7 @@ describe("runJob + Judge", () => {
 
       expect(result.status).toBe("pr_opened");
       expect(result.detail).toMatch(/pull\/\d+/);
-      expect(notifier.titles).toContain("PR ready for your review");
+      expect(notifier.titles.some((t) => /PR ready/i.test(t))).toBe(true);
     });
   });
 });

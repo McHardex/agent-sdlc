@@ -24,7 +24,7 @@ export async function alertWebhookFailure(reason: string): Promise<void> {
       body: [
         reason,
         "",
-        "Ticket Intake/reviews still work via the 15m poll, but you will not get instant webhooks until this is fixed.",
+        "Ticket Intake/reviews still work via on-demand intake and the 5m/4h polls, but you will not get instant webhooks until this is fixed.",
         "Check: tunnel URL, webhook secret on GitHub vs operator profile.",
       ].join("\n"),
     });

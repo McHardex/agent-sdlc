@@ -1,7 +1,7 @@
 /**
  * Natural-language human replies (Telegram/Slack share processHumanReply).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { processHumanReply } from "../src/processHumanReply.ts";
 import {
   memoryStub,
@@ -9,6 +9,43 @@ import {
   scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
+
+vi.mock("../src/briefChatUnderstand.ts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/briefChatUnderstand.ts")>();
+  return {
+    ...actual,
+    understandBriefChat: async ({ text }: { text: string }) => {
+      const t = text.toLowerCase();
+      if (/^(hi|hello|hey)\b/.test(t) || /status|running|what's next/.test(t)) {
+        return {
+          understanding: "Greeting / status",
+          action: "overview_status" as const,
+          reply: "Factory is idle — nothing running or waiting on you.",
+        };
+      }
+      if (/\?/.test(t) || /\b(what|why|how|label|cta)\b/.test(t)) {
+        return {
+          understanding: "Side question while needs_you open",
+          action: "ticket_question" as const,
+          reply: "I only have the pending color decision on file for that ticket.",
+        };
+      }
+      if (/^(blue|green|skip|use blue)\b/i.test(t.trim())) {
+        return {
+          understanding: "Answering needs_you",
+          action: "answer_needs_you" as const,
+          reply: "",
+        };
+      }
+      return {
+        understanding: "Generic",
+        action: "ticket_question" as const,
+        reply: `Desk note: ${text}`,
+      };
+    },
+  };
+});
 
 describe("processHumanReply", () => {
   it("resumes coding when Judge says resume_coding", async () => {
@@ -44,7 +81,7 @@ describe("processHumanReply", () => {
       expect(payload.data.text).toContain("## Human answer");
       expect(payload.data.text).toContain("Use blue");
       expect(memory.rows.some((j) => j.status === "abandoned")).toBe(true);
-      expect(notifier.titles.some((t) => /coding again/i.test(t))).toBe(true);
+      expect(notifier.titles.some((t) => /resuming/i.test(t))).toBe(true);
     });
   });
 
@@ -74,7 +111,7 @@ describe("processHumanReply", () => {
     });
   });
 
-  it("answers with factory status when nothing is waiting (F6)", async () => {
+  it("answers greetings via Manager desk when nothing is waiting (F6)", async () => {
     await withIsolatedData(async () => {
       const notifier = notifierStub();
       const result = await processHumanReply({
@@ -84,12 +121,13 @@ describe("processHumanReply", () => {
         judge: scriptedJudge(),
         notifier,
       });
-      expect(result.status).toBe("factory_status");
-      expect(notifier.titles.some((t) => /status|Factory/i.test(t))).toBe(true);
+      expect(result.status).toBe("chat_reply");
+      expect(notifier.titles.some((t) => /Factory/i.test(t))).toBe(true);
+      expect(notifier.bodies.at(-1)).toMatch(/idle|running|Factory/i);
     });
   });
 
-  it("answers clarifying questions without echoing them as the ask", async () => {
+  it("answers clarifying questions from desk facts without echoing them as the ask", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const notifier = notifierStub();
@@ -110,13 +148,12 @@ describe("processHumanReply", () => {
         notifier,
       });
 
-      expect(result.status).toBe("human_question");
+      // Desk gate routes ? / clarifiers away from Judge templates.
+      expect(result.status).toBe("chat_reply");
       const body = notifier.bodies.at(-1) ?? "";
-      expect(body).toMatch(/You asked:/i);
-      expect(body).toMatch(/blue or green/i);
+      expect(body).toMatch(/pending|color|decision|GH-53|label/i);
       expect(body).not.toMatch(/^What is the label on the CTA\?$/m);
-      expect(memory.rows.at(-1)?.detail).toContain("## Thread");
-      expect(notifier.titles.at(-1)).toMatch(/what I know/i);
+      expect(body).not.toMatch(/From the open ticket I only have this pending decision/i);
     });
   });
 

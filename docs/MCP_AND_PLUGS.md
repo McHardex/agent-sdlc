@@ -43,9 +43,9 @@ Hard facts stay outside Judge (merged PR, hard-red CI). Soft calls go to Judge.
 
 | Source | Status |
 |---|---|
-| GitHub Issues (`agent` label) | **Default today** — **single workspace coding repo** (`codingRepoUrl` or `TRACKER_DEFAULT_REPO_URL`); lists open labeled issues in that repo only (no cross-repo label search). Webhooks are scoped to the same owner/repo. |
-| Polling | 15m cron backup |
-| GitHub webhooks (`TICKET_INTAKE_WEBHOOK_SECRET`) | Primary when set |
+| GitHub Issues (`agent` label) | **Default today** — operator-selected `owner/repo` allowlist (Operator checkboxes) via `GITHUB_TOKEN`. Ticket id = `owner/repo#N`; Cloud Agents use that issue’s repo. |
+| On-demand + 4h safety | Operator **Run intake** / notifier `run_intake` / CLI; 4h cron catch-up |
+| Open-PR watch | Every 5m (ETag-friendly) while watchable PRs exist |
 | Jira Cloud API + JQL | Optional when **you** own the site |
 | Company Jira (many boards) | **Planned:** Automation → POST our Ticket Intake webhook (no org API token). Not built yet. |
 
@@ -73,7 +73,7 @@ Hard facts stay outside Judge (merged PR, hard-red CI). Soft calls go to Judge.
 
 ## Reviews
 
-Webhook + 15m poll → `processReview`: Judge with ticket/PR/diff/commenter context → Cloud Agent Coder `followUp` only if actionable **and** PR is watchable.  
+5m open-PR poll → `processReview`: Judge with ticket/PR/diff/commenter context → Cloud Agent Coder `followUp` only if actionable **and** PR is watchable.  
 `pr_paused` / closed / noise → Cloud Agent Coder not called.
 
 ## Binding (today)
@@ -82,7 +82,6 @@ Webhook + 15m poll → `processReview`: Judge with ticket/PR/diff/commenter cont
 |---|---|---|
 | `GITHUB_TOKEN` | TrackerPort (GitHub Issues) | Machine-level GitHub PAT for issue fetch (or `gh auth login`) |
 | `TRACKER` + `TRACKER_*` + workspace tracker settings | TrackerPort | Kind / label / Jira site; Jira API token on workspace |
-| `TICKET_INTAKE_WEBHOOK_SECRET` | Ticket Intake | GitHub webhook HMAC + 15m poll |
 | `CLOUD_AGENT_CODER_API_KEY` | CloudAgentCoderPort + Manager LLM | Cursor Cloud Agents / Ask (shared key) |
 | `NOTIFIER` + `NOTIFIER_*` | NotifierPort | Telegram / Slack / webhook / console |
 | `JUDGE_API_KEY` | JudgePort | TypeSafe Judge |

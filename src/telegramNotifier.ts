@@ -16,11 +16,20 @@ export function encodeChoiceCallback(
   choice: NotifyChoice,
 ): string {
   const kind =
-    choice.kind === "dismiss" ? "d" : choice.kind === "type_more" ? "t" : "a";
-  const raw = `${kind}:${ticketId}:${choice.value}`;
+    choice.kind === "dismiss"
+      ? "d"
+      : choice.kind === "type_more"
+        ? "t"
+        : choice.kind === "focus"
+          ? "f"
+          : "a";
+  // Focus buttons encode the target ticket as the callback ticket id.
+  const encodedTicket =
+    choice.kind === "focus" ? choice.value || ticketId : ticketId;
+  const raw = `${kind}:${encodedTicket}:${choice.value}`;
   if (Buffer.byteLength(raw, "utf8") <= 64) return raw;
   // Keep kind + ticket; trim value.
-  const prefix = `${kind}:${ticketId}:`;
+  const prefix = `${kind}:${encodedTicket}:`;
   const maxValueBytes = 64 - Buffer.byteLength(prefix, "utf8");
   let value = choice.value;
   while (Buffer.byteLength(value, "utf8") > maxValueBytes && value.length > 0) {
@@ -30,14 +39,20 @@ export function encodeChoiceCallback(
 }
 
 export function decodeChoiceCallback(data: string): {
-  kind: "answer" | "dismiss" | "type_more";
+  kind: "answer" | "dismiss" | "type_more" | "focus";
   ticketId: string;
   value: string;
 } | null {
-  const m = /^(a|d|t):([^:]+):(.*)$/s.exec(data);
+  const m = /^(a|d|t|f):([^:]+):(.*)$/s.exec(data);
   if (!m) return null;
   const kind =
-    m[1] === "d" ? "dismiss" : m[1] === "t" ? "type_more" : "answer";
+    m[1] === "d"
+      ? "dismiss"
+      : m[1] === "t"
+        ? "type_more"
+        : m[1] === "f"
+          ? "focus"
+          : "answer";
   return {
     kind,
     ticketId: m[2]!,
@@ -45,12 +60,14 @@ export function decodeChoiceCallback(data: string): {
   };
 }
 
-/** Answer options on their own row(s); Type instead… + Skip on a control row. */
+/** Answer/focus options on their own row(s); Type instead… + Skip on a control row. */
 export function choiceKeyboardRows(
   ticketId: string,
   choices: NotifyChoice[],
 ): Array<Array<{ text: string; callback_data: string }>> {
-  const answers = choices.filter((c) => c.kind === "answer");
+  const answers = choices.filter(
+    (c) => c.kind === "answer" || c.kind === "focus",
+  );
   const controls = choices.filter(
     (c) => c.kind === "dismiss" || c.kind === "type_more",
   );
@@ -106,15 +123,20 @@ export function createTelegramNotifier({
       });
       console.log(`NOTIFY → ${title}\n${body}\n`);
 
-      const safeTitleBase = escapeHtml(title).slice(0, 180);
-      // Telegram hard limit 4096; leave room for title + " (2/3)" + gaps.
-      const bodyBudget = Math.max(500, 3900 - safeTitleBase.length);
-      const bodies = bodyIsHtml
+      const safeTitleBase = escapeHtml(title).slice(0, 160);
+      // Prefer one phone message: soft budget so operator pings rarely split.
+      const bodyBudget = Math.max(500, 3200 - safeTitleBase.length);
+      let bodies = bodyIsHtml
         ? chunkTelegramHtml(body, bodyBudget)
         : [escapeHtml(body).slice(0, bodyBudget)];
+      // If still multi-part, keep first chunk only for operator UX (digest may still split).
+      if (bodies.length > 1 && !/briefing|digest|morning/i.test(title)) {
+        bodies = [
+          `${bodies[0]!.replace(/\n\n…$/, "").trimEnd()}\n\n…`,
+        ];
+      }
 
       for (let i = 0; i < bodies.length; i++) {
-        // Pace multi-part digests so Telegram rate limits don't drop later parts.
         if (i > 0) {
           await new Promise((r) => setTimeout(r, 350));
         }
@@ -123,23 +145,24 @@ export function createTelegramNotifier({
           bodies.length > 1
             ? `${safeTitleBase} (${i + 1}/${bodies.length})`
             : safeTitleBase;
+        // Extra blank line after title so sections don't glue to the header.
         const text = `<b>${partTitle}</b>\n\n${bodies[i]}`;
 
         const payload: Record<string, unknown> = {
           chat_id: chat,
           text,
           parse_mode: "HTML",
-          // Digests are dense with links — previews make the thread noisy.
           disable_web_page_preview: true,
         };
 
-        // Buttons only on the first chunk (choices belong with the ask).
-        if (i === 0 && choices?.length && ticketId) {
+        // Buttons on the last chunk so they sit with the readable ask, not above overflow.
+        const last = i === bodies.length - 1;
+        if (last && choices?.length && ticketId) {
           const rows = choiceKeyboardRows(ticketId, choices);
           if (rows.length > 0) {
             payload.reply_markup = { inline_keyboard: rows };
           }
-        } else if (i === 0 && choices?.length && !ticketId) {
+        } else if (last && choices?.length && !ticketId) {
           log.warn("notify", "Choices dropped — ticketId required for buttons", {
             title,
             choices: choices.length,

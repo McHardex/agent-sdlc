@@ -17,6 +17,7 @@ import {
   ticketLabel,
 } from "./humanBrief.ts";
 import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import { isRealTrackerTicketId } from "./githubTicketId.ts";
 import { getActive } from "./workspace.ts";
 import {
   blocks,
@@ -33,10 +34,9 @@ function isOurPullRequest(detail: string): boolean {
   return /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(detail);
 }
 
-/** Real tracker tickets (GH-18, PROJ-12) — skip local demo ids. */
+/** Real tracker tickets (owner/repo#N, legacy GH-18, PROJ-12) — skip local demo ids. */
 export function isRealTicket(job: JobRecord): boolean {
-  const id = job.ticketId ?? "";
-  return /^(GH-\d{1,5}|[A-Z][A-Z0-9]{1,9}-\d{1,5})$/.test(id);
+  return isRealTrackerTicketId(job.ticketId ?? "");
 }
 
 function spendForTicket(
@@ -97,6 +97,9 @@ export async function buildFactoryStatusBody(
     bullet(
       `Later / in flight: ${bold(String(running.length + queued.length + digests.length))}`,
     ),
+    bullet(
+      `Desk: ask about a ticket, or send a coding instruction — questions do not steer the live coder.`,
+    ),
   ].join("\n");
 
   const parts: string[] = [`${glance}\n\n${await formatSpendSection()}`];
@@ -117,7 +120,7 @@ export async function buildFactoryStatusBody(
   } else if (running[0] != null) {
     const ctx = contextFor(running[0], contexts);
     startHere = formatStartHere({
-      action: `Wait on ${ticketLabel(running[0])} (or steer it in chat).`,
+      action: `Wait on ${ticketLabel(running[0])} — ask the desk about it, or send an explicit coding instruction to steer.`,
       detail: ctx.blurb ?? ctx.summary,
     });
   } else if (queued[0] != null) {
@@ -248,7 +251,11 @@ function normalizeAskText(text: string): string {
     .replace(/[\u201C\u201D]/g, '"');
 }
 
-/** Status / progress questions — answer, do not steer the coder (F1/F6). */
+/**
+ * Legacy heuristic for status-shaped asks.
+ * Notifier Q&A no longer uses this to skip the Manager LLM — kept for unit tests
+ * and any callers that still want a cheap shape check.
+ */
 export function looksLikeStatusAsk(text: string): boolean {
   const t = normalizeAskText(text);
   if (!t) return false;

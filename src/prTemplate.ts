@@ -43,11 +43,13 @@ export async function loadPrTemplate(repoDir: string): Promise<string | null> {
 }
 
 /**
- * When the ticket id is a GitHub issue (`GH-4: …`), return `Fixes #4`
- * so merging the PR auto-closes the issue.
+ * When the task starts with a GitHub ticket id, return `Fixes #N`
+ * so merging the PR auto-closes the issue (same-repo PR).
  */
 export function githubIssueClosingLine(task: string): string | null {
-  const match = task.match(/^GH-(\d+)\b/i);
+  const match = task.match(
+    /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#|GH-)(\d+)\b/i,
+  );
   return match ? `Fixes #${match[1]}` : null;
 }
 

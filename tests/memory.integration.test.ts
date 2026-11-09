@@ -83,6 +83,61 @@ describe("compactJobRecords", () => {
     expect(out[0]?.summary).toBe("Wire digest priorities");
     expect(out[0]?.priority).toBe("P0");
   });
+
+  it("preserves post-pr auto counter rows and drops superseded archived", async () => {
+    const {
+      dropSupersededArchived,
+      harvestArchivedCoderHint,
+      compactJobRecords: compact,
+    } = await import("../src/memory.ts");
+    const { POST_PR_AUTO_EVENT_PREFIX } = await import(
+      "../src/postPrAutomatedCap.ts"
+    );
+    const jobs: JobRecord[] = [
+      {
+        eventId: "arch-1",
+        status: "archived",
+        detail: "archived — was pr_opened: https://github.com/a/b/pull/9",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "owner/repo#9",
+        agentId: "bc-keep",
+        branch: "agent/9",
+        agentUrl: "https://cursor.com/agents/bc-keep",
+      },
+      {
+        eventId: "live-1",
+        status: "needs_you",
+        detail: "ask",
+        createdAt: "2026-01-01T01:00:00.000Z",
+        ticketId: "owner/repo#9",
+      },
+      {
+        eventId: `${POST_PR_AUTO_EVENT_PREFIX}review-t-1`,
+        status: "ignored_duplicate",
+        detail: "https://github.com/a/b/pull/9",
+        createdAt: "2026-01-01T02:00:00.000Z",
+        ticketId: "owner/repo#9",
+      },
+    ];
+    expect(harvestArchivedCoderHint(jobs, "owner/repo#9")).toMatchObject({
+      agentId: "bc-keep",
+      branch: "agent/9",
+      prUrl: "https://github.com/a/b/pull/9",
+    });
+    const pruned = dropSupersededArchived(jobs, "owner/repo#9");
+    expect(pruned.every((j) => j.status !== "archived")).toBe(true);
+    const out = compact(pruned);
+    const ticketRows = out.filter(
+      (j) =>
+        j.ticketId === "owner/repo#9" &&
+        !j.eventId.startsWith(POST_PR_AUTO_EVENT_PREFIX),
+    );
+    expect(ticketRows).toHaveLength(1);
+    expect(ticketRows[0]?.status).toBe("needs_you");
+    expect(out.some((j) => j.eventId.startsWith(POST_PR_AUTO_EVENT_PREFIX))).toBe(
+      true,
+    );
+  });
 });
 
 describe("reconcilePullRequests", () => {

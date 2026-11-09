@@ -1,7 +1,7 @@
 /**
  * Mid-run steer + ASK_HUMAN parse + Judge model pick.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseAskHuman } from "../src/cloudAgentCoder.ts";
 import { processHumanReply } from "../src/processHumanReply.ts";
 import { buildNeedsYouNotify } from "../src/needsYouNotify.ts";
@@ -12,6 +12,33 @@ import {
   scriptedJudge,
   withIsolatedData,
 } from "./helpers.ts";
+
+vi.mock("../src/briefChatUnderstand.ts", () => ({
+  understandBriefChat: async ({
+    text,
+    hintedTicketId,
+  }: {
+    text: string;
+    hintedTicketId?: string;
+  }) => {
+    const t = text.toLowerCase();
+    if (/\b(what|status|how|why|any update)\b/.test(t)) {
+      return {
+        understanding: "Question",
+        action: "ticket_question",
+        ticketId: hintedTicketId ?? "GH-70",
+        reply: `About the ticket: ${text}`,
+      };
+    }
+    return {
+      understanding: "Coding instruction",
+      action: "coding_instruction",
+      ticketId: hintedTicketId ?? "GH-70",
+      coderInstruction: text,
+      reply: "Sending that to the coder.",
+    };
+  },
+}));
 
 describe("parseAskHuman", () => {
   it("extracts the question after the marker", () => {
@@ -45,12 +72,12 @@ describe("buildNeedsYouNotify", () => {
       agentUrl: "https://cursor.com/agents/bc-1",
       prUrl: "https://github.com/McHardex/agent-sdlc/pull/99",
     });
-    expect(ping.title).toBe("Decision · GH-9");
+    expect(ping.title).toBe("Grill · GH-9");
     expect(ping.body).toContain("GH-9");
     expect(ping.body).toMatch(/Which signup CTA color/i);
-    expect(ping.body).toMatch(/What'?s this about/i);
-    expect(ping.body).toMatch(/stacked delivery/i);
+    expect(ping.body).toMatch(/brand blue or brand green/i);
     expect(ping.body).not.toMatch(/## Goal/i);
+    expect(ping.body).not.toMatch(/stacked delivery/i);
     expect(ping.body).toContain("issues/9");
     expect(ping.body).toContain("pull/99");
     expect(ping.body).toContain("cursor.com/agents");
@@ -64,7 +91,7 @@ describe("buildNeedsYouNotify", () => {
 });
 
 describe("processHumanReply steer", () => {
-  it("steers a running job without needs_you", async () => {
+  it("steers a running job only for coding_instruction (not questions)", async () => {
     await withIsolatedData(async () => {
       const memory = memoryStub();
       const steers: string[] = [];
@@ -79,11 +106,23 @@ describe("processHumanReply steer", () => {
         eventId: "1",
         status: "running",
         detail: "Build the checkout CTA",
-        createdAt: "2026-01-01T00:00:00.000Z",
+        createdAt: new Date().toISOString(),
         ticketId: "GH-70",
         repoUrl: "https://github.com/a/b.git",
         agentId: "bc-70",
+        branch: "agent/70",
       });
+
+      const ask = await processHumanReply({
+        text: "Why is the CTA using that approach?",
+        source: "telegram",
+        memory,
+        judge: scriptedJudge(),
+        notifier: notifierStub(),
+        coder,
+      });
+      expect(ask.status).toBe("chat_reply");
+      expect(steers).toHaveLength(0);
 
       const result = await processHumanReply({
         text: "Use the shared Button component",

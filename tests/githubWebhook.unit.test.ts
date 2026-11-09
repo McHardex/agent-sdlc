@@ -56,11 +56,11 @@ describe("handleGithubWebhookEvent routing", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("routes labeled issues to worker/ticket.received when accepting work", async () => {
+  it("routes labeled issues to worker/ticket.received with owner/repo#N", async () => {
     vi.spyOn(workspace, "isAcceptingWork").mockResolvedValue(true);
     vi.spyOn(workspace, "getEffectiveSettings").mockResolvedValue({
       trackerLabel: "agent",
-      codingRepoUrl: "https://github.com/acme/widget.git",
+      codingRepoUrl: "",
     } as Awaited<ReturnType<typeof workspace.getEffectiveSettings>>);
 
     const send = vi.fn(async () => ({ ids: ["evt-1"] }));
@@ -87,33 +87,33 @@ describe("handleGithubWebhookEvent routing", () => {
       expect.objectContaining({
         name: "worker/ticket.received",
         data: expect.objectContaining({
-          ticketId: "GH-9",
+          ticketId: "acme/widget#9",
           repoUrl: expect.stringContaining("acme/widget"),
         }),
       }),
     );
   });
 
-  it("ignores issue webhooks when repository is not workspace codingRepoUrl", async () => {
+  it("accepts labeled issues from any repository (multi-repo)", async () => {
     vi.spyOn(workspace, "isAcceptingWork").mockResolvedValue(true);
     vi.spyOn(workspace, "getEffectiveSettings").mockResolvedValue({
       trackerLabel: "agent",
-      codingRepoUrl: "https://github.com/acme/widget.git",
+      codingRepoUrl: "",
     } as Awaited<ReturnType<typeof workspace.getEffectiveSettings>>);
 
-    const send = vi.fn();
+    const send = vi.fn(async () => ({ ids: ["evt-2"] }));
     const result = await handleGithubWebhookEvent({
       eventName: "issues",
       payload: {
         action: "labeled",
         label: { name: "agent" },
-        repository: { full_name: "evil/other" },
+        repository: { full_name: "other/repo" },
         issue: {
           number: 1,
           state: "open",
-          title: "Nope",
+          title: "Cross repo",
           body: "",
-          html_url: "https://github.com/evil/other/issues/1",
+          html_url: "https://github.com/other/repo/issues/1",
           labels: [{ name: "agent" }],
         },
       },
@@ -121,39 +121,11 @@ describe("handleGithubWebhookEvent routing", () => {
     });
 
     expect(result.handled).toBe(true);
-    expect(result.detail).toMatch(/skipped_wrong_repo/);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("ignores issue webhooks when codingRepoUrl is unset", async () => {
-    vi.spyOn(workspace, "isAcceptingWork").mockResolvedValue(true);
-    vi.spyOn(workspace, "getEffectiveSettings").mockResolvedValue({
-      trackerLabel: "agent",
-      codingRepoUrl: "",
-    } as Awaited<ReturnType<typeof workspace.getEffectiveSettings>>);
-
-    const send = vi.fn();
-    const result = await handleGithubWebhookEvent({
-      eventName: "issues",
-      payload: {
-        action: "opened",
-        repository: { full_name: "acme/widget" },
-        issue: {
-          number: 2,
-          state: "open",
-          title: "Hi",
-          body: "",
-          labels: [{ name: "agent" }],
-        },
-      },
-      send,
-    });
-
-    expect(result).toEqual({
-      handled: true,
-      detail: "skipped_no_coding_repo",
-    });
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ ticketId: "other/repo#1" }),
+      }),
+    );
   });
 
   it("skips when workspace is not running", async () => {
@@ -171,39 +143,11 @@ describe("handleGithubWebhookEvent routing", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("ignores review webhooks from repos other than workspace codingRepoUrl", async () => {
-    vi.spyOn(workspace, "isAcceptingWork").mockResolvedValue(true);
-    vi.spyOn(workspace, "getEffectiveSettings").mockResolvedValue({
-      trackerLabel: "agent",
-      codingRepoUrl: "https://github.com/acme/widget.git",
-    } as Awaited<ReturnType<typeof workspace.getEffectiveSettings>>);
-
-    const send = vi.fn();
-    const result = await handleGithubWebhookEvent({
-      eventName: "issue_comment",
-      payload: {
-        action: "created",
-        repository: { full_name: "evil/other" },
-        issue: {
-          number: 3,
-          html_url: "https://github.com/evil/other/pull/3",
-          pull_request: {},
-        },
-        comment: { id: 99, body: "fix this", user: { login: "human" } },
-      },
-      send,
-    });
-
-    expect(result.handled).toBe(true);
-    expect(result.detail).toMatch(/skipped_wrong_repo/);
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it("ignores unknown events", async () => {
     vi.spyOn(workspace, "isAcceptingWork").mockResolvedValue(true);
     vi.spyOn(workspace, "getEffectiveSettings").mockResolvedValue({
       trackerLabel: "agent",
-      codingRepoUrl: "https://github.com/acme/widget.git",
+      codingRepoUrl: "",
     } as Awaited<ReturnType<typeof workspace.getEffectiveSettings>>);
 
     const result = await handleGithubWebhookEvent({

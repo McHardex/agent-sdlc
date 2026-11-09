@@ -1,15 +1,18 @@
 /**
  * Post a short progress note on a GitHub issue (e.g. when a PR opens).
- * Only used for GH-N tickets from the GitHub Issues tracker.
+ * Ticket ids: `owner/repo#N` (canonical) or legacy `GH-N` with repoUrl.
  */
 import { githubApiFetch } from "./githubApi.ts";
 import { resolveGithubToken } from "./githubAuth.ts";
 import { parseOwnerRepo } from "./githubTracker.ts";
+import {
+  githubIssueNumberFromTicketId,
+  parseGithubTicketId,
+} from "./githubTicketId.ts";
 
-/** `GH-4` → 4 */
+/** Issue number from `owner/repo#N` or legacy `GH-N`. */
 export function githubIssueNumber(ticketId: string): number | null {
-  const match = ticketId.match(/^GH-(\d+)$/i);
-  return match ? Number(match[1]) : null;
+  return githubIssueNumberFromTicketId(ticketId);
 }
 
 export async function commentOnGithubIssue({
@@ -25,16 +28,28 @@ export async function commentOnGithubIssue({
   token?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ commented: boolean; detail: string }> {
-  const number = githubIssueNumber(ticketId);
-  if (number === null) {
-    return { commented: false, detail: "not a GH-N ticket" };
+  const canonical = parseGithubTicketId(ticketId);
+  let owner: string;
+  let repo: string;
+  let number: number;
+
+  if (canonical) {
+    owner = canonical.owner;
+    repo = canonical.repo;
+    number = canonical.number;
+  } else {
+    const n = githubIssueNumberFromTicketId(ticketId);
+    if (n === null) {
+      return { commented: false, detail: "not a GitHub ticket id" };
+    }
+    number = n;
+    const path = repoUrl
+      .replace(/^https?:\/\/github\.com\//, "")
+      .replace(/\.git$/, "")
+      .replace(/\/$/, "");
+    ({ owner, repo } = parseOwnerRepo(path));
   }
 
-  const path = repoUrl
-    .replace(/^https?:\/\/github\.com\//, "")
-    .replace(/\.git$/, "")
-    .replace(/\/$/, "");
-  const { owner, repo } = parseOwnerRepo(path);
   const auth = token ?? resolveGithubToken();
 
   const res = await githubApiFetch(

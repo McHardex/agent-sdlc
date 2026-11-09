@@ -37,12 +37,12 @@ export type PlugsSummary = {
 
 /**
  * Resolve plugs from active workspace overrides on top of env defaults.
- * - Workspace tracker github → single codingRepoUrl issues list
- * - Workspace tracker jira → Jira TrackerPort (repo from issue text or workspace codingRepoUrl)
+ * - Workspace tracker github → multi-repo labeled issue search (GITHUB_TOKEN)
+ * - Workspace tracker jira → Jira TrackerPort (repo from issue text when present)
  * - Design/docs tools: coder MCPs only (URLs may appear in ticket text)
  * - Cloud Agent Coder: resolveCloudAgentCoder() / cloudAgentCoderApiKey → Cloud Agents (not chosen here)
  * - Judge: decision PA (classify / notify / PR watch / ambiguous CI) → routes Cloud Agent Coder
- * - Notifier / webhook secret from workspace || env
+ * - Notifier from workspace || env
  */
 export async function loadPlugs(): Promise<Plugs> {
   const settings = await getEffectiveSettings();
@@ -51,6 +51,7 @@ export async function loadPlugs(): Promise<Plugs> {
     kind: settings.tracker,
     label: settings.trackerLabel || "agent",
     codingRepoUrl: settings.codingRepoUrl,
+    githubTrackerRepos: settings.githubTrackerRepos,
     apiToken: settings.trackerSettings.apiToken,
     jiraBaseUrl: settings.jiraBaseUrl,
     jiraEmail: settings.jiraEmail,
@@ -85,6 +86,7 @@ export async function describePlugs(): Promise<PlugsSummary> {
     kind: settings.tracker,
     label: settings.trackerLabel || "agent",
     codingRepoUrl: settings.codingRepoUrl,
+    githubTrackerRepos: settings.githubTrackerRepos,
     apiToken: settings.trackerSettings.apiToken,
     jiraBaseUrl: settings.jiraBaseUrl,
     jiraEmail: settings.jiraEmail,
@@ -92,22 +94,32 @@ export async function describePlugs(): Promise<PlugsSummary> {
   });
 
   const cloudAgentCoder = settings.cloudAgentCoderApiKey
-    ? "cursor-cloud-agents"
-    : "missing-CLOUD_AGENT_CODER_API_KEY";
+    ? "Cursor writes the code and opens the PR"
+    : "Missing coding API key — add it in Settings";
 
   const ns = settings.notifierSettings;
-  let alerts: string = ns.kind;
+  const alertNames: Record<string, string> = {
+    console: "Only this computer’s terminal",
+    telegram: "Telegram",
+    slack: "Slack",
+    webhook: "A webhook you configured",
+  };
+  let alerts: string = alertNames[ns.kind] ?? ns.kind;
   if (ns.kind !== "console" && !notifierConfigured(ns)) {
-    alerts = `${ns.kind} (not configured → console)`;
+    alerts = `${alerts} (not set up yet — terminal for now)`;
   }
 
   const judgment = settings.judgeApiKey
-    ? "typesafe-judge"
-    : "missing-JUDGE_API_KEY";
+    ? "An AI judge screens tickets and PR comments"
+    : "Missing judge API key — add it in Settings";
 
-  const ticketIntake = settings.ticketIntakeWebhookSecret
-    ? "github-webhooks (+ 15m poll backup)"
-    : "polling every 15m";
+  const n = (settings.githubTrackerRepos ?? []).length;
+  const ticketIntake =
+    settings.tracker === "github"
+      ? n
+        ? "Find new tickets anytime · auto-check every 4 hours · open PRs every 5 min"
+        : "Choose repos in Settings first"
+      : "Find new tickets anytime · auto-check every 4 hours · open PRs every 5 min";
 
   return {
     tickets,
@@ -116,7 +128,9 @@ export async function describePlugs(): Promise<PlugsSummary> {
     alerts,
     judgment,
     checks:
-      settings.ciMode === "permissive" ? "permissive" : "github-checks+judge",
+      settings.ciMode === "permissive"
+        ? "Don’t wait on CI — treat PRs as ready"
+        : "Wait for GitHub checks (judge helps if unclear)",
     codingRepoUrl: settings.codingRepoUrl,
     workspace: settings.workspace.name,
     runState: settings.runState,

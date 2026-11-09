@@ -156,6 +156,15 @@ export type JudgePort = ClassifierPort & {
   }) => Promise<GrillJudgment>;
 
   /**
+   * Ticket orientation: should we send a plain-English brief (+ link digests)
+   * before grill/coding, or is the operator already oriented?
+   */
+  orientTicket: (input: {
+    text: string;
+    priority?: Priority;
+  }) => Promise<OrientJudgment>;
+
+  /**
    * Delivery shape before coding: one PR vs stacked atomic layers.
    * Default bias: single_pr unless clear multi-unit risk.
    */
@@ -178,6 +187,14 @@ export type GrillAction = "clear" | "ask";
 
 export type GrillJudgment = {
   action: GrillAction;
+  reason: string;
+};
+
+/** Pre-grill orientation — clear vs send a simple-English ticket brief. */
+export type OrientAction = "clear" | "orient";
+
+export type OrientJudgment = {
+  action: OrientAction;
   reason: string;
 };
 

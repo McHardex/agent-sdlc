@@ -420,6 +420,8 @@ async function caseLiveOptional(): Promise<CaseResult[]> {
 }
 
 async function main() {
+  // Hermetic cases must not call live Grill / Orient / Wayfinder / quality-gate LLMs.
+  process.env.VITEST = "true";
   console.log("=== Stacked PR stress ===\n");
 
   const results: CaseResult[] = [];

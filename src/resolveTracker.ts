@@ -6,8 +6,7 @@ import { tracker as fakeTracker } from "./tracker.ts";
 import {
   canUseGithubTracker,
   codingRepoFromTicketText,
-  createGitHubIssuesTracker,
-  parseOwnerRepo,
+  createGitHubLabeledIssuesTracker,
 } from "./githubTracker.ts";
 import { createJiraTracker } from "./jiraTracker.ts";
 import type { TrackerKind } from "./trackerSettings.ts";
@@ -16,6 +15,8 @@ export type TrackerBindInput = {
   kind: TrackerKind;
   label: string;
   codingRepoUrl: string;
+  /** GitHub Issues allowlist (`owner/repo`). Empty = no intake. */
+  githubTrackerRepos?: string[];
   /**
    * Workspace trackerSettings.apiToken — Jira API token only.
    * GitHub Issues auth uses GITHUB_TOKEN env (or gh auth), not this field.
@@ -27,33 +28,29 @@ export type TrackerBindInput = {
 };
 
 export function describeTrackerBinding(input: TrackerBindInput): string {
-  if (input.kind === "none") return "none";
+  if (input.kind === "none") return "Not connected";
   if (input.kind === "jira") {
     if (
       input.jiraBaseUrl.trim() &&
       input.jiraEmail.trim() &&
       input.apiToken.trim()
     ) {
-      return `jira:${input.jiraBaseUrl.replace(/^https?:\/\//, "")}`;
+      return `Jira at ${input.jiraBaseUrl.replace(/^https?:\/\//, "")}`;
     }
-    return "jira (missing workspace base URL / email / API token)";
+    return "Jira — add site URL, email, and API token in Settings";
   }
   if (input.kind === "github") {
     if (!canUseGithubTracker()) {
-      return "github (missing GITHUB_TOKEN or gh auth login)";
+      return "GitHub — set GITHUB_TOKEN in .env (or run gh auth login)";
     }
-    const codingRepo = input.codingRepoUrl.trim();
-    if (codingRepo) {
-      try {
-        const { owner, repo } = parseOwnerRepo(codingRepo);
-        return `github:${owner}/${repo}`;
-      } catch {
-        return "github:invalid-repo";
-      }
+    const label = input.label || "agent";
+    const n = (input.githubTrackerRepos ?? []).length;
+    if (n === 0) {
+      return `GitHub — choose repos in Settings to watch for the “${label}” label`;
     }
-    return "github (missing workspace coding repo URL — set codingRepoUrl in Operator settings)";
+    return `Watching ${n} repo${n === 1 ? "" : "s"} for the “${label}” label`;
   }
-  return "fake";
+  return "Demo mode";
 }
 
 export function resolveTrackerPort(input: TrackerBindInput): TrackerPort {
@@ -88,19 +85,10 @@ export function resolveTrackerPort(input: TrackerBindInput): TrackerPort {
         "Tracker=github but GitHub auth is missing — set GITHUB_TOKEN in .env or run `gh auth login`",
       );
     }
-    const codingRepo = input.codingRepoUrl.trim();
-    const label = input.label || "agent";
-    // Auth via GITHUB_TOKEN / gh inside the adapter (resolveGithubToken).
-    if (codingRepo) {
-      const { owner, repo } = parseOwnerRepo(codingRepo);
-      return createGitHubIssuesTracker({
-        ownerRepo: `${owner}/${repo}`,
-        label,
-      });
-    }
-    throw new Error(
-      "Tracker=github but workspace codingRepoUrl is empty — set the single coding repo in Operator settings (no cross-repo label search)",
-    );
+    return createGitHubLabeledIssuesTracker({
+      label: input.label || "agent",
+      repos: input.githubTrackerRepos ?? [],
+    });
   }
 
   return fakeTracker;

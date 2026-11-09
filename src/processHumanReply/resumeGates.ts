@@ -55,16 +55,15 @@ export async function tryGrillOrWayfinderContinue(input: {
         round: nextRound,
       });
       if (!round.frontierEmpty && round.roundMarkdown.trim()) {
-        const detail = [
-          conversation,
-          "",
-          formatGrillRoundAsk({
-            round: nextRound,
-            roundMarkdown: round.roundMarkdown,
-            decisionsSoFar: round.decisionsSoFar,
-            ticketPreview: ticketOneLiner(baseTask),
-          }),
-        ].join("\n");
+        const ask = formatGrillRoundAsk({
+          round: nextRound,
+          roundMarkdown: round.roundMarkdown,
+          decisionsSoFar: round.decisionsSoFar,
+          ticketPreview: ticketOneLiner(baseTask),
+        });
+        // Persist full conversation for the next round; ping only the new ask
+        // so Telegram never shows round-1 chrome or collapsed meta text.
+        const detail = [conversation, "", ask].join("\n");
         await memory.saveJob({
           eventId,
           status: "needs_you",
@@ -76,7 +75,7 @@ export async function tryGrillOrWayfinderContinue(input: {
         });
         const ping = buildNeedsYouNotify({
           ticketId,
-          ask: decisionOnly(detail),
+          ask,
           taskPreview: ticketOneLiner(baseTask),
           repoUrl,
         });
@@ -85,7 +84,7 @@ export async function tryGrillOrWayfinderContinue(input: {
           body: ping.body,
           bodyIsHtml: true,
           ticketId,
-          choices: needsYouChoices(decisionOnly(detail)),
+          choices: ping.choices ?? needsYouChoices(ask),
         });
         return { status: "grill_continue", detail: ticketId };
       }

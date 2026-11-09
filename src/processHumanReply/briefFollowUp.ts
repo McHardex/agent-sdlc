@@ -1,39 +1,53 @@
 import type { CloudAgentCoderPort, JobRecord, MemoryPort, NotifierPort } from "../ports.ts";
 import { isStaleJob, latestByTicketId } from "../jobState.ts";
+import { appendBriefThread, loadBriefThread } from "../briefThread.ts";
+import { buildFactoryStatusBody } from "../factoryStatus.ts";
 import {
-  composeBriefContinueAckHtml,
-  formatBriefReplyHtml,
-} from "../briefFollowUpCompose.ts";
+  answerFactoryQuestion,
+  plainStatusFacts,
+} from "../factoryDeskAnswer.ts";
+import { loadLastBrief, resolveBriefItem } from "../lastBrief.ts";
 import {
-  appendBriefThread,
-  loadBriefThread,
-} from "../briefThread.ts";
-import {
-  buildFactoryStatusBody,
-  looksLikeStatusAsk,
-} from "../factoryStatus.ts";
-import {
-  loadLastBrief,
-  resolveBriefItem,
-  type LastBriefItem,
-} from "../lastBrief.ts";
-import { resolveCloudAgentUrl } from "../cloudAgentUrl.ts";
-import { understandBriefChat } from "../briefChatUnderstand.ts";
+  understandBriefChat,
+  type BriefChatUnderstanding,
+} from "../briefChatUnderstand.ts";
+import { getSpendBreakdown } from "../budget.ts";
 import { log } from "../log.ts";
+import { isGitHubPrUrl } from "../postPrAutomatedCap.ts";
+import { thinInquiryChoices } from "../needsYouChoices.ts";
+import { buildChatReplyNotify } from "../operatorNotify.ts";
 import {
-  isGitHubPrUrl,
-  notifySimplePostPrCapExceeded,
-  postPrCoderFollowUp,
-} from "../postPrAutomatedCap.ts";
+  answerTicketQuestion,
+  buildTicketInquiry,
+  deskCandidateTicketIds,
+  formatTicketInquiryFacts,
+  inquiryFactsAreThin,
+} from "../ticketInquiry.ts";
+import { askWhichTicket, resolveDeskTicketOrAsk } from "./deskAskWhich.ts";
 import {
-  carryBrief,
-  latestJob,
-  repoForTicket,
-} from "./shared.ts";
+  deskClosePr,
+  deskCommentPr,
+  deskOrientTicket,
+  deskPickupTicket,
+  deskPrioritizeTicket,
+  deskRunIntake,
+  deskSyncPr,
+  deskUnarchiveTicket,
+  type DeskSend,
+} from "./deskActions.ts";
+import { continueBriefPr } from "./deskMutate.ts";
+import { formatSpendFactsPlain } from "./shared.ts";
+import {
+  looksLikeBareAck,
+  looksLikeQuestion,
+  looksLikeSyncPrRequest,
+} from "../notifierChatHeuristics.ts";
 
 /**
- * Idle Telegram chat: Manager LLM + saved context → reply (voice notes already STT'd upstream).
+ * Idle / mid-run Notifier chat: classify → overview / inquiry / mutate / run-actions.
+ * Every freeform answer goes through Manager LLM + live facts (no template board).
  * needs_you decisions stay on the Judge path above.
+ * Never auto-steers the live Cloud Agent for questions.
  */
 export async function handleBriefFollowUp(input: {
   text: string;
@@ -43,19 +57,13 @@ export async function handleBriefFollowUp(input: {
   coder?: CloudAgentCoderPort;
   modelId?: string;
   source: string;
+  send?: DeskSend;
+  /** When processHumanReply already classified (needs_you gate). */
+  preUnderstood?: BriefChatUnderstanding;
 }): Promise<{ status: string; detail?: string }> {
-  if (looksLikeStatusAsk(input.text)) {
-    const statusBody = await buildFactoryStatusBody(input.memory);
-    await input.notifier.notify({
-      title: statusBody.title,
-      body: statusBody.body,
-      bodyIsHtml: true,
-    });
-    return { status: "factory_status", detail: statusBody.title };
-  }
-
   const brief = await loadLastBrief();
   const items = brief?.items ?? [];
+  const briefTicketIds = items.map((i) => i.ticketId);
   const thread = await loadBriefThread();
   const bound =
     (items.length ? resolveBriefItem(input.text, items) : undefined) ??
@@ -63,70 +71,415 @@ export async function handleBriefFollowUp(input: {
       ? items.find((i) => i.ticketId === thread.focusTicketId)
       : undefined);
   const hintTicketId = bound?.ticketId ?? thread.focusTicketId;
+  const candidates = deskCandidateTicketIds(input.jobs, briefTicketIds);
   const factoryLive = summarizeFactoryLive(input.jobs, hintTicketId);
+  const spendFacts = await formatSpendFacts();
 
   const { listStackedPrManifests } = await import("../stackedPrs.ts");
   const { summarizeStackedPrsForAsk } = await import("../stackedPrMergeGuide.ts");
   const stackFacts = summarizeStackedPrsForAsk(await listStackedPrManifests());
 
-  const understood = await understandBriefChat({
-    text: input.text,
-    items,
-    priorTurns: thread.turns,
-    factoryLive,
-    stackFacts,
-    ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
-  });
+  let ticketFacts: string | undefined;
+  if (hintTicketId) {
+    try {
+      const facts = await buildTicketInquiry({
+        ticketId: hintTicketId,
+        jobs: input.jobs,
+        stackNote: stackFacts.slice(0, 400),
+      });
+      ticketFacts = formatTicketInquiryFacts(facts);
+    } catch {
+      ticketFacts = undefined;
+    }
+  }
 
-  const ticketId = understood.ticketId || hintTicketId;
+  const understood =
+    input.preUnderstood ??
+    (await understandBriefChat({
+      text: input.text,
+      items,
+      priorTurns: thread.turns,
+      factoryLive,
+      stackFacts,
+      spendFacts,
+      ...(ticketFacts ? { ticketFacts } : {}),
+      ...(hintTicketId ? { hintedTicketId: hintTicketId } : {}),
+      ...(candidates.length ? { candidateTicketIds: candidates } : {}),
+    }));
+
+  let action = understood.action === "answer_needs_you"
+    ? "ticket_question"
+    : understood.action;
+  let ticketId = understood.ticketId || hintTicketId;
+
+  // Deterministic overrides — today's chats showed the LLM mis-routing these.
+  if (looksLikeBareAck(input.text)) {
+    action = "ignore";
+  } else if (looksLikeSyncPrRequest(input.text) && action !== "close_pr") {
+    action = "sync_pr";
+  } else if (looksLikeQuestion(input.text) && action === "orient_ticket") {
+    action = "ticket_question";
+  } else if (
+    looksLikeQuestion(input.text) &&
+    (action === "coding_instruction" || action === "answer_needs_you")
+  ) {
+    action = "ticket_question";
+  }
+
+  if (action === "ask_which_ticket") {
+    return askWhichTicket({
+      text: input.text,
+      ticketIds: understood.candidateTicketIds?.length
+        ? understood.candidateTicketIds
+        : candidates.length
+          ? candidates
+          : briefTicketIds,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
+  // Ambiguous coding / question / ticket run-action with several candidates → ask which (2A).
+  // Single obvious candidate is auto-picked below via resolveDeskTicketOrAsk.
+  const needsTicketAction =
+    action === "coding_instruction" ||
+    action === "ticket_question" ||
+    action === "pickup_ticket" ||
+    action === "prioritize_ticket" ||
+    action === "close_pr" ||
+    action === "comment_pr" ||
+    action === "sync_pr" ||
+    action === "unarchive_ticket" ||
+    action === "orient_ticket";
+  if (!ticketId && needsTicketAction && candidates.length > 1) {
+    return askWhichTicket({
+      text: input.text,
+      ticketIds: candidates,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
   log.info("human-reply", "Chat turn", {
-    action: understood.action,
+    action,
     ticket: ticketId ?? null,
     understanding: understood.understanding.slice(0, 160),
   });
 
-  const reply = understood.reply.trim();
+  if (action === "run_intake") {
+    return deskRunIntake({
+      text: input.text,
+      memory: input.memory,
+      notifier: input.notifier,
+      ...(input.send ? { send: input.send } : {}),
+    });
+  }
+
+  if (action === "orient_ticket") {
+    return deskOrientTicket({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "pickup_ticket") {
+    return deskPickupTicket({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      ...(input.send ? { send: input.send } : {}),
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "prioritize_ticket") {
+    return deskPrioritizeTicket({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      ...(input.send ? { send: input.send } : {}),
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "close_pr") {
+    return deskClosePr({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "sync_pr") {
+    return deskSyncPr({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "comment_pr") {
+    return deskCommentPr({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      jobs: input.jobs,
+      notifier: input.notifier,
+      ...(understood.prComment ? { prComment: understood.prComment } : {}),
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "unarchive_ticket") {
+    return deskUnarchiveTicket({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      memory: input.memory,
+      notifier: input.notifier,
+      draft: understood.reply,
+    });
+  }
+
+  if (action === "overview_status") {
+    return notifyFactoryLlmAnswer({
+      ...input,
+      factoryLive,
+      spendFacts,
+      stackFacts,
+      draftReply: understood.reply,
+      understanding: understood.understanding,
+    });
+  }
+
+  if (action === "ignore") {
+    const reply =
+      understood.reply.trim() ||
+      (await answerFactoryQuestion({
+        question: input.text,
+        factoryLive,
+        spendFacts,
+        stackFacts,
+        draftReply: "Nothing needed from you right now.",
+      }));
+    await appendBriefThread({
+      ...(ticketId ? { focusTicketId: ticketId, clearPendingPick: true } : {}),
+      human: input.text,
+      assistant: reply,
+    });
+    const ping = buildChatReplyNotify({
+      title: ticketId ? `Re · ${ticketId}` : "Factory",
+      reply,
+      ...(ticketId ? { ticketId } : {}),
+    });
+    await input.notifier.notify({
+      title: ping.title,
+      body: ping.body,
+      bodyIsHtml: true,
+      ...(ticketId ? { ticketId } : {}),
+    });
+    return {
+      status: "chat_ignore",
+      detail: ticketId ?? understood.understanding.slice(0, 80),
+    };
+  }
+
+  if (action === "coding_instruction") {
+    const resolved = await resolveDeskTicketOrAsk({
+      text: input.text,
+      ...(ticketId ? { ticketId } : {}),
+      candidates,
+      briefTicketIds,
+      notifier: input.notifier,
+      draft: understood.reply,
+      allowSinglePick: true,
+    });
+    if (resolved.kind === "ask") return resolved.result;
+    ticketId = resolved.ticketId;
+    const waiting = latestByTicketId(input.jobs).get(ticketId);
+    if (
+      waiting?.status === "needs_you" &&
+      /^##\s*(Grill|Decision|Orient|Wayfinder)\b/im.test(waiting.detail)
+    ) {
+      // Misclassified product answer — don't say "no branch"; tell them how to finish the wait.
+      const reply =
+        understood.reply.trim() ||
+        `That ticket is still waiting on Grill/Decision — reply on the open needs_you ping (yes = accept recommended). Once it clears, I can take coding instructions.`;
+      await appendBriefThread({
+        focusTicketId: ticketId,
+        clearPendingPick: true,
+        human: input.text,
+        assistant: reply,
+      });
+      const ping = buildChatReplyNotify({
+        title: `Re · ${ticketId}`,
+        reply,
+        ticketId,
+      });
+      await input.notifier.notify({
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
+        ticketId,
+      });
+      return { status: "needs_you_pending", detail: ticketId };
+    }
+    const item = items.find((i) => i.ticketId === ticketId) ?? bound;
+    return continueBriefPr({
+      text: input.text,
+      note: understood.coderInstruction ?? input.text,
+      ticketId,
+      jobs: input.jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      source: input.source,
+      ackBody: understood.reply,
+      ...(item ? { item } : {}),
+      ...(input.coder ? { coder: input.coder } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+    });
+  }
+
+  // ticket_question — sidecar inquiry, never steer.
+  // Manager already classified; only ask-which when this action needs a ticket.
+  if (
+    !ticketId &&
+    action === "ticket_question" &&
+    (candidates.length > 0 || briefTicketIds.length > 0)
+  ) {
+    const resolved = await resolveDeskTicketOrAsk({
+      text: input.text,
+      candidates,
+      briefTicketIds,
+      notifier: input.notifier,
+      draft: understood.reply,
+      allowSinglePick: true,
+    });
+    if (resolved.kind === "ask") return resolved.result;
+    ticketId = resolved.ticketId;
+  }
+
+  if (ticketId) {
+    const facts = await buildTicketInquiry({
+      ticketId,
+      jobs: input.jobs,
+      stackNote: stackFacts.slice(0, 400),
+    });
+    const reply = await answerTicketQuestion({
+      question: input.text,
+      facts,
+      draftReply: understood.reply,
+    });
+    await appendBriefThread({
+      focusTicketId: ticketId,
+      clearPendingPick: true,
+      human: input.text,
+      assistant: reply,
+    });
+    const thin = inquiryFactsAreThin(facts);
+    const otherIds = candidates.filter((id) => id !== ticketId);
+    {
+      const ping = buildChatReplyNotify({
+        title: `Re · ${ticketId}`,
+        reply,
+        ticketId,
+        ...(thin
+          ? { choices: thinInquiryChoices({ otherTicketIds: otherIds }) }
+          : {}),
+      });
+      await input.notifier.notify({
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
+        ticketId,
+        ...(ping.choices?.length ? { choices: ping.choices } : {}),
+      });
+    }
+    return { status: "chat_reply", detail: ticketId };
+  }
+
+  return notifyFactoryLlmAnswer({
+    ...input,
+    factoryLive,
+    spendFacts,
+    stackFacts,
+    draftReply: understood.reply,
+    understanding: understood.understanding,
+  });
+}
+
+async function notifyFactoryLlmAnswer(input: {
+  text: string;
+  memory: MemoryPort;
+  notifier: NotifierPort;
+  factoryLive: string;
+  spendFacts: string;
+  stackFacts: string;
+  draftReply?: string;
+  understanding?: string;
+}): Promise<{ status: string; detail?: string }> {
+  const statusBody = await buildFactoryStatusBody(input.memory);
+  const reply = await answerFactoryQuestion({
+    question: input.text,
+    factoryLive: input.factoryLive,
+    spendFacts: input.spendFacts,
+    stackFacts: input.stackFacts,
+    statusFacts: plainStatusFacts(statusBody.body),
+    ...(input.draftReply ? { draftReply: input.draftReply } : {}),
+  });
   await appendBriefThread({
-    ...(ticketId ? { focusTicketId: ticketId } : {}),
     human: input.text,
     assistant: reply,
   });
-
-  if (understood.action === "continue_pr" && ticketId) {
-    const item: LastBriefItem | undefined =
-      items.find((i) => i.ticketId === ticketId) ?? bound;
-    if (item) {
-      return continueBriefPr({
-        text: input.text,
-        note: understood.coderInstruction ?? input.text,
-        ticketId,
-        item,
-        jobs: input.jobs,
-        memory: input.memory,
-        notifier: input.notifier,
-        coder: input.coder,
-        modelId: input.modelId,
-        source: input.source,
-        ackBody: reply,
-      });
-    }
+  {
+    const ping = buildChatReplyNotify({
+      title: "Factory",
+      reply,
+    });
+    await input.notifier.notify({
+      title: ping.title,
+      body: ping.body,
+      bodyIsHtml: true,
+    });
   }
-
-  await input.notifier.notify({
-    title: ticketId ? `Re · ${ticketId}` : "Factory",
-    body: formatBriefReplyHtml(reply),
-    bodyIsHtml: true,
-    ...(ticketId ? { ticketId } : {}),
-  });
   return {
-    status:
-      understood.action === "ignore"
-        ? "chat_ignore"
-        : ticketId
-          ? "chat_reply"
-          : "chat_reply",
-    detail: ticketId ?? understood.understanding.slice(0, 80),
+    status: "chat_reply",
+    detail: input.understanding?.slice(0, 80) ?? statusBody.title,
   };
+}
+
+async function formatSpendFacts(): Promise<string> {
+  try {
+    return formatSpendFactsPlain(await getSpendBreakdown());
+  } catch {
+    return "(spend ledger unavailable)";
+  }
 }
 
 function summarizeFactoryLive(jobs: JobRecord[], focusTicketId?: string): string {
@@ -181,134 +534,4 @@ function summarizeFactoryLive(jobs: JobRecord[], focusTicketId?: string): string
     );
   }
   return lines.join("\n");
-}
-
-async function continueBriefPr(input: {
-  text: string;
-  note?: string;
-  ticketId: string;
-  item: LastBriefItem;
-  jobs: JobRecord[];
-  memory: MemoryPort;
-  notifier: NotifierPort;
-  coder?: CloudAgentCoderPort;
-  modelId?: string;
-  source: string;
-  ackBody?: string;
-}): Promise<{ status: string; detail?: string }> {
-  const { ticketId, item } = input;
-  if (!input.coder) {
-    await input.notifier.notify({
-      title: "Coder unavailable",
-      body: `${ticketId}\nI understood you want more work, but no coder plug is configured.`,
-    });
-    return { status: "missing_coder", detail: ticketId };
-  }
-
-  const live = latestJob(input.jobs, ticketId);
-  const repoUrl =
-    live?.repoUrl || item.repoUrl || repoForTicket(input.jobs, ticketId);
-  const branch = live?.branch || item.branch;
-  const agentId = live?.agentId || item.agentId;
-  const agentUrl = resolveCloudAgentUrl({
-    agentUrl: live?.agentUrl ?? item.agentUrl,
-    agentId,
-  });
-  const prUrl =
-    (live?.status === "pr_opened" || live?.status === "pr_paused") &&
-    isGitHubPrUrl(live.detail)
-      ? live.detail.trim()
-      : item.prUrl;
-  const instruction = (input.note?.trim() || input.text).slice(0, 800);
-
-  if (!repoUrl || !branch) {
-    await input.notifier.notify({
-      title: "Need PR context",
-      body: [
-        `I want to continue ${ticketId}, but I’m missing the branch/repo from memory.`,
-        prUrl
-          ? `Open the PR and comment there, or reply after the next sync:\n${prUrl}`
-          : "Open the PR on GitHub and leave a review comment.",
-      ].join("\n"),
-    });
-    return { status: "brief_continue_missing_context", detail: ticketId };
-  }
-
-  try {
-    const followResult = await postPrCoderFollowUp({
-      memory: input.memory,
-      coder: input.coder,
-      source: input.source,
-      eventTag: `brief-${ticketId}`,
-      ticketId,
-      followUp: {
-        repoUrl,
-        branch,
-        comment: [
-          "Human follow-up from brief chat:",
-          instruction,
-          "",
-          prUrl
-            ? "Continue on this PR. Do not open a second PR."
-            : "Continue on this branch. Open a PR when the work is ready.",
-        ].join("\n"),
-        ...(agentId ? { agentId } : {}),
-        ...(prUrl ? { prUrl } : {}),
-        ...(input.modelId ? { modelId: input.modelId } : {}),
-      },
-    });
-    if (!followResult.ok) {
-      return notifySimplePostPrCapExceeded({
-        notifier: input.notifier,
-        ticketId,
-        used: followResult.used,
-        cap: followResult.cap,
-      });
-    }
-
-    if (prUrl) {
-      await input.memory.saveJob({
-        eventId: `${input.source}-brief-continue-${ticketId}-${Date.now()}`,
-        status: "pr_opened",
-        detail: prUrl,
-        createdAt: new Date().toISOString(),
-        ticketId,
-        ...carryBrief(live),
-        repoUrl,
-        branch,
-        ...(agentId ? { agentId } : {}),
-        ...(agentUrl ? { agentUrl } : {}),
-      });
-    }
-
-    await appendBriefThread({
-      focusTicketId: ticketId,
-      human: input.text,
-      assistant: `Continuing on ${ticketId}: ${instruction}`,
-    });
-
-    const ack =
-      input.ackBody?.trim() ||
-      composeBriefContinueAckHtml({
-        ticketId,
-        instruction,
-        ...(prUrl ? { prUrl } : {}),
-        ...(agentUrl ? { agentUrl } : {}),
-      });
-    await input.notifier.notify({
-      title: "Continuing on the PR",
-      body: input.ackBody?.trim()
-        ? formatBriefReplyHtml(ack)
-        : ack,
-      bodyIsHtml: true,
-    });
-    return { status: "brief_continued", detail: ticketId };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await input.notifier.notify({
-      title: "Could not continue",
-      body: `${ticketId}\n${message.slice(0, 300)}`,
-    });
-    return { status: "brief_continue_failed", detail: message };
-  }
 }

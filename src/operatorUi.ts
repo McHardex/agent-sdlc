@@ -4,161 +4,369 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>agent-sdlc</title>
+<title>agent-sdlc · Software factory manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --ink: #12151c;
-    --muted: #5a6472;
-    --line: #d8dde6;
-    --paper: #eef1f5;
+    --ink: #16181d;
+    --ink-soft: #2a2f3a;
+    --muted: #667084;
+    --line: #e3e6ec;
+    --line-strong: #cfd5e0;
+    --paper: #eceef2;
     --panel: #ffffff;
-    --accent: #2b5cff;
-    --accent-soft: #e8eeff;
-    --go: #1a7a4c;
-    --pause: #9a6b00;
-    --stop: #c0392b;
-    --warn: #8a5a00;
-    --font: "Figtree", system-ui, sans-serif;
-    --display: "Newsreader", Georgia, serif;
+    --panel-2: #f7f8fa;
+    --accent: #0f766e;
+    --accent-hover: #0b5f59;
+    --accent-soft: #e7f5f3;
+    --accent-line: #b7ddd8;
+    --go: #047857;
+    --go-soft: #e8f7f0;
+    --go-line: #9fd4b8;
+    --pause: #a16207;
+    --pause-soft: #fbf3dd;
+    --pause-line: #e8d48a;
+    --stop: #b91c1c;
+    --stop-soft: #fdecec;
+    --warn: #9a3412;
+    --warn-soft: #fff1e8;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --shadow: 0 1px 0 rgba(22, 24, 29, 0.04), 0 12px 28px -22px rgba(22, 24, 29, 0.45);
+    --font: "Outfit", system-ui, sans-serif;
     --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
   * { box-sizing: border-box; }
+  html { color-scheme: light; }
   body {
     margin: 0;
     min-height: 100vh;
     font-family: var(--font);
     color: var(--ink);
     background:
-      radial-gradient(ellipse 70% 45% at 0% 0%, #dfe6f5 0%, transparent 55%),
-      radial-gradient(ellipse 50% 35% at 100% 10%, #e4e9f0 0%, transparent 50%),
-      var(--paper);
+      radial-gradient(ellipse 55% 40% at 8% -5%, #d9e8e5 0%, transparent 58%),
+      radial-gradient(ellipse 45% 30% at 100% 0%, #e4e7ee 0%, transparent 52%),
+      linear-gradient(180deg, #f4f5f7 0%, var(--paper) 40%, #e8eaef 100%);
+    text-align: left;
   }
   main {
-    max-width: 720px;
+    max-width: 880px;
     margin: 0 auto;
-    padding: 2.5rem 1.25rem 5rem;
+    padding: 2.25rem 1.35rem 4.5rem;
+    animation: rise 0.45s var(--ease) both;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.55; transform: scale(0.85); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main { animation: none; }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.55rem;
   }
   .brand {
-    font-family: var(--display);
-    font-size: clamp(2.1rem, 5vw, 2.75rem);
+    font-family: var(--mono);
+    font-size: clamp(1.55rem, 3.5vw, 1.9rem);
     font-weight: 600;
-    letter-spacing: -0.03em;
-    line-height: 1.05;
-    margin: 0 0 0.5rem;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--ink);
+  }
+  .product-role {
+    margin: 0.35rem 0 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--accent);
   }
   .lede {
-    font-size: 1.05rem;
-    line-height: 1.45;
+    font-size: 1.02rem;
+    font-weight: 400;
+    line-height: 1.5;
     color: var(--muted);
-    margin: 0 0 2rem;
-    max-width: 36rem;
+    margin: 0.55rem 0 1.75rem;
+    max-width: 38rem;
   }
+
   .control {
-    padding: 1.35rem 0 1.75rem;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 1.75rem;
+    display: grid;
+    gap: 0.85rem;
+    padding: 1.05rem 1.15rem;
+    margin-bottom: 1.45rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
   }
   .control-top {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem 1rem;
     align-items: center;
-    margin-bottom: 1rem;
   }
   .profile-name {
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     font-weight: 600;
+    color: var(--ink-soft);
     flex: 1;
-    min-width: 8rem;
+    min-width: 7rem;
   }
   .state {
-    font-size: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
     font-weight: 600;
-    padding: 0.35rem 0.7rem;
+    letter-spacing: 0.02em;
+    padding: 0.38rem 0.65rem;
+    border-radius: 999px;
     border: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--panel-2);
+    color: var(--muted);
+    text-transform: lowercase;
   }
-  .state.running { color: var(--go); border-color: #9dceb8; background: #e8f6ee; }
-  .state.paused { color: var(--pause); border-color: #e0c97a; background: #fbf6e6; }
+  .state::before {
+    content: "";
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .state.running {
+    color: var(--go);
+    border-color: var(--go-line);
+    background: var(--go-soft);
+  }
+  .state.running::before { animation: pulse-dot 1.6s ease-in-out infinite; }
+  .state.paused {
+    color: var(--pause);
+    border-color: var(--pause-line);
+    background: var(--pause-soft);
+  }
   .state.stopped { color: var(--muted); }
-  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+
   button, select, input {
     font: inherit;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     background: var(--panel);
     color: var(--ink);
-    padding: 0.55rem 0.85rem;
+    padding: 0.58rem 0.95rem;
+    border-radius: var(--radius-sm);
+    transition: border-color 0.15s var(--ease), background 0.15s var(--ease),
+      color 0.15s var(--ease), box-shadow 0.15s var(--ease), transform 0.12s var(--ease);
   }
-  button { cursor: pointer; font-weight: 600; }
-  button:hover:not(:disabled) { border-color: var(--ink); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover:not(:disabled) { filter: brightness(1.06); border-color: var(--accent); }
-  button.go { background: var(--go); border-color: var(--go); color: #fff; }
-  button.pause { background: #f5e8b8; border-color: #d4b84a; color: #3d3008; }
-  button.stop { background: var(--panel); border-color: var(--stop); color: var(--stop); }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
-  .hint { font-size: 0.88rem; color: var(--muted); margin: 0.75rem 0 0; line-height: 1.4; }
-  .msg { font-size: 0.9rem; min-height: 1.25em; margin-top: 0.65rem; }
+  /* Native select carets sit high under custom padding — replace with a centered chevron. */
+  select {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-right: 2.25rem;
+    background-color: var(--panel);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23667084' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 0.75rem;
+    cursor: pointer;
+  }
+  button {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    background: var(--panel-2);
+    border-color: var(--line);
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--ink-soft);
+    background: var(--panel);
+    transform: translateY(-1px);
+  }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 8px 18px -12px rgba(15, 118, 110, 0.85);
+  }
+  button.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  button.go {
+    background: var(--go);
+    border-color: var(--go);
+    color: #fff;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.16) inset, 0 8px 18px -12px rgba(4, 120, 87, 0.75);
+  }
+  button.go:hover:not(:disabled) { filter: brightness(1.05); border-color: var(--go); }
+  button.pause {
+    background: var(--pause-soft);
+    border-color: var(--pause-line);
+    color: #7a4e08;
+  }
+  button.stop {
+    background: var(--panel);
+    border-color: #f0b4b4;
+    color: var(--stop);
+  }
+  button.stop:hover:not(:disabled) {
+    background: var(--stop-soft);
+    border-color: var(--stop);
+  }
+  button:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  .hint {
+    font-size: 0.86rem;
+    color: var(--muted);
+    margin: 0;
+    line-height: 1.45;
+  }
+  .msg {
+    font-size: 0.88rem;
+    min-height: 1.2em;
+    margin: 0;
+  }
   .msg.err { color: var(--stop); }
   .msg.ok { color: var(--go); }
 
   section {
-    margin-bottom: 2rem;
-    padding-bottom: 1.75rem;
+    margin-bottom: 1.35rem;
+    padding-bottom: 1.35rem;
     border-bottom: 1px solid var(--line);
   }
-  section:last-of-type { border-bottom: 0; }
+  section:last-of-type { border-bottom: 0; padding-bottom: 0; }
   section h2 {
-    font-size: 1.05rem;
+    font-size: 1.15rem;
     font-weight: 650;
-    letter-spacing: -0.02em;
-    margin: 0 0 0.35rem;
+    letter-spacing: -0.025em;
+    margin: 0 0 0.3rem;
+    color: var(--ink);
   }
-  section .why {
+  section .why, .group .why {
     font-size: 0.9rem;
     color: var(--muted);
     margin: 0 0 1rem;
-    line-height: 1.4;
+    line-height: 1.45;
+  }
+  .subhead {
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    margin: 1.5rem 0 0.35rem;
+    color: var(--ink);
   }
 
+  .status-panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.85rem 1rem;
+  }
   .status-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 0.55rem;
+    gap: 0;
   }
   .status-list li {
     display: grid;
-    grid-template-columns: 9.5rem 1fr;
-    gap: 0.75rem;
+    grid-template-columns: 10.5rem minmax(0, 1fr);
+    gap: 0.85rem;
     font-size: 0.92rem;
     align-items: baseline;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--line);
   }
+  .status-list li:last-child { border-bottom: 0; padding-bottom: 0.15rem; }
+  .status-list li:first-child { padding-top: 0.15rem; }
   .status-list .k {
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     color: var(--muted);
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
   }
-  .status-list .v { word-break: break-word; font-weight: 500; }
+  .status-list .v {
+    word-break: break-word;
+    font-weight: 500;
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    letter-spacing: -0.02em;
+    color: var(--ink-soft);
+    text-align: left;
+  }
   .status-list .v.ok { color: var(--go); }
   .status-list .v.bad { color: var(--stop); }
   .status-list .v.warn { color: var(--warn); }
+  .status-list .v.tickets-rich {
+    font-family: var(--font);
+    font-size: 0.88rem;
+    font-weight: 450;
+    letter-spacing: -0.01em;
+    line-height: 1.45;
+  }
+  .plug-repo-count {
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    letter-spacing: -0.03em;
+  }
+  .plug-label-chip {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: -0.15em;
+    margin: 0 0.15rem;
+    padding: 0.12rem 0.5rem;
+    border: 1px solid var(--accent-line);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.35;
+  }
+
   .tip {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1rem;
-    height: 1rem;
+    width: 1.05rem;
+    height: 1.05rem;
     border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    background: var(--panel-2);
     color: var(--muted);
     font-size: 0.68rem;
     font-weight: 700;
@@ -173,17 +381,18 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   .tip[data-tip]::after {
     content: attr(data-tip);
     position: absolute;
-    left: 50%;
-    bottom: calc(100% + 0.4rem);
-    transform: translateX(-50%);
+    left: 0;
+    bottom: calc(100% + 0.45rem);
     width: max-content;
-    max-width: 16rem;
-    padding: 0.45rem 0.55rem;
+    max-width: 17rem;
+    padding: 0.5rem 0.6rem;
     background: var(--ink);
     color: #fff;
+    font-family: var(--font);
     font-size: 0.75rem;
     font-weight: 500;
     line-height: 1.35;
+    border-radius: 8px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.12s ease;
@@ -197,102 +406,342 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     flex-direction: column;
     gap: 1.15rem;
   }
-  .jobs-group {
-    min-width: 0;
+  .repo-picker {
+    display: grid;
+    gap: 0.55rem;
   }
+  .repo-selected {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    min-height: 0;
+  }
+  .repo-selected:empty { display: none; }
+  .repo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    padding: 0.28rem 0.35rem 0.28rem 0.55rem;
+    border: 1px solid var(--accent-line);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .repo-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .repo-chip button {
+    flex-shrink: 0;
+    width: 1.35rem;
+    height: 1.35rem;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1;
+    font-weight: 600;
+  }
+  .repo-chip button:hover {
+    background: var(--panel);
+    color: var(--stop);
+    transform: none;
+  }
+  .repo-next {
+    color: var(--ink-soft) !important;
+    font-weight: 550;
+  }
+  .repo-checklist {
+    max-height: 15rem;
+    overflow: auto;
+    border: 1px solid var(--line);
+    background: var(--panel-2);
+    border-radius: var(--radius-sm);
+    padding: 0.25rem;
+    text-align: left;
+  }
+  .repo-checklist .repo-row,
+  .repo-checklist label.repo-row {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.65rem;
+    padding: 0.45rem 0.6rem;
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+    cursor: pointer;
+    border-radius: 6px;
+    text-align: left;
+    width: 100%;
+  }
+  .repo-checklist .repo-row:hover {
+    background: var(--panel);
+  }
+  .repo-checklist .repo-row:has(input:checked) {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .repo-checklist .repo-row.hidden { display: none !important; }
+  .repo-checklist input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+  }
+  .repo-checklist .repo-name {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    letter-spacing: -0.02em;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .jobs-group { min-width: 0; }
   .jobs-group h4 {
-    margin: 0 0 0.5rem;
-    font-family: "IBM Plex Sans", "Source Sans 3", system-ui, sans-serif;
-    font-size: 0.72rem;
-    font-weight: 650;
-    letter-spacing: 0.04em;
-    text-transform: lowercase;
+    margin: 0 0 0.55rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
     color: var(--muted);
   }
-  .jobs-group h4 .n {
-    font-weight: 500;
-    opacity: 0.75;
-  }
+  .jobs-group h4 .n { font-weight: 500; opacity: 0.75; }
   .jobs {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
-    gap: 0.55rem;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.7rem;
   }
   .jobs li {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 0.25rem 0.65rem;
-    padding: 0.7rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.95rem 1rem;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-left: 3px solid var(--line);
+    border-radius: var(--radius-sm);
+    border-left: 3px solid var(--line-strong);
     font-size: 0.88rem;
     min-width: 0;
+    transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  }
+  .jobs li:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow);
   }
   .jobs li.g-needs { border-left-color: var(--warn); }
   .jobs li.g-active { border-left-color: var(--accent); }
   .jobs li.g-review { border-left-color: var(--go); }
-  .jobs li.g-paused { border-left-color: #c4a35a; }
+  .jobs li.g-paused { border-left-color: var(--pause); }
   .jobs li.g-done { border-left-color: #9aa3ad; }
-  .jobs li.g-noise { border-left-color: #c9c2b8; opacity: 0.85; }
-  .jobs .status {
-    font-family: var(--mono);
-    font-size: 0.68rem;
-    font-weight: 500;
-    color: var(--muted);
-    align-self: start;
-    padding-top: 0.2rem;
-    white-space: nowrap;
+  .jobs li.g-noise { border-left-color: #c9c2b8; opacity: 0.9; }
+  .jobs li.g-archived {
+    border-left-color: #9aa3ad;
+    background:
+      repeating-linear-gradient(
+        -12deg,
+        transparent,
+        transparent 10px,
+        rgba(22, 24, 29, 0.015) 10px,
+        rgba(22, 24, 29, 0.015) 11px
+      ),
+      var(--panel);
   }
-  .jobs .body { min-width: 0; }
-  .jobs .ticket {
-    font-weight: 650;
-    letter-spacing: -0.015em;
+  .jobs .card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.55rem;
+  }
+  .jobs .status-chip {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--muted);
+    padding: 0.2rem 0.45rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel-2);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .jobs li.g-needs .status-chip { color: var(--warn); border-color: #f0c7ae; background: var(--warn-soft); }
+  .jobs li.g-active .status-chip { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+  .jobs li.g-review .status-chip { color: var(--go); border-color: var(--go-line); background: var(--go-soft); }
+  .jobs li.g-paused .status-chip { color: var(--pause); border-color: var(--pause-line); background: var(--pause-soft); }
+  .jobs li.g-archived .status-chip { color: #6a7380; }
+
+  .jobs-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.35rem 0.55rem;
-    align-items: baseline;
+    align-items: center;
+    gap: 0.55rem 0.75rem;
+    margin: 0.65rem 0 0;
   }
-  .jobs .ticket .id { color: var(--ink); }
+  .jobs-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    flex: 1;
+    min-width: 0;
+  }
+  .jobs-filters button {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    padding: 0.34rem 0.62rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+  }
+  .jobs-filters button:hover:not(:disabled) {
+    background: var(--panel);
+    border-color: var(--line);
+    transform: none;
+  }
+  .jobs-filters button[aria-pressed="true"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #fff;
+  }
+  .jobs-filters button .n {
+    font-weight: 500;
+    opacity: 0.8;
+    margin-left: 0.2rem;
+  }
+  .jobs-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+  .jobs-actions button.danger {
+    font-size: 0.75rem;
+    padding: 0.34rem 0.65rem;
+    border: 1px solid #f0b4b4;
+    color: var(--stop);
+    background: var(--panel);
+    border-radius: 999px;
+  }
+  .jobs .card-actions {
+    margin-top: 0.45rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+  }
+  .jobs .card-actions button.archive,
+  .jobs .card-actions button.unarchive {
+    font-size: 0.7rem;
+    padding: 0.22rem 0.5rem;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+  }
+  .jobs .card-actions button.archive:hover {
+    border-color: #f0b4b4;
+    color: var(--stop);
+    transform: none;
+  }
+  .jobs .card-actions button.unarchive:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+    transform: none;
+  }
+  .jobs .body { min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+  .jobs .ticket {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.55rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .jobs .ticket .id,
+  .jobs .ticket a.id {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 0.92rem;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .jobs .ticket a.id { color: var(--accent); }
+  .jobs .ticket a.id:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .jobs .ticket .title {
     font-weight: 550;
+    font-size: 0.86rem;
     color: var(--ink);
-    opacity: 0.92;
+    opacity: 0.9;
+    line-height: 1.3;
   }
   .jobs .blurb {
-    margin: 0.28rem 0 0;
+    margin: 0;
     color: var(--muted);
-    font-size: 0.82rem;
-    line-height: 1.35;
+    font-size: 0.8rem;
+    line-height: 1.4;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .jobs .link-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .jobs .link-row a {
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    padding: 0.24rem 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .jobs .link-row a:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .jobs .link-row a.agent {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--accent);
+  }
+  .jobs .link-row a.pr {
+    background: var(--go-soft);
+    border-color: var(--go-line);
+    color: var(--go);
+  }
   .jobs .detail {
-    margin-top: 0.35rem;
+    margin: 0;
     color: var(--muted);
     font-size: 0.78rem;
     line-height: 1.35;
     word-break: break-word;
   }
-  .jobs .detail a.agent {
-    font-weight: 650;
-    color: var(--ink, #111);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
   .jobs .detail .stack {
     font-weight: 650;
-    color: var(--ink, #111);
+    color: var(--ink);
   }
-  .jobs li.stack-card {
-    grid-column: 1 / -1;
-    grid-template-columns: auto 1fr;
-  }
+  .jobs li.stack-card { grid-column: 1 / -1; }
   .jobs .stack-meta {
     margin: 0.2rem 0 0;
     font-size: 0.75rem;
@@ -314,7 +763,10 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     display: block;
     font-size: 0.82rem;
     min-width: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
+  .stack-tree > li:hover { box-shadow: none; border-color: transparent; }
   .stack-tree > li::before {
     content: "";
     position: absolute;
@@ -333,10 +785,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     bottom: 0;
     border-left: 1px solid var(--line);
   }
-  .stack-tree > li:first-child::before {
-    border-left: none;
-    width: 0;
-  }
+  .stack-tree > li:first-child::before { border-left: none; width: 0; }
   .stack-tree > li:last-child::after { display: none; }
   .stack-tree .layer-row {
     display: flex;
@@ -350,10 +799,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     font-weight: 650;
     color: var(--muted);
   }
-  .stack-tree .layer-title {
-    font-weight: 550;
-    color: var(--ink);
-  }
+  .stack-tree .layer-title { font-weight: 550; color: var(--ink); }
   .stack-tree .layer-status {
     font-family: var(--mono);
     font-size: 0.68rem;
@@ -379,82 +825,104 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   }
   @media (max-width: 520px) {
     .jobs { grid-template-columns: 1fr; }
-    .jobs li { grid-template-columns: 1fr; }
   }
 
   .row { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
   .grow { flex: 1; min-width: 140px; }
 
   .group {
-    margin: 0 0 1rem;
-    padding: 1rem 1rem 1rem 1.1rem;
+    margin: 0 0 0.75rem;
+    padding: 0.95rem 1.05rem;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
   }
   .group h3 {
     font-size: 1rem;
     font-weight: 650;
     margin: 0 0 0.25rem;
-    letter-spacing: -0.01em;
-  }
-  .group .why {
-    margin: 0 0 0.85rem;
+    letter-spacing: -0.02em;
   }
   .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.75rem 1rem;
+    gap: 0.85rem 1rem;
   }
   @media (max-width: 640px) {
     .grid { grid-template-columns: 1fr; }
-    .status-list li { grid-template-columns: 1fr; gap: 0.15rem; }
+    .status-list li { grid-template-columns: 1fr; gap: 0.2rem; }
+    .brand-row { flex-direction: column; align-items: flex-start; }
   }
+
   label {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.85rem;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+    font-weight: 550;
     color: var(--muted);
+    text-align: left;
   }
-  label input, label select { font-size: 0.92rem; color: var(--ink); width: 100%; }
+  label input, label select {
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: var(--ink);
+    width: 100%;
+  }
+  input::placeholder { color: #9aa3b2; }
   .field-note {
     font-size: 0.78rem;
-    line-height: 1.35;
+    font-weight: 450;
+    line-height: 1.4;
     color: var(--muted);
   }
   .field-note.on { color: var(--go); }
   .field-note.off { color: var(--muted); }
+  .field-label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 550;
+    color: var(--muted);
+    margin-bottom: 0.35rem;
+  }
   .chip-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.55rem 0.65rem;
   }
-  .chip {
+  .label-chip {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.35rem 0.7rem;
+    gap: 0.4rem;
+    padding: 0.32rem 0.75rem;
     background: var(--accent-soft);
-    border: 1px solid #c5d0f5;
+    border: 1px solid var(--accent-line);
+    border-radius: 999px;
     color: var(--ink);
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     font-weight: 600;
     font-family: var(--mono);
+    letter-spacing: -0.02em;
     user-select: none;
     pointer-events: none;
   }
-  .chip-lock {
-    font-size: 0.7rem;
-    font-weight: 500;
+  .label-chip-fixed {
+    font-size: 0.68rem;
+    font-weight: 600;
     font-family: var(--font);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--muted);
+    padding: 0.22rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel-2);
   }
   .chip-help {
-    flex: 1;
-    min-width: 12rem;
+    flex: 1 1 14rem;
     font-size: 0.8rem;
+    font-weight: 450;
     color: var(--muted);
     line-height: 1.35;
   }
@@ -468,15 +936,41 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     clip: rect(0,0,0,0);
     border: 0;
   }
-  .dep { display: none; }
-  .dep.show { display: contents; }
-  .dep.show > label { display: flex; }
+  .dep, #depGithubRepos {
+    display: none;
+    grid-column: 1 / -1;
+    gap: 0.85rem;
+  }
+  .dep.is-open, #depGithubRepos.is-open {
+    display: grid;
+  }
+  #depGithubRepos { margin-top: 0.15rem; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.84em;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.05rem 0.3rem;
+  }
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    align-items: center;
+    margin-top: 0.35rem;
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1 class="brand">agent-sdlc</h1>
-  <p class="lede">Always-on coding manager. It watches tickets, decides with Judge, runs Cursor Cloud Agents, and pings you when something needs a look.</p>
+  <div class="brand-row">
+    <div>
+      <h1 class="brand">agent-sdlc</h1>
+      <p class="product-role">Software factory manager</p>
+    </div>
+  </div>
+  <p class="lede">Finds labeled tickets, decides what is safe to build, has coding agents open pull requests, and messages you only when a real decision needs you.</p>
 
   <div class="control">
     <div class="control-top">
@@ -486,32 +980,42 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
         <button type="button" class="go" id="btnStart">Start</button>
         <button type="button" class="pause" id="btnPause">Pause</button>
         <button type="button" class="stop" id="btnStop">Stop</button>
+        <button type="button" class="primary" id="btnIntake" title="Look for newly labeled tickets right now">Find new tickets</button>
       </div>
     </div>
-    <p class="hint">Start accepts new tickets and review follow-ups. Pause or Stop blocks new work; anything already coding can finish.</p>
+    <p class="hint">Start lets it pick up tickets. Find new tickets checks GitHub now. Pause or Stop stops new tickets from starting; work already in progress can finish.</p>
     <div id="runMsg" class="msg"></div>
   </div>
 
   <section>
     <h2>Right now</h2>
-    <p class="why">What this profile is using. Hover the ? next to each label for a plain-English explanation. Gaps usually mean something is missing in Settings below.</p>
-    <ul id="plugs" class="status-list"><li><span class="k">Status</span><span class="v">Loading…</span></li></ul>
-    <h3 style="font-size:1rem;font-weight:650;margin:1.35rem 0 0.35rem;letter-spacing:-0.01em">Remembered jobs</h3>
-    <p class="why">Grouped by status — title and a short summary so you can scan what is live.</p>
+    <p class="why">How this profile is set up. Hover the ? if a line is unclear. If something looks empty, finish it in Settings below.</p>
+    <div class="status-panel">
+      <ul id="plugs" class="status-list"><li><span class="k">Status</span><span class="v">Loading…</span></li></ul>
+    </div>
+    <h3 class="subhead">Remembered jobs</h3>
+    <p class="why">Past and current tickets for this profile. Archive hides a ticket from the live list (and its coding session if one exists). Open Archived to see those again.</p>
+    <div class="jobs-toolbar">
+      <div id="jobsFilters" class="jobs-filters" role="toolbar" aria-label="Job filters"></div>
+      <div class="jobs-actions">
+        <button type="button" class="danger" id="btnArchiveAll" title="Archive every non-archived job and its Cloud Agent">Archive all</button>
+      </div>
+    </div>
     <div id="jobsList" class="jobs-board"></div>
-    <p id="jobsEmpty" class="jobs-empty" hidden>Jobs list is empty — Start the manager to fill it.</p>
+    <p id="jobsEmpty" class="jobs-empty" hidden>Nothing in this filter — press Start or pick another filter.</p>
+    <div id="jobsMsg" class="msg"></div>
   </section>
 
   <section>
     <h2>Profiles</h2>
-    <p class="why">One profile is enough for most people. Add another only when you need a different repo, ticket source, or alert channel. Each profile keeps its own job history. Switching stops the manager first.</p>
+    <p class="why">One profile is enough for most people. Add another only when you need a different ticket source or alert channel. Switching stops work first.</p>
     <div class="row" style="margin-bottom:0.75rem">
       <select id="wsSelect" class="grow" aria-label="Profile"></select>
       <button type="button" id="btnActivate">Use this profile</button>
     </div>
     <div class="row">
       <input id="newName" class="grow" placeholder="Name (e.g. side-project)" />
-      <input id="newRepo" class="grow" placeholder="Repo URL (optional)" />
+      <input id="newRepo" class="grow" placeholder="Seed repo URL (optional)" title="Optional. GitHub intake uses the repo allowlist in Settings." />
       <button type="button" class="primary" id="btnCreate">Add profile</button>
     </div>
     <div id="wsMsg" class="msg"></div>
@@ -519,24 +1023,23 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
 
   <section>
     <h2>Settings</h2>
-    <p class="why">These belong to the active profile. Leave a secret blank to keep what you already saved. If this profile has nothing saved, a shared app default may be used instead.</p>
+    <p class="why">These belong to the active profile. For secrets, leave the box empty to keep whatever is already saved.</p>
     <form id="settingsForm">
       <div class="group">
         <h3>This profile</h3>
         <p class="why">Name it something you will recognize in the list above.</p>
         <div class="grid">
           <label>Name <input name="name" required /></label>
-          <label>Git repo to code in <input name="codingRepoUrl" placeholder="https://github.com/you/repo.git" /></label>
           <label>Concurrent Cloud Agent seats
-            <input name="maxCloudAgentSeats" type="number" min="1" max="10" step="1" value="3" />
-            <span class="field-note">How many Cloud Agents may code at once (1–10). Default 3. Priority and dependencies still decide which tickets fill the seats.</span>
+            <input name="maxCloudAgentSeats" type="number" min="1" max="5" step="1" value="3" />
+            <span class="field-note">How many tickets may code at once (1–5). Priority still decides which tickets sit down.</span>
           </label>
         </div>
       </div>
 
       <div class="group">
         <h3>Tickets</h3>
-        <p class="why">Where new work comes from. On GitHub, only issues with this label are picked up.</p>
+        <p class="why">Where new work comes from. On GitHub, only issues with the watched label are picked up.</p>
         <div class="grid">
           <label>Ticket source
             <select name="tracker" id="trackerSelect">
@@ -546,22 +1049,42 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
             </select>
           </label>
           <div id="labelTrackerLabel">
-            <span class="field-note" style="display:block;margin-bottom:0.35rem">Issue label to watch</span>
-            <div class="chip-row">
-              <span class="chip" id="trackerLabelChip" aria-hidden="true">agent</span>
-              <span class="chip-lock">fixed</span>
+            <span class="field-label">Issue label to watch</span>
+            <div class="chip-row" role="group" aria-label="Issue label to watch">
+              <span class="label-chip" id="trackerLabelChip">agent</span>
+              <span class="label-chip-fixed">fixed</span>
               <span class="chip-help">Kept stable on purpose. Changing it would leave old issues behind unless you retag them all.</span>
             </div>
-            <input class="sr-only" name="trackerLabel" id="trackerLabelInput" value="agent" readonly tabindex="-1" />
+            <input class="sr-only" name="trackerLabel" id="trackerLabelInput" value="agent" readonly tabindex="-1" aria-hidden="true" />
           </div>
-          <div class="dep" id="depJira">
-            <label>Tracker site URL (today: Jira) <input name="trackerBaseUrl" placeholder="https://….atlassian.net" /></label>
-            <label>Tracker email (today: Jira) <input name="trackerEmail" /></label>
-            <label>Tracker API token (Jira) <input name="trackerApiToken" type="password" autocomplete="off" placeholder="Leave blank to keep the saved token" />
+          <div id="depGithubRepos" class="is-open" style="display:grid">
+            <div>
+              <span class="field-label">Repos to watch</span>
+              <p class="why" style="margin:0 0 0.65rem">Only these repos are scanned for that label. Connecting a repo does not mean it already has labeled issues. The list loads once from your GitHub access — use Reload list if you added repos on GitHub, or type <code>owner/repo</code> below.</p>
+              <div class="repo-picker">
+                <div id="repoSelected" class="repo-selected" aria-label="Selected repos"></div>
+                <div class="row">
+                  <input id="repoFilter" class="grow" type="search" placeholder="Filter repos…" autocomplete="off" />
+                  <button type="button" id="btnRefreshRepos">Reload list</button>
+                </div>
+                <div id="repoChecklist" class="repo-checklist" role="group" aria-label="GitHub repos"></div>
+                <div class="row">
+                  <input id="repoAddManual" class="grow" placeholder="Add owner/repo" autocomplete="off" />
+                  <button type="button" id="btnAddRepo">Add</button>
+                </div>
+                <p id="repoPickerMsg" class="field-note"></p>
+                <p id="repoNextStep" class="field-note repo-next" hidden></p>
+              </div>
+            </div>
+          </div>
+          <div class="dep" id="depJira" hidden>
+            <label>Jira site URL <input name="trackerBaseUrl" placeholder="https://….atlassian.net" autocomplete="off" /></label>
+            <label>Jira account email <input name="trackerEmail" type="email" placeholder="you@company.com" autocomplete="username" /></label>
+            <label>Jira API token <input name="trackerApiToken" type="password" autocomplete="off" placeholder="Paste a new token only to replace the saved one" />
               <span class="field-note" data-flag="hasTrackerApiToken"></span>
-              <span class="field-note">Jira API token for this profile. GitHub Issues uses GITHUB_TOKEN in .env instead.</span>
+              <span class="field-note">Used only for Jira. GitHub Issues uses <code>GITHUB_TOKEN</code> in <code>.env</code>.</span>
             </label>
-            <label>Tracker query (today: Jira JQL) <input name="trackerQuery" /></label>
+            <label>Jira query (JQL) <input name="trackerQuery" placeholder="assignee = currentUser() AND statusCategory != Done" /></label>
           </div>
         </div>
       </div>
@@ -578,16 +1101,17 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
               <option value="webhook">A webhook URL</option>
             </select>
           </label>
-          <div class="dep" id="depTelegram">
-            <label>Notifier bot token <input name="notifierBotToken" type="password" autocomplete="off" placeholder="Leave blank to keep the saved token" />
+          <div class="dep" id="depTelegram" hidden>
+            <label>Telegram bot token <input name="notifierBotToken" type="password" autocomplete="off" placeholder="Paste a new bot token only to replace the saved one" />
               <span class="field-note" data-flag="hasNotifierBotToken"></span>
             </label>
-            <label>Notifier chat id <input name="notifierChatId" placeholder="Run: npx tsx src/telegramChatId.ts" />
+            <label>Telegram chat id <input name="notifierChatId" placeholder="e.g. 123456789" inputmode="numeric" />
               <span class="field-note" data-flag="hasNotifierChatId"></span>
+              <span class="field-note">Find yours with <code>npx tsx src/telegramChatId.ts</code>.</span>
             </label>
           </div>
-          <div class="dep" id="depNotifierWebhook">
-            <label>Notifier webhook URL <input name="notifierWebhookUrl" type="password" autocomplete="off" placeholder="Leave blank to keep the saved URL" />
+          <div class="dep" id="depNotifierWebhook" hidden>
+            <label>Webhook URL <input name="notifierWebhookUrl" type="password" autocomplete="off" placeholder="Paste a new URL only to replace the saved one" />
               <span class="field-note" data-flag="hasNotifierWebhookUrl"></span>
             </label>
           </div>
@@ -596,7 +1120,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
 
       <div class="group">
         <h3>Pull request checks</h3>
-        <p class="why">Whether the manager waits on GitHub CI before treating a PR as ready.</p>
+        <p class="why">Whether GitHub CI must pass before a pull request is treated as ready.</p>
         <div class="grid">
           <label>CI mode
             <select name="ciMode">
@@ -609,21 +1133,18 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
 
       <div class="group">
         <h3>API keys</h3>
-        <p class="why">Needed to code (Cursor), decide (Judge), and optionally receive GitHub webhooks. Paste here only when this profile should use different keys than the app default.</p>
+        <p class="why">Needed to code (Cursor) and decide (Judge). Paste here only when this profile should use different keys than the app default.</p>
         <div class="grid">
-          <label>Cloud Agent Coder API key <input name="cloudAgentCoderApiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key" />
+          <label>Cloud Agent Coder API key <input name="cloudAgentCoderApiKey" type="password" autocomplete="off" placeholder="Paste a new key only to replace the saved one" />
               <span class="field-note" data-flag="hasCloudAgentCoderApiKey"></span>
             </label>
-          <label>Judge API key <input name="judgeApiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key" />
+          <label>Judge API key <input name="judgeApiKey" type="password" autocomplete="off" placeholder="Paste a new key only to replace the saved one" />
               <span class="field-note" data-flag="hasJudgeApiKey"></span>
             </label>
-          <label>GitHub webhook secret <input name="ticketIntakeWebhookSecret" type="password" autocomplete="off" placeholder="Optional — leave blank to keep" />
-            <span class="field-note" data-flag="hasTicketIntakeWebhookSecret"></span>
-          </label>
         </div>
       </div>
 
-      <div class="row">
+      <div class="form-actions">
         <button type="submit" class="primary">Save settings</button>
         <button type="button" id="btnTestNotify">Send a test alert</button>
       </div>
@@ -650,6 +1171,30 @@ function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+/** Rich HTML for Tickets from — bold repo count + label chip when watching GitHub. */
+function ticketsPlugHtml(ws, plain) {
+  const text = String(plain || "");
+  // Setup/error copy stays plain. (Avoid \\d in this template string — it collapses.)
+  if (ws?.tracker !== "github" || /GITHUB_TOKEN|gh auth|Demo mode/i.test(text)) {
+    return escapeHtml(text);
+  }
+  const label = escapeHtml((ws.trackerLabel || "agent").trim() || "agent");
+  const chip = '<span class="plug-label-chip">' + label + "</span>";
+  const n = Array.isArray(ws.githubTrackerRepos) ? ws.githubTrackerRepos.length : 0;
+  if (n === 0) {
+    return "GitHub — choose repos in Settings to watch for the " + chip + " label";
+  }
+  return (
+    "Watching <strong class=\\"plug-repo-count\\">" +
+    n +
+    "</strong> repo" +
+    (n === 1 ? "" : "s") +
+    " for the " +
+    chip +
+    " label"
+  );
+}
+
 function setMsg(id, text, ok) {
   const el = document.getElementById(id);
   el.textContent = text || "";
@@ -659,15 +1204,164 @@ function setMsg(id, text, ok) {
 function syncDeps() {
   const tracker = document.getElementById("trackerSelect").value;
   const notifier = document.getElementById("notifierSelect").value;
-  // Jira-only: site/email/token/query. GitHub Issues uses GITHUB_TOKEN in .env — no token field.
-  const jira = document.getElementById("depJira");
-  const showJira = tracker === "jira";
-  jira.classList.toggle("show", showJira);
-  jira.hidden = !showJira;
+  function setOpen(el, open) {
+    if (!el) return;
+    el.classList.toggle("is-open", open);
+    el.hidden = !open;
+    el.style.display = open ? "grid" : "none";
+    if (open) el.removeAttribute("inert");
+    else el.setAttribute("inert", "");
+  }
+  // Jira-only fields. GitHub Issues uses GITHUB_TOKEN in .env — no token field.
+  setOpen(document.getElementById("depJira"), tracker === "jira");
+  setOpen(document.getElementById("depGithubRepos"), tracker === "github");
   const labelBlock = document.getElementById("labelTrackerLabel");
-  if (labelBlock) labelBlock.style.display = tracker === "github" ? "" : "none";
-  document.getElementById("depTelegram").classList.toggle("show", notifier === "telegram");
-  document.getElementById("depNotifierWebhook").classList.toggle("show", notifier === "slack" || notifier === "webhook");
+  if (labelBlock) {
+    labelBlock.hidden = tracker !== "github";
+    labelBlock.style.display = tracker === "github" ? "" : "none";
+  }
+  setOpen(document.getElementById("depTelegram"), notifier === "telegram");
+  setOpen(
+    document.getElementById("depNotifierWebhook"),
+    notifier === "slack" || notifier === "webhook",
+  );
+}
+
+/** Selected owner/repo for GitHub intake (allowlist). */
+window.__githubTrackerRepos = [];
+/** Catalog from GET /api/operator/github-repos (plus any selected not in catalog). */
+window.__githubRepoCatalog = [];
+/** True while the settings form has unsaved local edits (drives Next-step copy). */
+window.__settingsDirty = false;
+
+function markSettingsDirty() {
+  window.__settingsDirty = true;
+}
+
+function selectedGithubRepos() {
+  return Array.isArray(window.__githubTrackerRepos)
+    ? window.__githubTrackerRepos.slice()
+    : [];
+}
+
+function setSelectedGithubRepos(repos) {
+  const uniq = [];
+  const seen = new Set();
+  for (const r of repos || []) {
+    const t = String(r || "").trim();
+    if (!t || !t.includes("/")) continue;
+    const lower = t.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    uniq.push(t);
+  }
+  window.__githubTrackerRepos = uniq;
+}
+
+function removeSelectedGithubRepo(name) {
+  window.__githubTrackerRepos = selectedGithubRepos().filter(
+    (r) => r.toLowerCase() !== String(name || "").toLowerCase(),
+  );
+  markSettingsDirty();
+  renderRepoChecklist();
+}
+
+function renderRepoChecklist() {
+  const box = document.getElementById("repoChecklist");
+  if (!box) return;
+  const picks = selectedGithubRepos();
+  const selected = new Set(picks.map((r) => r.toLowerCase()));
+  const catalog = Array.isArray(window.__githubRepoCatalog)
+    ? window.__githubRepoCatalog.slice()
+    : [];
+  for (const s of picks) {
+    if (!catalog.some((c) => c.toLowerCase() === s.toLowerCase())) catalog.push(s);
+  }
+  catalog.sort((a, b) => {
+    const aOn = selected.has(a.toLowerCase()) ? 0 : 1;
+    const bOn = selected.has(b.toLowerCase()) ? 0 : 1;
+    if (aOn !== bOn) return aOn - bOn;
+    return a.localeCompare(b);
+  });
+  const filter = (document.getElementById("repoFilter")?.value || "")
+    .trim()
+    .toLowerCase();
+  box.innerHTML = catalog
+    .map((name) => {
+      const checked = selected.has(name.toLowerCase()) ? " checked" : "";
+      const hide =
+        filter && !name.toLowerCase().includes(filter) ? " hidden" : "";
+      return (
+        '<label class="repo-row' +
+        (hide ? " hidden" : "") +
+        '"><input type="checkbox" data-repo="' +
+        escapeHtml(name) +
+        '"' +
+        checked +
+        ' /><span class="repo-name">' +
+        escapeHtml(name) +
+        "</span></label>"
+      );
+    })
+    .join("");
+
+  const selectedBox = document.getElementById("repoSelected");
+  if (selectedBox) {
+    selectedBox.innerHTML = picks
+      .map(
+        (name) =>
+          '<span class="repo-chip"><span title="' +
+          escapeHtml(name) +
+          '">' +
+          escapeHtml(name) +
+          '</span><button type="button" data-remove-repo="' +
+          escapeHtml(name) +
+          '" aria-label="Remove ' +
+          escapeHtml(name) +
+          '">×</button></span>',
+      )
+      .join("");
+  }
+
+  const msg = document.getElementById("repoPickerMsg");
+  const next = document.getElementById("repoNextStep");
+  const n = picks.length;
+  if (msg) {
+    msg.textContent = n
+      ? n + " repo" + (n === 1 ? "" : "s") + " selected."
+      : "No repos selected yet — check some below, or add owner/repo.";
+  }
+  if (next) {
+    if (n > 0 && window.__settingsDirty) {
+      next.hidden = false;
+      next.textContent =
+        "Next: scroll down and click Save settings. Then use Find new tickets (or Start) to pull work.";
+    } else if (n > 0) {
+      next.hidden = false;
+      next.textContent =
+        "Saved. Use Find new tickets (or Start) when you want to pull labeled issues from these repos.";
+    } else {
+      next.hidden = true;
+      next.textContent = "";
+    }
+  }
+}
+
+async function loadGithubRepoCatalog(force) {
+  const msg = document.getElementById("repoPickerMsg");
+  if (!force && window.__githubRepoCatalog?.length) {
+    renderRepoChecklist();
+    return;
+  }
+  try {
+    if (msg) msg.textContent = "Loading repos from GitHub…";
+    const data = await api("/api/operator/github-repos");
+    window.__githubRepoCatalog = Array.isArray(data.repos) ? data.repos : [];
+    renderRepoChecklist();
+  } catch (e) {
+    if (msg) msg.textContent = e.message || "Could not list repos";
+    renderRepoChecklist();
+  }
 }
 // Apply visibility before the first status refresh returns.
 syncDeps();
@@ -675,7 +1369,7 @@ syncDeps();
 
 function fillSettings(ws) {
   const form = document.getElementById("settingsForm");
-  for (const key of ["name","codingRepoUrl","tracker","trackerLabel","trackerBaseUrl","trackerEmail","trackerQuery","notifier","ciMode"]) {
+  for (const key of ["name","tracker","trackerLabel","trackerBaseUrl","trackerEmail","trackerQuery","notifier","ciMode"]) {
     if (form[key]) form[key].value = ws[key] ?? "";
   }
   if (form.maxCloudAgentSeats) {
@@ -688,34 +1382,436 @@ function fillSettings(ws) {
     const on = Boolean(ws[k]);
     flag.className = "field-note " + (on ? "on" : "off");
     flag.textContent = on
-      ? "Saved on this profile."
-      : "Not saved on this profile — a shared app default may be used.";
+      ? "A value is already saved here — leave the box empty to keep it."
+      : "Nothing saved here yet — a shared app default may be used if one exists.";
   }
   form.trackerApiToken.value = "";
   form.notifierBotToken.value = "";
   form.notifierWebhookUrl.value = "";
   form.cloudAgentCoderApiKey.value = "";
   form.judgeApiKey.value = "";
-  form.ticketIntakeWebhookSecret.value = "";
   const label = (ws.trackerLabel || "agent").trim() || "agent";
   form.trackerLabel.value = label;
   const chip = document.getElementById("trackerLabelChip");
   if (chip) chip.textContent = label;
   form.dataset.id = ws.id;
+  setSelectedGithubRepos(
+    Array.isArray(ws.githubTrackerRepos) ? ws.githubTrackerRepos : [],
+  );
+  window.__settingsDirty = false;
   syncDeps();
+  if (document.getElementById("trackerSelect").value === "github") {
+    loadGithubRepoCatalog(false);
+  } else {
+    renderRepoChecklist();
+  }
 }
 
 function clsForPlug(key, value) {
   const v = String(value || "");
-  if (/missing|none|^—$/i.test(v)) return "bad";
-  if (key === "Alerts" && (v === "console" || /not configured/i.test(v))) return "warn";
-  if (key === "Who decides" && /typesafe/i.test(v)) return "ok";
-  if (key === "Who writes code" && /cursor/i.test(v)) return "ok";
-  if (key === "Alerts" && /^(telegram|slack|webhook)$/i.test(v)) return "ok";
+  // Color only problems — healthy plugs stay ink so the board stays calm.
+  if (/^missing |not connected|add it in settings|set GITHUB_TOKEN|add site URL/i.test(v)) {
+    return "bad";
+  }
+  if (key === "Tickets from" && /choose repos/i.test(v)) return "warn";
+  if (key === "Finding work" && /choose repos/i.test(v)) return "warn";
+  if (key === "Alerts" && (/terminal/i.test(v) || /not set up/i.test(v))) return "warn";
   return "";
 }
 
-function renderStatus(data) {
+let jobsFilter = "live";
+window.__jobsCache = { jobs: [], stacks: [] };
+
+const JOB_FILTERS = [
+  {
+    id: "live",
+    label: "Live",
+    match: (s) =>
+      s === "needs_you" ||
+      s === "running" ||
+      s === "queued" ||
+      s === "pr_opened" ||
+      s === "pr_paused" ||
+      s === "paused_budget" ||
+      s === "ci_green" ||
+      s === "needs_review",
+  },
+  { id: "needs", label: "Needs you", match: (s) => s === "needs_you" },
+  {
+    id: "running",
+    label: "Running",
+    match: (s) => s === "running" || s === "queued",
+  },
+  {
+    id: "review",
+    label: "Review",
+    match: (s) => s === "pr_opened" || s === "ci_green" || s === "needs_review",
+  },
+  {
+    id: "paused",
+    label: "Paused",
+    match: (s) => s === "pr_paused" || s === "paused_budget",
+  },
+  {
+    id: "closed",
+    label: "Closed",
+    match: (s) =>
+      s === "pr_closed" || s === "merged" || /^ignored_/.test(s) || s === "abandoned",
+  },
+  { id: "archived", label: "Archived", match: (s) => s === "archived" },
+  { id: "all", label: "All", match: () => true },
+];
+
+function jobCssClass(status) {
+  const s = String(status || "");
+  if (s === "needs_you") return "g-needs";
+  if (s === "running" || s === "queued") return "g-active";
+  if (s === "pr_opened" || s === "ci_green" || s === "needs_review") return "g-review";
+  if (s === "pr_paused" || s === "paused_budget") return "g-paused";
+  if (s === "pr_closed" || s === "merged") return "g-done";
+  if (s === "archived") return "g-archived";
+  if (/^ignored_/.test(s) || s === "abandoned") return "g-noise";
+  return "g-done";
+}
+
+function jobMatchesFilter(status, filterId) {
+  const f = JOB_FILTERS.find((x) => x.id === filterId) || JOB_FILTERS[0];
+  return f.match(String(status || ""));
+}
+
+function stackAttentionStatus(relatedJobs, stack) {
+  const statuses = relatedJobs.map((j) => String(j.status || ""));
+  if (stack && Array.isArray(stack.layers)) {
+    for (const layer of stack.layers) {
+      const ls = String(layer.status || "");
+      if (ls === "coding") statuses.push("running");
+      else if (ls === "blocked") statuses.push("needs_you");
+      else if (ls === "ci_green" || ls === "needs_review" || ls === "pr_opened") statuses.push(ls);
+      else if (ls === "merged") statuses.push("merged");
+      else if (ls === "archived") statuses.push("archived");
+    }
+  }
+  if (statuses.some((s) => s === "archived") && statuses.every((s) => s === "archived")) {
+    return "archived";
+  }
+  for (const id of ["needs", "running", "review", "paused", "closed", "archived"]) {
+    const f = JOB_FILTERS.find((x) => x.id === id);
+    if (f && statuses.some((s) => f.match(s))) return id;
+  }
+  return "review";
+}
+
+function archivePayloadForJob(job) {
+  if (job.ticketId) return { ticketId: String(job.ticketId) };
+  if (job.eventId) return { eventId: String(job.eventId) };
+  return null;
+}
+
+function renderJobsBoard() {
+  const jobs = window.__jobsCache.jobs || [];
+  const stacks = window.__jobsCache.stacks || [];
+  const stackByTicket = {};
+  for (const s of stacks) {
+    if (s && s.ticketId) stackByTicket[s.ticketId] = s;
+  }
+  const list = document.getElementById("jobsList");
+  const empty = document.getElementById("jobsEmpty");
+  const filtersEl = document.getElementById("jobsFilters");
+
+  const counts = {};
+  for (const f of JOB_FILTERS) counts[f.id] = 0;
+  function bumpFilters(showFor) {
+    for (const f of JOB_FILTERS) {
+      if (showFor(f.id)) counts[f.id]++;
+    }
+  }
+  const countedTickets = new Set();
+  for (const stack of stacks) {
+    if (!stack || !stack.ticketId) continue;
+    const related = jobs.filter((j) => j.ticketId === stack.ticketId);
+    const attn = stackAttentionStatus(related, stack);
+    countedTickets.add(stack.ticketId);
+    // One ticket → one bucket (latest attention only — never archived+live).
+    bumpFilters((fid) => {
+      if (fid === "all") return true;
+      if (fid === "live") return ["needs", "running", "review", "paused"].includes(attn);
+      return fid === attn;
+    });
+  }
+  for (const job of jobs) {
+    if (job.ticketId && countedTickets.has(job.ticketId)) continue;
+    if (job.ticketId && stackByTicket[job.ticketId]) continue;
+    const attn = stackAttentionStatus([job], null);
+    bumpFilters((fid) => {
+      if (fid === "all") return true;
+      if (fid === "live") return ["needs", "running", "review", "paused"].includes(attn);
+      return fid === attn;
+    });
+  }
+
+  filtersEl.innerHTML = JOB_FILTERS.map((f) => {
+    const n = counts[f.id] || 0;
+    return (
+      '<button type="button" data-filter="' +
+      f.id +
+      '" aria-pressed="' +
+      (jobsFilter === f.id ? "true" : "false") +
+      '">' +
+      escapeHtml(f.label) +
+      '<span class="n">' +
+      n +
+      "</span></button>"
+    );
+  }).join("");
+
+  function ticketIdHtml(ticketId, ticketUrl) {
+    const who = ticketId || "untitled";
+    if (ticketUrl) {
+      return (
+        '<a class="id" href="' +
+        escapeHtml(ticketUrl) +
+        '" target="_blank" rel="noopener" title="Open issue">' +
+        escapeHtml(who) +
+        "</a>"
+      );
+    }
+    return '<span class="id">' + escapeHtml(who) + "</span>";
+  }
+
+  function jobLinkRow(job) {
+    const links = [];
+    if (job.ticketUrl && job.ticketId) {
+      links.push(
+        '<a class="issue" href="' +
+          escapeHtml(job.ticketUrl) +
+          '" target="_blank" rel="noopener">Issue</a>',
+      );
+    }
+    if (job.agentUrl) {
+      links.push(
+        '<a class="agent" href="' +
+          escapeHtml(job.agentUrl) +
+          '" target="_blank" rel="noopener">Cloud Agent</a>',
+      );
+    }
+    if (job.prUrl) {
+      const label = job.prNumber ? "PR #" + job.prNumber : "PR";
+      links.push(
+        '<a class="pr" href="' +
+          escapeHtml(job.prUrl) +
+          '" target="_blank" rel="noopener">' +
+          escapeHtml(label) +
+          "</a>",
+      );
+    }
+    return links.length ? '<div class="link-row">' + links.join("") + "</div>" : "";
+  }
+
+  function renderSoloJob(job) {
+    const status = String(job.status || "").replace(/_/g, " ");
+    const title = job.title ? String(job.title) : "";
+    const blurb = job.blurb ? String(job.blurb) : "";
+    const cls = jobCssClass(job.status);
+    const st = String(job.status || "");
+    const payload = archivePayloadForJob(job);
+    let actionBtn = "";
+    if (payload && st === "archived") {
+      actionBtn =
+        '<button type="button" class="unarchive" data-unarchive-ticket="' +
+        escapeHtml(job.ticketId || "") +
+        '" data-unarchive-event="' +
+        escapeHtml(job.eventId || "") +
+        '">Unarchive</button>';
+    } else if (payload && st !== "archived") {
+      actionBtn =
+        '<button type="button" class="archive" data-archive-ticket="' +
+        escapeHtml(job.ticketId || "") +
+        '" data-archive-event="' +
+        escapeHtml(job.eventId || "") +
+        '">Archive</button>';
+    }
+    return (
+      '<li class="' + cls + '">' +
+      '<div class="card-head">' +
+      '<div class="ticket">' +
+      ticketIdHtml(job.ticketId, job.ticketUrl) +
+      (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
+      "</div>" +
+      '<span class="status-chip">' + escapeHtml(status) + "</span>" +
+      "</div>" +
+      '<div class="body">' +
+      (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
+      jobLinkRow(job) +
+      (actionBtn ? '<div class="card-actions">' + actionBtn + "</div>" : "") +
+      "</div></li>"
+    );
+  }
+
+  function renderStackCard(stack, relatedJobs) {
+    const titled = relatedJobs.find((j) => j.title) || relatedJobs[0];
+    const title = titled && titled.title ? String(titled.title) : "";
+    const blurb = titled && titled.blurb ? String(titled.blurb) : "";
+    const ticketUrl = titled && titled.ticketUrl ? titled.ticketUrl : null;
+    const attn = stackAttentionStatus(relatedJobs, stack);
+    const cls = jobCssClass(
+      relatedJobs[0] && relatedJobs[0].status ? relatedJobs[0].status : attn,
+    );
+    const stackNum = stack.githubStackedPrNumber
+      ? "GitHub stack #" + stack.githubStackedPrNumber
+      : "Native stack";
+    const layers = Array.isArray(stack.layers) ? stack.layers.slice() : [];
+    layers.sort((a, b) => (a.index || 0) - (b.index || 0));
+    const tree = layers.map((layer, i) => {
+      const st = String(layer.status || "").replace(/_/g, " ");
+      const links = [];
+      if (layer.agentUrl) {
+        links.push(
+          '<a class="agent" href="' + escapeHtml(layer.agentUrl) + '" target="_blank" rel="noopener">Cloud Agent</a>',
+        );
+      }
+      if (layer.prUrl) {
+        const m = String(layer.prUrl).match(/\\/pull\\/(\\d+)/);
+        const label = m ? "PR #" + m[1] : "PR";
+        links.push(
+          '<a class="pr" href="' + escapeHtml(layer.prUrl) + '" target="_blank" rel="noopener">' + label + "</a>",
+        );
+      }
+      return (
+        '<li style="--depth:' + i + '">' +
+        '<div class="layer-row">' +
+        '<span class="layer-idx">L' + escapeHtml(String(layer.index)) + "/" + layers.length + "</span>" +
+        '<span class="layer-title">' + escapeHtml(layer.title || "layer") + "</span>" +
+        '<span class="layer-status">' + escapeHtml(st) + "</span>" +
+        "</div>" +
+        (links.length ? '<div class="link-row">' + links.join("") + "</div>" : "") +
+        "</li>"
+      );
+    }).join("");
+    const headlineStatus = String(
+      relatedJobs[0] && relatedJobs[0].status
+        ? relatedJobs[0].status
+        : (layers.find((l) => l.status !== "merged" && l.status !== "planned") || layers[layers.length - 1] || {}).status || "stack",
+    ).replace(/_/g, " ");
+    const head = relatedJobs[0];
+    let actionBtn = "";
+    if (head && archivePayloadForJob(head)) {
+      const hst = String(head.status || "");
+      if (hst === "archived") {
+        actionBtn =
+          '<button type="button" class="unarchive" data-unarchive-ticket="' +
+          escapeHtml(head.ticketId || "") +
+          '" data-unarchive-event="' +
+          escapeHtml(head.eventId || "") +
+          '">Unarchive</button>';
+      } else {
+        actionBtn =
+          '<button type="button" class="archive" data-archive-ticket="' +
+          escapeHtml(head.ticketId || "") +
+          '" data-archive-event="' +
+          escapeHtml(head.eventId || "") +
+          '">Archive</button>';
+      }
+    }
+    return (
+      '<li class="' + cls + ' stack-card">' +
+      '<div class="card-head">' +
+      '<div class="ticket">' +
+      ticketIdHtml(stack.ticketId, ticketUrl) +
+      (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
+      "</div>" +
+      '<span class="status-chip">' + escapeHtml(headlineStatus) + "</span>" +
+      "</div>" +
+      '<div class="body">' +
+      '<div class="stack-meta">' + escapeHtml(stackNum) + " · " + layers.length + " layers</div>" +
+      (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
+      (titled ? jobLinkRow(titled) : "") +
+      '<ul class="stack-tree">' + tree + "</ul>" +
+      (actionBtn ? '<div class="card-actions">' + actionBtn + "</div>" : "") +
+      "</div></li>"
+    );
+  }
+
+  const items = [];
+  const usedJobs = new Set();
+  const usedStacks = new Set();
+  function repoGroupKey(ticketId, repoUrl) {
+    const m = String(ticketId || "").match(
+      new RegExp("^([^/]+/[^/#]+)#\\\\d+$"),
+    );
+    if (m) return m[1];
+    const fromUrl = String(repoUrl || "").match(
+      new RegExp("github\\\\.com/([^/]+/[^/.]+)(?:\\\\.git)?", "i"),
+    );
+    return fromUrl ? fromUrl[1] : "_other";
+  }
+  /** @type {{ key: string, html: string }[]} */
+  const groupedItems = [];
+
+  for (const stack of stacks) {
+    if (!stack || !stack.ticketId || usedStacks.has(stack.ticketId)) continue;
+    const related = jobs.filter((j) => j.ticketId === stack.ticketId);
+    const attn = stackAttentionStatus(related, stack);
+    const show =
+      jobsFilter === "all" ||
+      (jobsFilter === "live" && ["needs", "running", "review", "paused"].includes(attn)) ||
+      jobsFilter === attn;
+    if (!show) continue;
+    usedStacks.add(stack.ticketId);
+    related.forEach((j) => usedJobs.add(j));
+    const headRepo =
+      (related.find((j) => j.repoUrl) || related[0] || {}).repoUrl || "";
+    groupedItems.push({
+      key: repoGroupKey(stack.ticketId, headRepo),
+      html: renderStackCard(stack, related),
+    });
+  }
+
+  for (const job of jobs) {
+    if (usedJobs.has(job)) continue;
+    if (job.ticketId && stackByTicket[job.ticketId]) continue;
+    const attn = stackAttentionStatus([job], null);
+    const show =
+      jobsFilter === "all" ||
+      (jobsFilter === "live" && ["needs", "running", "review", "paused"].includes(attn)) ||
+      jobsFilter === attn;
+    if (!show) continue;
+    usedJobs.add(job);
+    groupedItems.push({
+      key: repoGroupKey(job.ticketId, job.repoUrl),
+      html: renderSoloJob(job),
+    });
+  }
+
+  if (groupedItems.length === 0) {
+    list.innerHTML = "";
+    empty.hidden = false;
+  } else {
+    empty.hidden = true;
+    const groups = new Map();
+    for (const item of groupedItems) {
+      if (!groups.has(item.key)) groups.set(item.key, []);
+      groups.get(item.key).push(item.html);
+    }
+    const ordered = [...groups.keys()].sort((a, b) => {
+      if (a === "_other") return 1;
+      if (b === "_other") return -1;
+      return a.localeCompare(b);
+    });
+    const parts = [];
+    for (const key of ordered) {
+      const title = key === "_other" ? "Other" : key;
+      parts.push(
+        '<li class="repo-group" style="list-style:none;margin:0.85rem 0 0.35rem;padding:0;border:none;background:transparent;box-shadow:none"><h4 style="margin:0;font-size:0.85rem;font-weight:650;letter-spacing:-0.01em;color:var(--muted,#5c6570)">' +
+          escapeHtml(title) +
+          "</h4></li>",
+      );
+      parts.push(...groups.get(key));
+    }
+    list.innerHTML = '<ul class="jobs">' + parts.join("") + "</ul>";
+  }
+}
+
+function renderStatus(data, opts = {}) {
   const st = data.active.runState;
   const badge = document.getElementById("runState");
   badge.textContent = st;
@@ -723,17 +1819,19 @@ function renderStatus(data) {
   document.getElementById("wsName").textContent = data.workspace.name;
   const p = data.plugs;
   const rows = [
-    ["Profile", p.workspace, "Which settings bundle is active right now."],
-    ["Code repo", p.codingRepoUrl || "—", "The GitHub repository Cloud Agents open pull requests against."],
-    ["Ticket source", p.tickets, "Where new work is listed — usually GitHub Issues on that repo, or Jira."],
-    ["Ticket Intake", p.ticketIntake, "Pulls new labeled tickets into the worker so coding can start — live GitHub webhooks and/or a timed backup poll."],
-    ["Cloud Agent Coder", p.cloudAgentCoder, "The hosted Cursor Cloud Agent that opens the pull request."],
-    ["Who decides", p.judgment, "Judge (TypeSafe) judges tickets, reviews, and soft CI so we don't wake Cloud Agent Coder for noise."],
-    ["Alerts", p.alerts, "Where you get pinged when a PR is ready or the manager needs a decision from you."],
-    ["PR checks", p.checks, "How CI on the pull request is read — GitHub Checks, with Judge only when a result is unclear."],
+    ["Tickets from", p.tickets, "Repos you chose to watch, and the issue label intake looks for there. Connecting a repo does not mean it already has labeled issues."],
+    ["Finding work", p.ticketIntake, "How often new tickets are looked for. You can check now with Find new tickets; a backup check runs every 4 hours. Open pull requests are watched every 5 minutes."],
+    ["Who codes", p.cloudAgentCoder, "The coding agents that write the change and open the pull request on the ticket’s repo."],
+    ["Who decides", p.judgment, "Reviews each ticket and later comments so coding only starts when it should."],
+    ["Alerts", p.alerts, "Where you get a message when a pull request is ready or a choice needs you."],
+    ["PR ready when", p.checks, "Whether automated checks on the pull request must pass before it is treated as ready."],
   ];
   document.getElementById("plugs").innerHTML = rows.map(([k, v, tip]) => {
     const c = clsForPlug(k, v);
+    const rich = k === "Tickets from";
+    const valueHtml = rich
+      ? ticketsPlugHtml(data.workspace, p.tickets)
+      : escapeHtml(v);
     return (
       "<li><span class=\\"k\\">" +
       k +
@@ -743,171 +1841,26 @@ function renderStatus(data) {
       k +
       '">?</button></span><span class="v' +
       (c ? " " + c : "") +
+      (rich ? " tickets-rich" : "") +
       '">' +
-      v +
+      valueHtml +
       "</span></li>"
     );
   }).join("");
 
-  const jobs = Array.isArray(data.recentJobs) ? data.recentJobs : [];
-  const stacks = Array.isArray(data.stacks) ? data.stacks : [];
-  const stackByTicket = {};
-  for (const s of stacks) {
-    if (s && s.ticketId) stackByTicket[s.ticketId] = s;
+  window.__jobsCache = {
+    jobs: Array.isArray(data.recentJobs) ? data.recentJobs : [],
+    stacks: Array.isArray(data.stacks) ? data.stacks : [],
+  };
+  renderJobsBoard();
+
+  const form = document.getElementById("settingsForm");
+  const sameProfile = form && form.dataset.id === data.workspace.id;
+  // Status poll is for jobs / plugs / run state only — never re-fetch or wipe the repo list.
+  // Fill the settings form only on first load, workspace switch, or an explicit refill (e.g. after Save).
+  if (!sameProfile || opts.fillSettings) {
+    fillSettings(data.workspace);
   }
-  const list = document.getElementById("jobsList");
-  const empty = document.getElementById("jobsEmpty");
-  if (jobs.length === 0 && stacks.length === 0) {
-    list.innerHTML = "";
-    empty.hidden = false;
-  } else {
-    empty.hidden = true;
-    const groups = [
-      { id: "needs", title: "Needs you", match: (s) => s === "needs_you", cls: "g-needs" },
-      { id: "active", title: "Running / queued", match: (s) => s === "running" || s === "queued", cls: "g-active" },
-      { id: "review", title: "Review ready", match: (s) => s === "pr_opened" || s === "ci_green" || s === "needs_review", cls: "g-review" },
-      { id: "paused", title: "Paused", match: (s) => s === "pr_paused" || s === "paused_budget", cls: "g-paused" },
-      { id: "done", title: "Closed", match: (s) => s === "pr_closed" || s === "merged", cls: "g-done" },
-      { id: "noise", title: "Ignored / abandoned", match: (s) => /^ignored_/.test(s) || s === "abandoned", cls: "g-noise" },
-    ];
-
-    function attentionStatus(jobStatuses, stack) {
-      const statuses = jobStatuses.slice();
-      if (stack && Array.isArray(stack.layers)) {
-        for (const layer of stack.layers) {
-          const ls = String(layer.status || "");
-          if (ls === "coding") statuses.push("running");
-          else if (ls === "blocked") statuses.push("needs_you");
-          else if (ls === "ci_green" || ls === "needs_review" || ls === "pr_opened") statuses.push(ls);
-          else if (ls === "merged") statuses.push("merged");
-        }
-      }
-      for (const g of groups) {
-        if (statuses.some((s) => g.match(String(s || "")))) return g.id;
-      }
-      return "review";
-    }
-
-    function renderSoloJob(job, cls) {
-      const who = job.ticketId || "untitled";
-      const status = String(job.status || "").replace(/_/g, " ");
-      const title = job.title ? String(job.title) : "";
-      const blurb = job.blurb ? String(job.blurb) : "";
-      const links = [];
-      if (job.agentUrl) {
-        links.push(
-          '<a class="agent" href="' + escapeHtml(job.agentUrl) + '" target="_blank" rel="noopener">Cloud Agent</a>',
-        );
-      }
-      if (job.prUrl) {
-        links.push(
-          '<a href="' + escapeHtml(job.prUrl) + '" target="_blank" rel="noopener">PR</a>',
-        );
-      }
-      return (
-        '<li class="' + cls + '">' +
-        '<span class="status">' + escapeHtml(status) + "</span>" +
-        '<div class="body">' +
-        '<div class="ticket"><span class="id">' + escapeHtml(who) + "</span>" +
-        (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
-        "</div>" +
-        (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
-        (links.length ? '<div class="detail">' + links.join(" · ") + "</div>" : "") +
-        "</div></li>"
-      );
-    }
-
-    function renderStackCard(stack, relatedJobs, cls) {
-      const who = stack.ticketId;
-      const titled = relatedJobs.find((j) => j.title) || relatedJobs[0];
-      const title = titled && titled.title ? String(titled.title) : "";
-      const blurb = titled && titled.blurb ? String(titled.blurb) : "";
-      const stackNum = stack.githubStackedPrNumber
-        ? "GitHub stack #" + stack.githubStackedPrNumber
-        : "Native stack";
-      const layers = Array.isArray(stack.layers) ? stack.layers.slice() : [];
-      layers.sort((a, b) => (a.index || 0) - (b.index || 0));
-      const tree = layers.map((layer, i) => {
-        const st = String(layer.status || "").replace(/_/g, " ");
-        const links = [];
-        if (layer.agentUrl) {
-          links.push(
-            '<a class="agent" href="' + escapeHtml(layer.agentUrl) + '" target="_blank" rel="noopener">Cloud Agent</a>',
-          );
-        }
-        if (layer.prUrl) {
-          const m = String(layer.prUrl).match(/\\/pull\\/(\\d+)/);
-          const label = m ? "PR #" + m[1] : "PR";
-          links.push(
-            '<a href="' + escapeHtml(layer.prUrl) + '" target="_blank" rel="noopener">' + label + "</a>",
-          );
-        }
-        return (
-          '<li style="--depth:' + i + '">' +
-          '<div class="layer-row">' +
-          '<span class="layer-idx">L' + escapeHtml(String(layer.index)) + "/" + layers.length + "</span>" +
-          '<span class="layer-title">' + escapeHtml(layer.title || "layer") + "</span>" +
-          '<span class="layer-status">' + escapeHtml(st) + "</span>" +
-          "</div>" +
-          (links.length ? '<div class="layer-links">' + links.join(" · ") + "</div>" : "") +
-          "</li>"
-        );
-      }).join("");
-      const headlineStatus = String(
-        relatedJobs[0] && relatedJobs[0].status
-          ? relatedJobs[0].status
-          : (layers.find((l) => l.status !== "merged" && l.status !== "planned") || layers[layers.length - 1] || {}).status || "stack",
-      ).replace(/_/g, " ");
-      return (
-        '<li class="' + cls + ' stack-card">' +
-        '<span class="status">' + escapeHtml(headlineStatus) + "</span>" +
-        '<div class="body">' +
-        '<div class="ticket"><span class="id">' + escapeHtml(who) + "</span>" +
-        (title ? '<span class="title">' + escapeHtml(title) + "</span>" : "") +
-        "</div>" +
-        '<div class="stack-meta">' + escapeHtml(stackNum) + " · " + layers.length + " layers</div>" +
-        (blurb ? '<p class="blurb">' + escapeHtml(blurb) + "</p>" : "") +
-        '<ul class="stack-tree">' + tree + "</ul>" +
-        "</div></li>"
-      );
-    }
-
-    const usedJobs = new Set();
-    const usedStacks = new Set();
-    list.innerHTML = groups.map((g) => {
-      const items = [];
-
-      for (const stack of stacks) {
-        if (!stack || !stack.ticketId || usedStacks.has(stack.ticketId)) continue;
-        const related = jobs.filter((j) => j.ticketId === stack.ticketId);
-        const groupId = attentionStatus(
-          related.map((j) => String(j.status || "")),
-          stack,
-        );
-        if (groupId !== g.id) continue;
-        usedStacks.add(stack.ticketId);
-        related.forEach((j) => usedJobs.add(j));
-        items.push(renderStackCard(stack, related, g.cls));
-      }
-
-      for (const job of jobs) {
-        if (usedJobs.has(job)) continue;
-        if (job.ticketId && stackByTicket[job.ticketId]) continue;
-        if (!g.match(String(job.status || ""))) continue;
-        usedJobs.add(job);
-        items.push(renderSoloJob(job, g.cls));
-      }
-
-      if (items.length === 0) return "";
-      return (
-        '<div class="jobs-group">' +
-        "<h4>" + escapeHtml(g.title) + ' <span class="n">(' + items.length + ")</span></h4>" +
-        '<ul class="jobs">' + items.join("") + "</ul></div>"
-      );
-    }).join("");
-  }
-
-  fillSettings(data.workspace);
   document.getElementById("btnStart").disabled = st === "running";
   document.getElementById("btnPause").disabled = st !== "running";
   document.getElementById("btnStop").disabled = st === "stopped";
@@ -926,14 +1879,100 @@ async function refreshWorkspaces(activeId) {
   }
 }
 
-async function refresh() {
+async function refresh(opts) {
   const data = await api("/api/operator/status");
-  renderStatus(data);
+  renderStatus(data, opts);
   await refreshWorkspaces(data.active.workspaceId);
 }
 
-document.getElementById("trackerSelect").onchange = syncDeps;
+document.getElementById("trackerSelect").onchange = () => {
+  syncDeps();
+  if (document.getElementById("trackerSelect").value === "github") {
+    loadGithubRepoCatalog(false);
+  }
+};
+
+document.getElementById("repoChecklist").onchange = (ev) => {
+  const input = ev.target.closest('input[type="checkbox"][data-repo]');
+  if (!input) return;
+  const name = input.getAttribute("data-repo");
+  if (input.checked) {
+    if (
+      !selectedGithubRepos().some((r) => r.toLowerCase() === name.toLowerCase())
+    ) {
+      window.__githubTrackerRepos = selectedGithubRepos().concat([name]);
+    }
+  } else {
+    window.__githubTrackerRepos = selectedGithubRepos().filter(
+      (r) => r.toLowerCase() !== name.toLowerCase(),
+    );
+  }
+  markSettingsDirty();
+  renderRepoChecklist();
+};
+
+document.getElementById("repoSelected").onclick = (ev) => {
+  const btn = ev.target.closest("button[data-remove-repo]");
+  if (!btn) return;
+  removeSelectedGithubRepo(btn.getAttribute("data-remove-repo"));
+};
+
+document.getElementById("repoFilter").oninput = () => renderRepoChecklist();
+
+document.getElementById("btnRefreshRepos").onclick = () =>
+  loadGithubRepoCatalog(true);
+
+document.getElementById("btnAddRepo").onclick = () => {
+  const input = document.getElementById("repoAddManual");
+  let raw = (input.value || "").trim();
+  if (raw.startsWith("https://github.com/")) raw = raw.slice(19);
+  else if (raw.startsWith("http://github.com/")) raw = raw.slice(18);
+  if (raw.endsWith(".git")) raw = raw.slice(0, -4);
+  if (!new RegExp("^[^/]+/[^/]+$").test(raw)) {
+    const msg = document.getElementById("repoPickerMsg");
+    if (msg) msg.textContent = "Use owner/repo (e.g. acme/widget)";
+    return;
+  }
+  if (!selectedGithubRepos().some((r) => r.toLowerCase() === raw.toLowerCase())) {
+    window.__githubTrackerRepos = selectedGithubRepos().concat([raw]);
+  }
+  if (
+    !window.__githubRepoCatalog.some((r) => r.toLowerCase() === raw.toLowerCase())
+  ) {
+    window.__githubRepoCatalog = window.__githubRepoCatalog.concat([raw]);
+  }
+  input.value = "";
+  markSettingsDirty();
+  renderRepoChecklist();
+};
+
+document.getElementById("settingsForm").addEventListener("input", () => {
+  markSettingsDirty();
+});
+document.getElementById("settingsForm").addEventListener("change", () => {
+  markSettingsDirty();
+});
 document.getElementById("notifierSelect").onchange = syncDeps;
+
+document.getElementById("btnIntake").onclick = async () => {
+  try {
+    setMsg("runMsg", "");
+    const data = await api("/api/operator/intake", { method: "POST", body: "{}" });
+    const n = data.tickets && typeof data.tickets.count === "number" ? data.tickets.count : 0;
+    const skipped = data.tickets && typeof data.tickets.skippedCount === "number" ? data.tickets.skippedCount : 0;
+    setMsg(
+      "runMsg",
+      n
+        ? "Queued " + n + " new ticket(s)" + (skipped ? " (" + skipped + " already known)." : ".")
+        : "No new labeled tickets found" + (skipped ? " (" + skipped + " already known)." : "."),
+      true,
+    );
+    if (data.recentJobs) renderStatus(data);
+    else await refresh();
+  } catch (e) {
+    setMsg("runMsg", e.message, false);
+  }
+};
 
 document.getElementById("btnStart").onclick = async () => {
   try {
@@ -994,7 +2033,6 @@ document.getElementById("settingsForm").onsubmit = async (ev) => {
     const id = form.dataset.id;
     const body = {
       name: form.name.value,
-      codingRepoUrl: form.codingRepoUrl.value,
       maxCloudAgentSeats: Number(form.maxCloudAgentSeats && form.maxCloudAgentSeats.value),
       tracker: form.tracker.value,
       trackerLabel: form.trackerLabel.value,
@@ -1010,10 +2048,13 @@ document.getElementById("settingsForm").onsubmit = async (ev) => {
     if (form.notifierWebhookUrl.value.trim()) body.notifierWebhookUrl = form.notifierWebhookUrl.value.trim();
     if (form.cloudAgentCoderApiKey.value.trim()) body.cloudAgentCoderApiKey = form.cloudAgentCoderApiKey.value.trim();
     if (form.judgeApiKey.value.trim()) body.judgeApiKey = form.judgeApiKey.value.trim();
-    if (form.ticketIntakeWebhookSecret.value.trim()) body.ticketIntakeWebhookSecret = form.ticketIntakeWebhookSecret.value.trim();
+    if (form.tracker.value === "github") {
+      body.githubTrackerRepos = selectedGithubRepos();
+    }
     await api("/api/operator/workspaces/" + id, { method: "PUT", body: JSON.stringify(body) });
-    await refresh();
-    setMsg("settingsMsg", "Saved.", true);
+    window.__settingsDirty = false;
+    await refresh({ fillSettings: true });
+    setMsg("settingsMsg", "Saved. You can Find new tickets (or Start) to pull from the selected repos.", true);
   } catch (e) { setMsg("settingsMsg", e.message, false); }
 };
 
@@ -1023,6 +2064,80 @@ document.getElementById("btnTestNotify").onclick = async () => {
     const data = await api("/api/operator/test-notify", { method: "POST", body: "{}" });
     setMsg("settingsMsg", "Test sent via " + data.alerts + ".", true);
   } catch (e) { setMsg("settingsMsg", e.message, false); }
+};
+
+document.getElementById("jobsFilters").onclick = (ev) => {
+  const btn = ev.target.closest("button[data-filter]");
+  if (!btn) return;
+  jobsFilter = btn.getAttribute("data-filter") || "live";
+  renderJobsBoard();
+};
+
+document.getElementById("jobsList").onclick = async (ev) => {
+  const archiveBtn = ev.target.closest("button.archive");
+  const unarchiveBtn = ev.target.closest("button.unarchive");
+  const btn = archiveBtn || unarchiveBtn;
+  if (!btn) return;
+  const isUnarchive = Boolean(unarchiveBtn);
+  const ticketId = (
+    btn.getAttribute(isUnarchive ? "data-unarchive-ticket" : "data-archive-ticket") || ""
+  ).trim();
+  const eventId = (
+    btn.getAttribute(isUnarchive ? "data-unarchive-event" : "data-archive-event") || ""
+  ).trim();
+  if (!ticketId && !eventId) return;
+  btn.disabled = true;
+  try {
+    setMsg("jobsMsg", "");
+    const body = ticketId ? { ticketId } : { eventId };
+    const data = await api(
+      isUnarchive ? "/api/operator/jobs/unarchive" : "/api/operator/jobs/archive",
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    renderStatus(data);
+    if (isUnarchive) {
+      setMsg(
+        "jobsMsg",
+        data.alreadyActive
+          ? "Already active."
+          : "Unarchived" + (data.agentUnarchived ? " (Cloud Agent too)." : "."),
+        true,
+      );
+      jobsFilter = "live";
+      renderJobsBoard();
+    } else {
+      setMsg(
+        "jobsMsg",
+        data.alreadyArchived
+          ? "Already archived."
+          : "Archived" + (data.agentArchived ? " (Cloud Agent too)." : "."),
+        true,
+      );
+    }
+  } catch (e) {
+    setMsg("jobsMsg", e.message, false);
+    btn.disabled = false;
+  }
+};
+
+document.getElementById("btnArchiveAll").onclick = async () => {
+  if (!confirm("Archive all remembered jobs and their Cloud Agents?")) return;
+  try {
+    setMsg("jobsMsg", "");
+    const data = await api("/api/operator/jobs/archive-all", {
+      method: "POST",
+      body: "{}",
+    });
+    jobsFilter = "archived";
+    renderStatus(data);
+    setMsg(
+      "jobsMsg",
+      "Archived " + (data.archived || 0) + " job(s). Showing Archived filter.",
+      true,
+    );
+  } catch (e) {
+    setMsg("jobsMsg", e.message, false);
+  }
 };
 
 refresh().catch((e) => setMsg("runMsg", e.message, false));

@@ -86,15 +86,24 @@ export function memoryStub(): MemoryPort & { rows: JobRecord[] } {
   };
 }
 
-export function notifierStub(): NotifierPort & { titles: string[]; bodies: string[] } {
+export function notifierStub(): NotifierPort & {
+  titles: string[];
+  bodies: string[];
+  choiceBatches: NonNullable<Parameters<NotifierPort["notify"]>[0]["choices"]>[];
+} {
   const titles: string[] = [];
   const bodies: string[] = [];
+  const choiceBatches: NonNullable<
+    Parameters<NotifierPort["notify"]>[0]["choices"]
+  >[] = [];
   return {
     titles,
     bodies,
-    async notify({ title, body }) {
+    choiceBatches,
+    async notify({ title, body, choices }) {
       titles.push(title);
       bodies.push(body);
+      if (choices?.length) choiceBatches.push(choices);
     },
   };
 }
@@ -282,6 +291,25 @@ export const scriptedSystemOne: SystemOneFn = async ({ state, questions }) => {
     const action = /cta|button|color|prefer|copy|label|brand/i.test(text)
       ? "ask"
       : "clear";
+    return {
+      answers: {
+        action: {
+          type: "choice",
+          choice: action,
+          confidence: 0.9,
+          probabilities: { [action]: 0.9 },
+        },
+      },
+    };
+  }
+
+  if (role === "manager_ticket_orient") {
+    // Orient when ticket looks heavy / link-rich; skip for short familiar copy.
+    const action =
+      /https?:\/\//i.test(text) ||
+      /figma|spec|architecture|migrate|multi-step|domain/i.test(text)
+        ? "orient"
+        : "clear";
     return {
       answers: {
         action: {

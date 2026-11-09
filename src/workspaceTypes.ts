@@ -16,12 +16,17 @@ export type WorkspaceConfig = {
   id: string;
   name: string;
   codingRepoUrl: string;
+  /**
+   * GitHub Issues intake allowlist — `owner/repo` strings.
+   * Empty = no auto intake until the operator picks repos.
+   */
+  githubTrackerRepos: string[];
   trackerSettings: TrackerSettings;
   notifierSettings: NotifierSettings;
   ciMode: CiMode;
   cloudAgentCoderApiKey: string;
   judgeApiKey: string;
-  ticketIntakeWebhookSecret: string;
+  githubWebhookSecret: string;
   coderModelCheap: string;
   coderModelStandard: string;
   coderModelStrong: string;
@@ -38,9 +43,13 @@ export type ActiveState = {
 
 export type { TrackerKind, TrackerSettings, NotifierKind, NotifierSettings };
 
-/** Operator attention ceiling — not a spend brake. */
+/**
+ * Operator attention ceiling — not a spend brake.
+ * Cap at 5: stays under typical Cursor Pro concurrent Cloud Agent limits (~8)
+ * and keeps the human review load manageable (finish a batch, then intake more).
+ */
 export const MAX_CLOUD_AGENT_SEATS_MIN = 1;
-export const MAX_CLOUD_AGENT_SEATS_MAX = 10;
+export const MAX_CLOUD_AGENT_SEATS_MAX = 5;
 export const MAX_CLOUD_AGENT_SEATS_DEFAULT = 3;
 
 export function clampMaxCloudAgentSeats(raw: unknown): number {
