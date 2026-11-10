@@ -1,0 +1,36 @@
+/* Shared dark tokens for the operator desk and later architecture canvases. */
+:root {
+  color-scheme: dark;
+  --ink: #e7eef8;
+  --ink-soft: #c9d4e4;
+  --muted: #b7c3d4;
+  --line: rgba(148, 163, 184, 0.28);
+  --line-strong: rgba(148, 163, 184, 0.48);
+  --paper: #020617;
+  --panel: #0b1220;
+  --panel-2: #111a2b;
+  --accent: #22d3ee;
+  --accent-hover: #67e8f9;
+  --accent-soft: rgba(34, 211, 238, 0.14);
+  --accent-line: rgba(34, 211, 238, 0.5);
+  --on-accent: #04242c;
+  --go: #34d399;
+  --go-soft: rgba(52, 211, 153, 0.14);
+  --go-line: rgba(52, 211, 153, 0.5);
+  --on-go: #022c22;
+  --pause: #fbbf24;
+  --pause-soft: rgba(251, 191, 36, 0.14);
+  --pause-line: rgba(251, 191, 36, 0.5);
+  --stop: #f87171;
+  --stop-soft: rgba(248, 113, 113, 0.14);
+  --stop-line: rgba(248, 113, 113, 0.55);
+  --warn: #fb923c;
+  --warn-soft: rgba(251, 146, 60, 0.14);
+  --warn-line: rgba(251, 146, 60, 0.5);
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow: 0 0 0 1px rgba(34, 211, 238, 0.06), 0 18px 40px -28px rgba(0, 0, 0, 0.85);
+  --font: "Outfit", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}

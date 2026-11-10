@@ -8,52 +8,23 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/viz/theme.css" />
 <style>
-  :root {
-    --ink: #16181d;
-    --ink-soft: #2a2f3a;
-    --muted: #667084;
-    --line: #e3e6ec;
-    --line-strong: #cfd5e0;
-    --paper: #eceef2;
-    --panel: #ffffff;
-    --panel-2: #f7f8fa;
-    --accent: #0f766e;
-    --accent-hover: #0b5f59;
-    --accent-soft: #e7f5f3;
-    --accent-line: #b7ddd8;
-    --go: #047857;
-    --go-soft: #e8f7f0;
-    --go-line: #9fd4b8;
-    --pause: #a16207;
-    --pause-soft: #fbf3dd;
-    --pause-line: #e8d48a;
-    --stop: #b91c1c;
-    --stop-soft: #fdecec;
-    --warn: #9a3412;
-    --warn-soft: #fff1e8;
-    --radius: 10px;
-    --radius-sm: 7px;
-    --shadow: 0 1px 0 rgba(22, 24, 29, 0.04), 0 12px 28px -22px rgba(22, 24, 29, 0.45);
-    --font: "Outfit", system-ui, sans-serif;
-    --mono: "IBM Plex Mono", ui-monospace, monospace;
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  }
   * { box-sizing: border-box; }
-  html { color-scheme: light; }
+  html { color-scheme: dark; }
   body {
     margin: 0;
     min-height: 100vh;
     font-family: var(--font);
     color: var(--ink);
     background:
-      radial-gradient(ellipse 55% 40% at 8% -5%, #d9e8e5 0%, transparent 58%),
-      radial-gradient(ellipse 45% 30% at 100% 0%, #e4e7ee 0%, transparent 52%),
-      linear-gradient(180deg, #f4f5f7 0%, var(--paper) 40%, #e8eaef 100%);
+      radial-gradient(ellipse 55% 42% at 8% -8%, rgba(34, 211, 238, 0.09), transparent 58%),
+      radial-gradient(ellipse 42% 32% at 100% 0%, rgba(167, 139, 250, 0.07), transparent 52%),
+      var(--paper);
     text-align: left;
   }
   main {
-    max-width: 880px;
+    max-width: 1180px;
     margin: 0 auto;
     padding: 2.25rem 1.35rem 4.5rem;
     animation: rise 0.45s var(--ease) both;
@@ -181,7 +152,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     appearance: none;
     padding-right: 2.25rem;
     background-color: var(--panel);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23667084' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.25L6 7.75L9.5 4.25' stroke='%23c9d4e4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.75rem center;
     background-size: 0.75rem;
@@ -209,8 +180,8 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   button.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
-    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 8px 18px -12px rgba(15, 118, 110, 0.85);
+    color: var(--on-accent);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 8px 18px -12px rgba(34, 211, 238, 0.55);
   }
   button.primary:hover:not(:disabled) {
     background: var(--accent-hover);
@@ -219,18 +190,18 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   button.go {
     background: var(--go);
     border-color: var(--go);
-    color: #fff;
-    box-shadow: 0 1px 0 rgba(255,255,255,0.16) inset, 0 8px 18px -12px rgba(4, 120, 87, 0.75);
+    color: var(--on-go);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.16) inset, 0 8px 18px -12px rgba(52, 211, 153, 0.45);
   }
   button.go:hover:not(:disabled) { filter: brightness(1.05); border-color: var(--go); }
   button.pause {
     background: var(--pause-soft);
     border-color: var(--pause-line);
-    color: #7a4e08;
+    color: var(--pause);
   }
   button.stop {
     background: var(--panel);
-    border-color: #f0b4b4;
+    border-color: var(--stop-line);
     color: var(--stop);
   }
   button.stop:hover:not(:disabled) {
@@ -386,8 +357,9 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     width: max-content;
     max-width: 17rem;
     padding: 0.5rem 0.6rem;
-    background: var(--ink);
-    color: #fff;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
     font-family: var(--font);
     font-size: 0.75rem;
     font-weight: 500;
@@ -548,17 +520,17 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   .jobs li.g-active { border-left-color: var(--accent); }
   .jobs li.g-review { border-left-color: var(--go); }
   .jobs li.g-paused { border-left-color: var(--pause); }
-  .jobs li.g-done { border-left-color: #9aa3ad; }
-  .jobs li.g-noise { border-left-color: #c9c2b8; opacity: 0.9; }
+  .jobs li.g-done { border-left-color: #94a3b8; }
+  .jobs li.g-noise { border-left-color: #64748b; opacity: 0.8; }
   .jobs li.g-archived {
-    border-left-color: #9aa3ad;
+    border-left-color: #94a3b8;
     background:
       repeating-linear-gradient(
         -12deg,
         transparent,
         transparent 10px,
-        rgba(22, 24, 29, 0.015) 10px,
-        rgba(22, 24, 29, 0.015) 11px
+        rgba(255, 255, 255, 0.035) 10px,
+        rgba(255, 255, 255, 0.035) 11px
       ),
       var(--panel);
   }
@@ -581,11 +553,11 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .jobs li.g-needs .status-chip { color: var(--warn); border-color: #f0c7ae; background: var(--warn-soft); }
+  .jobs li.g-needs .status-chip { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
   .jobs li.g-active .status-chip { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
   .jobs li.g-review .status-chip { color: var(--go); border-color: var(--go-line); background: var(--go-soft); }
   .jobs li.g-paused .status-chip { color: var(--pause); border-color: var(--pause-line); background: var(--pause-soft); }
-  .jobs li.g-archived .status-chip { color: #6a7380; }
+  .jobs li.g-archived .status-chip { color: var(--muted); }
 
   .jobs-toolbar {
     display: flex;
@@ -617,9 +589,9 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     transform: none;
   }
   .jobs-filters button[aria-pressed="true"] {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
   }
   .jobs-filters button .n {
     font-weight: 500;
@@ -630,7 +602,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   .jobs-actions button.danger {
     font-size: 0.75rem;
     padding: 0.34rem 0.65rem;
-    border: 1px solid #f0b4b4;
+    border: 1px solid var(--stop-line);
     color: var(--stop);
     background: var(--panel);
     border-radius: 999px;
@@ -652,7 +624,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     border-radius: 999px;
   }
   .jobs .card-actions button.archive:hover {
-    border-color: #f0b4b4;
+    border-color: var(--stop-line);
     color: var(--stop);
     transform: none;
   }
@@ -869,7 +841,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     color: var(--ink);
     width: 100%;
   }
-  input::placeholder { color: #9aa3b2; }
+  input::placeholder { color: #9fb0c4; }
   .field-note {
     font-size: 0.78rem;
     font-weight: 450;
@@ -982,7 +954,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     font: 600 0.9rem var(--font);
     cursor: pointer;
   }
-  .tab.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tab.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .env-chip {
     font-family: var(--mono);
     font-size: 0.68rem;
@@ -1075,32 +1047,151 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     background: transparent;
     color: var(--muted);
     border-radius: 999px;
-    padding: 0.22rem 0.65rem;
+    padding: 0.35rem 0.7rem;
+    min-height: 2rem;
     font: 600 0.8rem var(--font);
     cursor: pointer;
   }
-  .usage-range button.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .usage-range button.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .face-rail { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.15rem 0 0.55rem; }
   .face-rail button {
     border: 1px solid var(--line);
     background: transparent;
     color: var(--muted);
     border-radius: 999px;
-    padding: 0.22rem 0.7rem;
+    padding: 0.4rem 0.7rem;
+    min-height: 2rem;
     font: 600 0.8rem var(--font);
     cursor: pointer;
   }
-  .face-rail button.is-on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .usage-chart {
-    height: 480px;
-    width: 100%;
+  .face-rail button.is-on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .usage-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+    margin: 0 0 0.85rem;
+  }
+  .usage-stat {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem 0.85rem;
+    box-shadow: var(--shadow);
+  }
+  .usage-stat .k {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 550;
+  }
+  .usage-stat .n {
+    margin-top: 0.2rem;
+    font-family: var(--mono);
+    font-size: 1.28rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+  .usage-stage {
+    display: grid;
+    grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+  .usage-list {
+    max-height: 480px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.4rem;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
   }
-  .front-plane { min-height: 3rem; margin-top: 0.75rem; }
+  .usage-list .why { margin: 0.45rem 0.45rem 0.55rem; }
+  .usage-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.65rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.48rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink);
+    font-size: 0.84rem;
+    font-weight: 550;
+    box-shadow: none;
+  }
+  .usage-row:hover:not(:disabled) {
+    transform: none;
+    border-color: var(--line-strong);
+    background: var(--panel-2);
+  }
+  .usage-row.is-on {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .usage-row-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .usage-row-value {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .usage-canvas-wrap { position: relative; min-width: 0; }
+  .usage-zoom {
+    position: absolute;
+    z-index: 2;
+    top: 0.55rem;
+    right: 0.55rem;
+    display: flex;
+    gap: 0.3rem;
+  }
+  .usage-zoom[hidden] { display: none; }
+  .usage-zoom button {
+    min-width: 2rem;
+    min-height: 2rem;
+    padding: 0.3rem 0.55rem;
+    background: var(--panel-2);
+    color: var(--ink);
+  }
+  .usage-zoom button:hover:not(:disabled) { transform: none; }
+  .usage-chart {
+    height: 480px;
+    width: 100%;
+    background:
+      radial-gradient(ellipse 60% 50% at 50% 40%, rgba(34, 211, 238, 0.05), transparent 70%),
+      #070d18;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .front-plane {
+    min-height: 3rem;
+    margin-top: 0.75rem;
+    padding: 0.85rem 1rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
   .front-plane h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .front-plane .fact { font-family: var(--mono); font-size: 0.78rem; }
+  @media (max-width: 800px) {
+    .usage-stats, .usage-stage { grid-template-columns: 1fr; }
+    .usage-list { max-height: 16rem; }
+  }
   .mark-value {
     font-family: var(--mono);
     font-size: 0.72rem;
@@ -1217,7 +1308,7 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
     color: var(--go);
   }
   .skill-chip.is-miss {
-    border-color: #f0c4c4;
+    border-color: var(--stop-line);
     background: var(--stop-soft);
     color: var(--stop);
   }
@@ -1520,7 +1611,8 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
       </div>
     </div>
     <p id="usageNote" class="why"></p>
-    <div class="face-rail" role="tablist" aria-label="Chart axis">
+    <div id="usageStats" class="usage-stats"></div>
+    <div class="face-rail" role="tablist" aria-label="Usage view">
       <button type="button" id="faceTicket" class="is-on">Tickets</button>
       <button type="button" id="faceTool">Tools</button>
       <button type="button" id="faceStage">Time in stage</button>
@@ -1528,7 +1620,17 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
       <button type="button" id="faceRoute">Jev routing</button>
       <button type="button" id="faceOutcome">Outcomes</button>
     </div>
-    <div id="usageChart" class="usage-chart" aria-label="Three-dimensional spend chart. Drag to turn, scroll to zoom, click a bar for the rows."></div>
+    <div class="usage-stage">
+      <div id="usageList" class="usage-list" role="listbox" aria-label="Ranked rows"></div>
+      <div class="usage-canvas-wrap">
+        <div class="usage-zoom" role="group" aria-label="Graph zoom">
+          <button type="button" id="usageZoomIn" aria-label="Zoom in">+</button>
+          <button type="button" id="usageZoomOut" aria-label="Zoom out">−</button>
+          <button type="button" id="usageZoomReset">Reset view</button>
+        </div>
+        <div id="usageChart" class="usage-chart" aria-label="Usage graph. The ranked list has the same rows. Drag a node to pin it. Double-click a node to release it. Zoom with the buttons."></div>
+      </div>
+    </div>
     <div id="usageFront" class="front-plane"></div>
   </section>
   </div>
@@ -1563,7 +1665,8 @@ export const OPERATOR_HTML = `<!DOCTYPE html>
   </div>
 </main>
 <script src="/vendor/echarts.min.js"></script>
-<script src="/vendor/echarts-gl.min.js"></script>
+<script src="/viz/forceGraph.js"></script>
+<script src="/viz/usageModel.js"></script>
 <script>
 async function api(path, opts) {
   const res = await fetch(path, {
@@ -2593,10 +2696,10 @@ var improveData = null;
 var trendData = null;
 var skillData = null;
 var usagePick = null;
-var usageChart = null;
-var usageChartKind = "";
 var usageCube = null;
 var usageMix = [];
+var usageRows = [];
+var usagePicks = {};
 var usageFace = "ticket";
 
 function el(tag, className, text) {
@@ -2624,53 +2727,6 @@ function factsFor(day, rowKey) {
     return rowMatches(f, rowKey);
   });
 }
-function buildCube() {
-  var data = usageData;
-  var days = data.trend.map(function (d) { return d.day; });
-  var rows = [];
-  if (usageFace === "ticket") {
-    data.byTicket.forEach(function (t) {
-      rows.push({ key: t.ticketId, label: shortId(t.ticketId), total: t.usd });
-    });
-    data.facts.forEach(function (f) {
-      if (!f.ticketId || rows.some(function (r) { return r.key === f.ticketId; })) return;
-      rows.push({ key: f.ticketId, label: shortId(f.ticketId), total: 0 });
-    });
-    if (data.facts.some(function (f) { return f.kind === "coder_run" && !f.ticketId && f.usd; })) {
-      rows.push({ key: "__untagged__", label: "Untagged", total: 0 });
-    }
-  } else if (usageFace === "tool") {
-    data.tools.forEach(function (t) {
-      rows.push({ key: t.name, label: t.name, total: t.name === "Judge" ? 0 : t.costUsd });
-    });
-  }
-  var bars = [];
-  var untimed = false;
-  rows.forEach(function (row, yi) {
-    var placed = 0;
-    days.forEach(function (day, xi) {
-      var matched = factsFor(day, row.key);
-      var value = matched.reduce(function (sum, f) { return sum + (f.usd || 0); }, 0);
-      if (value > 0) {
-        bars.push({ value: [xi, yi, value], day: day, rowKey: row.key });
-        placed += value;
-      }
-    });
-    if (usageFace === "ticket" && placed === 0 && row.total > 0) {
-      untimed = true;
-      bars.push({
-        value: [days.length, yi, row.total],
-        day: "",
-        rowKey: row.key,
-        untimed: true,
-      });
-    }
-  });
-  return { days: untimed ? days.concat(["recorded"]) : days, rows: rows, bars: bars };
-}
-function barValueText(n) {
-  return usd(n);
-}
 function paintFact(box, f) {
   var line = el("div", "fact");
   var left = el("span");
@@ -2685,16 +2741,6 @@ function paintFact(box, f) {
   line.appendChild(el("span", "mark-value", bits.join(" · ")));
   box.appendChild(line);
 }
-function ensureChart(kind) {
-  var node = document.getElementById("usageChart");
-  if (usageChart && usageChartKind !== kind) {
-    usageChart.dispose();
-    usageChart = null;
-  }
-  usageChartKind = kind;
-  usageChart = usageChart || echarts.init(node);
-  return usageChart;
-}
 function paintFront() {
   var box = document.getElementById("usageFront");
   box.innerHTML = "";
@@ -2708,14 +2754,34 @@ function paintFront() {
       if (o.needsYouStops) line += " Stopped for you " + o.needsYouStops + " times.";
       if (w.extraAgents) line += " " + w.extraAgents + " extra agents.";
       line += bn
-        ? " " + (STAGE_LABEL[bn.stage] || bn.stage) + " is where tickets are waiting. Click a step to see them."
+        ? " " + (STAGE_LABEL[bn.stage] || bn.stage) + " is where tickets are waiting. Choose it in the list or on the path."
         : " No ticket has moved through these steps in this window. A run can still cost money without being tied to a ticket.";
       box.appendChild(el("p", "why", line));
     } else if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
       box.appendChild(el("p", "why", mixCaption()));
+    } else if (usageFace === "tool") {
+      box.appendChild(el("p", "why", "Cloud Agent dollars are for this window. Judge dollars are the month total in the summary above. Choose a tool in the list or on the graph."));
     } else {
-      box.appendChild(el("p", "why", "Drag to turn the chart. Scroll to zoom. Click a bar to read the rows behind that day and ticket."));
+      box.appendChild(el("p", "why", "The list and the graph show the same tickets. Choose one to read the journal. Drag a node to pin it, then double-click to release it."));
     }
+    return;
+  }
+  if (usagePick.scope === "day") {
+    box.appendChild(el("h3", "", usagePick.day));
+    box.appendChild(el("p", "why", "Journal rows on this day."));
+    var dayFacts = (usageData.facts || []).filter(function (f) {
+      return f.at && f.at.slice(0, 10) === usagePick.day;
+    });
+    if (!dayFacts.length) {
+      box.appendChild(el("p", "why", "No rows for this day."));
+      return;
+    }
+    dayFacts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
+    return;
+  }
+  if (usagePick.scope === "recorded") {
+    box.appendChild(el("h3", "", "Recorded"));
+    box.appendChild(el("p", "why", "These amounts sit on a ticket, and the journal has no day for them. Choose the ticket in the list."));
     return;
   }
   if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
@@ -2749,14 +2815,15 @@ function paintFront() {
     stageFacts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
     return;
   }
-  var row = (usageCube.rows || []).filter(function (r) { return r.key === usagePick.rowKey; })[0];
+  var cubeRows = usageCube && usageCube.rows ? usageCube.rows : [];
+  var row = cubeRows.filter(function (r) { return r.key === usagePick.rowKey; })[0];
   box.appendChild(el("h3", "", (row ? row.label : usagePick.rowKey) + (usagePick.day ? " · " + usagePick.day : "")));
   if (usagePick.untimed && row) {
-    box.appendChild(el("p", "why", usd(row.total) + " is recorded on this ticket. The journal has no day for it, so the bar sits under recorded."));
+    box.appendChild(el("p", "why", usd(row.total) + " is recorded on this ticket. The journal has no day for it."));
   }
   var facts = factsFor(usagePick.untimed ? "" : usagePick.day, usagePick.rowKey);
   if (!facts.length) {
-    if (!usagePick.untimed) box.appendChild(el("p", "why", "No rows for this bar."));
+    if (!usagePick.untimed) box.appendChild(el("p", "why", "No rows for this selection."));
     return;
   }
   facts.slice().reverse().slice(0, 12).forEach(function (f) { paintFact(box, f); });
@@ -2775,310 +2842,95 @@ function mixCaption() {
   var w = usageData.waste || {};
   if (usageFace === "model") {
     var share = usageData.tiles.cheapestShare == null ? "" : " " + Math.round(usageData.tiles.cheapestShare * 100) + "% of picks were a cheap model.";
-    return "Each bar is a coder model Jev can choose. The label is picks and dollars." + share;
+    return "Each row is a coder model Jev can choose. The number is picks and dollars." + share;
   }
-  if (usageFace === "route") return "Each bar is a model Jev chose, or why a new Cloud Agent was started. Click a bar for the picks.";
+  if (usageFace === "route") return "Each row is a model Jev chose, or why a new Cloud Agent was started. Choose a row to read the picks.";
   var time = o.medianTimeToPrMs == null ? "no pull request yet" : dur(o.medianTimeToPrMs) + " median to a pull request";
   var cost = o.costPerFinishedUsd == null ? "no finished ticket" : usd(o.costPerFinishedUsd) + " per finished ticket";
   var agents = o.agentsPerTicket == null ? "" : " " + o.agentsPerTicket + " agents per ticket.";
   return "Started against finished, plus the waste around them. " + time + ". " + cost + "." + agents + (w.unfinishedCostUsd ? " Unfinished spend " + usd(w.unfinishedCostUsd) + "." : "");
 }
-function mixRows() {
-  if (usageFace === "model") {
-    var hasUsd = (usageData.modelMix || []).some(function (r) { return r.usd > 0; });
-    return {
-      xName: hasUsd ? "USD" : "Picks",
-      rows: (usageData.modelMix || []).map(function (r) {
-        return {
-          key: r.modelId,
-          label: r.modelId,
-          value: hasUsd ? r.usd : r.calls,
-          by: "model",
-          note: r.calls + (r.calls === 1 ? " pick" : " picks") + " · " + usd(r.usd),
-        };
-      }),
-    };
-  }
-  if (usageFace === "route") {
-    var routed = usageData.routing || [];
-    if (routed.length) {
-      return {
-        xName: "Picks",
-        rows: routed.map(function (r) {
-          return {
-            key: r.modelId + "\\n" + r.reason,
-            label: r.modelId,
-            value: r.count,
-            by: "model",
-            modelId: r.modelId,
-            reason: r.reason,
-            note: r.count + (r.count === 1 ? " pick" : " picks") + " · " + reasonLabel(r.reason) + (r.band ? " · " + r.band : ""),
-          };
-        }),
-      };
-    }
-    return {
-      xName: "Starts",
-      rows: (usageData.byReason || []).map(function (r) {
-        return { key: r.reason, label: reasonLabel(r.reason), value: r.count, by: "reason", note: r.count + (r.count === 1 ? " start" : " starts") };
-      }),
-    };
-  }
-  var o = usageData.outcomes || {};
-  var w = usageData.waste || {};
+function usageFormat() {
   return {
-    xName: "Count",
-    rows: [
-      { key: "started", label: "Started", value: o.ticketsStarted || 0, by: "outcome", note: "Tickets that entered coding or a seat." },
-      { key: "finished", label: "Finished", value: o.ticketsFinished || 0, by: "outcome", note: "Tickets that opened or closed a pull request." },
-      { key: "needs_you", label: "Stopped for you", value: o.needsYouStops || 0, by: "outcome", note: "Times a ticket paused because it needed you." },
-      { key: "extra", label: "Extra agents", value: w.extraAgents || 0, by: "outcome", note: "Agents beyond the first one on a ticket." },
-      { key: "no_pr", label: "No pull request", value: w.ticketsWithoutPr || 0, by: "outcome", note: "Tickets that started an agent and have not opened a pull request." },
-    ],
+    usd: usd,
+    dur: dur,
+    shortId: shortId,
+    stageLabel: function (stage) { return STAGE_LABEL[stage] || stage; },
+    reasonLabel: reasonLabel,
   };
 }
-function paintMixChart() {
-  var chart = ensureChart("2d");
-  var spec = mixRows();
-  usageMix = spec.rows;
-  chart.setOption({
-    backgroundColor: "transparent",
-    grid: { left: 148, right: 64, top: 16, bottom: 36 },
-    tooltip: {
-      trigger: "axis",
-      axisPointer: { type: "shadow" },
-      formatter: function (items) {
-        var row = spec.rows[items[0].dataIndex];
-        return row ? row.label + "<br>" + row.note : "";
-      },
-    },
-    xAxis: {
-      type: "value",
-      name: spec.xName,
-      min: 0,
-      axisLabel: { color: "#667084", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
-      nameTextStyle: { color: "#667084", fontFamily: "Outfit, sans-serif" },
-      splitLine: { lineStyle: { color: "#e3e6ec" } },
-    },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: spec.rows.length ? spec.rows.map(function (r) { return r.label; }) : ["—"],
-      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 13, width: 132, overflow: "truncate" },
-      axisTick: { show: false },
-      axisLine: { show: false },
-    },
-    graphic: spec.rows.length ? [] : [{
-      type: "text",
-      left: "center",
-      top: "middle",
-      style: { text: "Nothing recorded in this window yet.", fill: "#667084", font: "15px Outfit, sans-serif" },
-    }],
-    series: spec.rows.length ? [{
-      type: "bar",
-      barWidth: 16,
-      data: spec.rows.map(function (r) {
-        return { value: r.value, itemStyle: { color: "#0f766e", borderRadius: [0, 4, 4, 0] } };
-      }),
-      label: {
-        show: true,
-        position: "right",
-        color: "#2a2f3a",
-        fontFamily: "IBM Plex Mono, monospace",
-        fontSize: 12,
-        formatter: function (p) {
-          var row = spec.rows[p.dataIndex];
-          if (!row) return "";
-          return spec.xName === "USD" ? usd(row.value) : String(row.value);
-        },
-      },
-    }] : [],
-  }, true);
-  chart.off("click");
-  chart.on("click", function (params) {
-    var row = spec.rows[params.dataIndex];
-    if (!row) return;
-    usagePick = { day: "", rowKey: row.key, untimed: false };
-    paintFront();
+function paintStats() {
+  var box = document.getElementById("usageStats");
+  if (!box || !usageData) return;
+  var tiles = usageData.tiles || {};
+  var windowLabel = usageDays === 1 ? "24 hours" : "7 days";
+  var stats = [
+    ["Cost, " + windowLabel, usd(tiles.costUsd)],
+    ["Cursor this month", usd(tiles.monthCursorUsd)],
+    ["Judge this month", usd(tiles.monthTypesafeUsd)],
+  ];
+  box.replaceChildren();
+  stats.forEach(function (pair) {
+    var card = el("div", "usage-stat");
+    card.appendChild(el("div", "k", pair[0]));
+    card.appendChild(el("div", "n", pair[1]));
+    box.appendChild(card);
   });
-  chart.resize();
 }
-function paintStageChart() {
-  var chart = ensureChart("2d");
-  var stages = usageData.stages || [];
-  var bottleneck = usageData.bottleneck && usageData.bottleneck.stage;
-  chart.setOption({
-    backgroundColor: "transparent",
-    grid: { left: 148, right: 130, top: 16, bottom: 36 },
-    tooltip: {
-      trigger: "axis",
-      axisPointer: { type: "shadow" },
-      formatter: function (items) {
-        var s = stages[items[0].dataIndex];
-        if (!s) return "";
-        var text = (STAGE_LABEL[s.stage] || s.stage) + "<br>" + dur(s.waitMs) + " waiting<br>" + s.entered + " entered";
-        if (s.failures) text += "<br>" + s.failures + " failed";
-        return text;
-      },
-    },
-    xAxis: {
-      type: "value",
-      name: "Minutes waiting",
-      min: 0,
-      axisLabel: { color: "#667084", fontFamily: "IBM Plex Mono, monospace", fontSize: 11 },
-      nameTextStyle: { color: "#667084", fontFamily: "Outfit, sans-serif" },
-      splitLine: { lineStyle: { color: "#e3e6ec" } },
-    },
-    yAxis: {
-      type: "category",
-      inverse: true,
-      data: stages.map(function (s) { return STAGE_LABEL[s.stage] || s.stage; }),
-      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 13 },
-      axisTick: { show: false },
-      axisLine: { show: false },
-    },
-    series: [{
-      type: "bar",
-      barWidth: 16,
-      data: stages.map(function (s) {
-        return {
-          value: Math.round(s.waitMs / 60000),
-          itemStyle: { color: s.stage === bottleneck ? "#9a3412" : "#0f766e", borderRadius: [0, 4, 4, 0] },
-        };
-      }),
-      label: {
-        show: true,
-        position: "right",
-        color: "#2a2f3a",
-        fontFamily: "IBM Plex Mono, monospace",
-        fontSize: 12,
-        formatter: function (p) {
-          var s = stages[p.dataIndex];
-          if (!s || (!s.entered && !s.waitMs && !s.failures)) return "0";
-          var bits = [dur(s.waitMs)];
-          if (s.entered) bits.push(s.entered + (s.entered === 1 ? " ticket" : " tickets"));
-          if (s.failures) bits.push(s.failures + " failed");
-          return bits.join(" · ");
-        },
-      },
-    }],
-  }, true);
-  chart.off("click");
-  chart.on("click", function (params) {
-    var s = stages[params.dataIndex];
-    if (!s) return;
-    usagePick = { day: "", rowKey: s.stage, untimed: false };
-    paintFront();
+function paintList(rows) {
+  var box = document.getElementById("usageList");
+  box.replaceChildren();
+  if (!rows.length) {
+    box.appendChild(el("p", "why", "Nothing measured on this face yet."));
+    return;
+  }
+  var sorted = rows.slice().sort(function (a, b) {
+    return (b.weight || 0) - (a.weight || 0) || String(a.label).localeCompare(String(b.label));
   });
-  chart.resize();
+  sorted.forEach(function (row) {
+    var on = !!(usagePick && usagePick.id === row.id);
+    var btn = el("button", "usage-row" + (on ? " is-on" : ""));
+    btn.type = "button";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+    btn.appendChild(el("span", "usage-row-label", row.label));
+    btn.appendChild(el("span", "usage-row-value", row.valueText));
+    btn.onclick = function () {
+      usagePick = row.pick;
+      paintList(rows);
+      paintFront();
+      var selected = box.querySelector(".usage-row.is-on");
+      if (selected) selected.focus();
+      if (window.AgentViz) AgentViz.select(document.getElementById("usageChart"), row.id);
+    };
+    box.appendChild(btn);
+  });
 }
 function paintChart() {
   var node = document.getElementById("usageChart");
-  if (typeof echarts === "undefined") {
-    node.textContent = "The 3D chart library did not load.";
+  if (!window.AgentUsage || !window.AgentViz) {
+    node.textContent = "The graph module did not load.";
     return;
   }
-  if (usageFace === "stage") {
-    paintStageChart();
-    return;
-  }
-  if (usageFace === "model" || usageFace === "route" || usageFace === "outcome") {
-    paintMixChart();
-    return;
-  }
-  usageCube = buildCube();
-  var cube = usageCube;
-  var chart = ensureChart("3d");
-  usageChart = chart;
-  var axisText = { color: "#667084", fontFamily: "Outfit, sans-serif", fontSize: 11 };
-  var option = {
-    backgroundColor: "transparent",
-    tooltip: {
-      formatter: function (p) {
-        var bar = cube.bars[p.dataIndex];
-        if (!bar) return "";
-        var row = cube.rows[bar.value[1]];
-        var when = bar.untimed ? "Not tied to one day" : bar.day;
-        return (row ? row.label : "") + "<br>" + when + "<br><b>" + barValueText(bar.value[2]) + "</b>";
-      },
+  var built = AgentUsage.build(usageData, usageFace, usageFormat(), usagePick && usagePick.id);
+  usageMix = built.mix || [];
+  usageCube = built.cube;
+  usageRows = built.rows || [];
+  usagePicks = built.picks || {};
+  paintList(usageRows);
+  var zoom = document.querySelector(".usage-zoom");
+  if (zoom) zoom.hidden = !(built.graph.nodes && built.graph.nodes.length);
+  AgentViz.mount(node, built.graph, {
+    onSelect: function (id) {
+      if (!usagePicks[id]) return;
+      usagePick = usagePicks[id];
+      paintList(usageRows);
+      paintFront();
+      AgentViz.select(node, id);
     },
-    xAxis3D: {
-      type: "category",
-      name: "Day",
-      data: cube.days.map(function (d) { return d === "recorded" ? "recorded" : d.slice(5); }),
-      axisLabel: axisText,
-      nameTextStyle: axisText,
-    },
-    yAxis3D: {
-      type: "category",
-      name: usageFace === "tool" ? "Tool" : "Ticket",
-      data: cube.rows.length ? cube.rows.map(function (r) { return r.label; }) : ["—"],
-      axisLabel: { color: "#16181d", fontFamily: "Outfit, sans-serif", fontSize: 12 },
-      nameTextStyle: axisText,
-    },
-    zAxis3D: {
-      type: "value",
-      name: "USD",
-      min: 0,
-      axisLabel: {
-        color: "#667084",
-        fontFamily: "IBM Plex Mono, monospace",
-        fontSize: 11,
-        formatter: function (v) { return barValueText(v); },
-      },
-      nameTextStyle: axisText,
-    },
-    grid3D: {
-      boxWidth: 150,
-      boxDepth: Math.max(48, Math.min(120, cube.rows.length * 36)),
-      boxHeight: 80,
-      environment: "#ffffff",
-      axisPointer: { show: true, lineStyle: { color: "#0f766e" } },
-      light: { main: { intensity: 1.15, shadow: true }, ambient: { intensity: 0.45 } },
-      viewControl: {
-        projection: "perspective",
-        distance: 200,
-        alpha: 24,
-        beta: 38,
-        minDistance: 100,
-        maxDistance: 400,
-      },
-    },
-    series: cube.bars.length ? [{
-      type: "bar3D",
-      data: cube.bars.map(function (b) { return { value: b.value }; }),
-      shading: "lambert",
-      bevelSize: 0.3,
-      bevelSmoothness: 2,
-      itemStyle: { color: "#0f766e" },
-      label: {
-        show: true,
-        distance: 2,
-        formatter: function (p) { return barValueText(p.value[2]); },
-        textStyle: { fontSize: 12, fontFamily: "IBM Plex Mono, monospace", color: "#16181d" },
-      },
-      emphasis: { itemStyle: { color: "#115e59" } },
-    }] : [],
-  };
-  if (!cube.bars.length) {
-    option.graphic = [{
-      type: "text",
-      left: "center",
-      top: "middle",
-      style: { text: "Nothing measured on this face yet.", fill: "#667084", font: "15px Outfit, sans-serif" },
-    }];
-  }
-  chart.setOption(option, true);
-  chart.off("click");
-  chart.on("click", function (params) {
-    if (!params || params.componentType !== "series" || !params.value) return;
-    var bar = cube.bars[params.dataIndex];
-    if (!bar) return;
-    usagePick = { day: bar.day, rowKey: bar.rowKey, untimed: !!bar.untimed };
-    paintFront();
   });
-  chart.resize();
 }
+
 function arguePrompt(p, envName) {
   return [
     "Environment: " + envName + ". This proposal belongs only to that data set.",
@@ -3261,12 +3113,9 @@ async function renderTrends() {
 }
 async function renderUsage() {
   usageData = await api("/api/operator/usage?days=" + usageDays);
-  var windowLabel = usageDays === 1 ? "24 hours" : "7 days";
   document.getElementById("usageNote").textContent =
-    "Run cost over " + windowLabel + " is " + usd(usageData.tiles.costUsd) +
-    ". Cursor this month " + usd(usageData.tiles.monthCursorUsd) +
-    ". Judge this month " + usd(usageData.tiles.monthTypesafeUsd) +
-    ". A run with no reported charge is minutes × $0.20.";
+    "A run with no reported charge is counted as minutes × $0.20. The list and the graph use the same rows.";
+  paintStats();
   paintChart();
   paintFront();
 }
@@ -3470,8 +3319,18 @@ document.getElementById("faceStage").onclick = function () { setUsageFace("stage
 document.getElementById("faceModel").onclick = function () { setUsageFace("model"); };
 document.getElementById("faceRoute").onclick = function () { setUsageFace("route"); };
 document.getElementById("faceOutcome").onclick = function () { setUsageFace("outcome"); };
+document.getElementById("usageZoomIn").onclick = function () {
+  if (window.AgentViz) AgentViz.zoom(document.getElementById("usageChart"), 1.2);
+};
+document.getElementById("usageZoomOut").onclick = function () {
+  if (window.AgentViz) AgentViz.zoom(document.getElementById("usageChart"), 1 / 1.2);
+};
+document.getElementById("usageZoomReset").onclick = function () {
+  if (window.AgentViz) AgentViz.reset(document.getElementById("usageChart"));
+};
 window.addEventListener("resize", function () {
-  if (usageChart) usageChart.resize();
+  var node = document.getElementById("usageChart");
+  if (window.AgentViz && node) AgentViz.resize(node);
 });
 </script>
 </body>

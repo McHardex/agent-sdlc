@@ -40,6 +40,17 @@ app.get("/vendor/echarts-gl.min.js", (_req, res) => {
   res.type("js").sendFile(path.join(vendorRoot, "echarts-gl", "dist", "echarts-gl.min.js"));
 });
 
+const vizRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "viz");
+app.get("/viz/theme.css", (_req, res) => {
+  res.type("css").sendFile(path.join(vizRoot, "theme.css"));
+});
+app.get("/viz/forceGraph.js", (_req, res) => {
+  res.type("js").sendFile(path.join(vizRoot, "forceGraph.js"));
+});
+app.get("/viz/usageModel.js", (_req, res) => {
+  res.type("js").sendFile(path.join(vizRoot, "usageModel.js"));
+});
+
 app.use(
   "/api/inngest",
   serve({
