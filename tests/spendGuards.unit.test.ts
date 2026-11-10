@@ -11,6 +11,7 @@ import {
   isAgentCapError,
   isFactoryMessageNotTask,
   recordCloudAgentStart,
+  resolveFollowUpAgentId,
   waiveCloudAgentCap,
 } from "../src/cloudAgentLedger.ts";
 import { taskTextForTicket } from "../src/processHumanReply/shared.ts";
@@ -104,17 +105,31 @@ describe("spend guards", () => {
     });
   });
 
+  it("resolveFollowUpAgentId prefers the caller id, then the ledger", async () => {
+    await withIsolatedData(async () => {
+      await recordCloudAgentStart({
+        ticketId: "GH-9",
+        agentId: "bc-ledger",
+        reason: "start",
+      });
+      await expect(
+        resolveFollowUpAgentId({ ticketId: "GH-9" }),
+      ).resolves.toBe("bc-ledger");
+      await expect(
+        resolveFollowUpAgentId({ agentId: "bc-explicit", ticketId: "GH-9" }),
+      ).resolves.toBe("bc-explicit");
+    });
+  });
+
   it("caps new Cloud Agents per ticket and lets the operator waive it", async () => {
     await withIsolatedData(async () => {
       await recordCloudAgentStart({ ticketId: "GH-1", agentId: "bc-1", reason: "start" });
-      await expect(assertCanStartCloudAgent("GH-1")).resolves.toBeUndefined();
-      await recordCloudAgentStart({ ticketId: "GH-1", agentId: "bc-2", reason: "fresh_follow_up" });
 
       const err = await assertCanStartCloudAgent("GH-1").catch((e: unknown) => e);
       expect(isAgentCapError(err)).toBe(true);
       await expect(assertCanStartCloudAgent("GH-2")).resolves.toBeUndefined();
 
-      expect(await waiveCloudAgentCap("GH-1")).toBe(2);
+      expect(await waiveCloudAgentCap("GH-1")).toBe(1);
       await expect(assertCanStartCloudAgent("GH-1")).resolves.toBeUndefined();
     });
   });

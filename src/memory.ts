@@ -9,6 +9,7 @@ import { latestByTicketId } from "./jobState.ts";
 import { isENOENT } from "./fsErrors.ts";
 import { writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
+import { prUrlFromJobRow } from "./jobArchive.ts";
 import {
   POST_PR_AUTO_EVENT_PREFIX,
   POST_PR_WAIVE_PREFIX,
@@ -154,14 +155,12 @@ export function harvestArchivedCoderHint(
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   for (const row of archived) {
     if (!row.agentId) continue;
-    const fromDetail = row.detail?.match(
-      /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i,
-    )?.[0];
+    const fromRow = prUrlFromJobRow(row);
     return {
       agentId: row.agentId,
       ...(row.agentUrl ? { agentUrl: row.agentUrl } : {}),
       ...(row.branch ? { branch: row.branch } : {}),
-      ...(fromDetail ? { prUrl: fromDetail } : {}),
+      ...(fromRow ? { prUrl: fromRow } : {}),
     };
   }
   return {};
@@ -194,15 +193,13 @@ export const memory: MemoryPort = {
       !isPostPrAutoRow(normalized)
     ) {
       const hint = harvestArchivedCoderHint(jobs, normalized.ticketId);
-      if (hint.agentId && !normalized.agentId) {
-        normalized = {
-          ...normalized,
-          agentId: hint.agentId,
-          ...(hint.agentUrl && !normalized.agentUrl
-            ? { agentUrl: hint.agentUrl }
-            : {}),
-          ...(hint.branch && !normalized.branch ? { branch: hint.branch } : {}),
-        };
+      const carry: Partial<JobRecord> = {};
+      if (hint.agentId && !normalized.agentId) carry.agentId = hint.agentId;
+      if (hint.agentUrl && !normalized.agentUrl) carry.agentUrl = hint.agentUrl;
+      if (hint.branch && !normalized.branch) carry.branch = hint.branch;
+      if (hint.prUrl && !normalized.prUrl) carry.prUrl = hint.prUrl;
+      if (Object.keys(carry).length > 0) {
+        normalized = { ...normalized, ...carry };
       }
       jobs.push(normalized);
       jobs = dropSupersededArchived(jobs, normalized.ticketId);

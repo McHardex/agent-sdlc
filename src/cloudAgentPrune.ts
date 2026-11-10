@@ -3,7 +3,12 @@
  * against Cursor concurrent-agent limits (separate from maxCloudAgentSeats).
  */
 import { getPullRequestMergeState } from "./githubPrMerge.ts";
-import { isStaleJob, latestByTicketId } from "./jobState.ts";
+import {
+  isResumeAbandonedJob,
+  isStaleJob,
+  latestByTicketId,
+  ticketRetainsCloudAgent,
+} from "./jobState.ts";
 import { log } from "./log.ts";
 import type { JobRecord, MemoryPort } from "./ports.ts";
 import { isGitHubPrUrl } from "./postPrAutomatedCap.ts";
@@ -127,11 +132,13 @@ const DONE_STATUSES = new Set([
   "ignored",
 ]);
 
-function agentIdsFromDoneJobs(jobs: JobRecord[]): Map<string, string> {
+/** @internal Exported for unit tests */
+export function agentIdsFromDoneJobs(jobs: JobRecord[]): Map<string, string> {
   /** agentId → reason */
   const out = new Map<string, string>();
   for (const job of latestByTicketId(jobs).values()) {
     if (!job.agentId) continue;
+    if (isResumeAbandonedJob(job)) continue;
     if (DONE_STATUSES.has(job.status)) {
       out.set(job.agentId, `${job.ticketId ?? "?"}:${job.status}`);
       continue;
@@ -188,15 +195,14 @@ export async function pruneFinishedCloudAgents(input: {
   const activeSeatIds = new Set<string>();
   const liveTickets = new Set<string>();
   for (const job of latestByTicketId(jobs).values()) {
-    if (
-      !job.ticketId ||
-      !["running", "queued", "needs_you", "pr_opened", "pr_paused", "paused_budget"].includes(
+    if (!job.ticketId) continue;
+    const live =
+      isResumeAbandonedJob(job) ||
+      ["running", "queued", "needs_you", "pr_opened", "pr_paused", "paused_budget"].includes(
         job.status,
-      )
-    ) {
-      continue;
-    }
-    if (isStaleJobLike(job)) continue;
+      );
+    if (!live) continue;
+    if (!isResumeAbandonedJob(job) && isStaleJobLike(job)) continue;
     liveTickets.add(job.ticketId);
     if (job.agentId) activeSeatIds.add(job.agentId);
   }
@@ -211,7 +217,9 @@ export async function pruneFinishedCloudAgents(input: {
     const { loadCloudAgentLedger } = await import("./cloudAgentLedger.ts");
     const ledger = await loadCloudAgentLedger();
     for (const start of ledger.starts) {
-      if (liveTickets.has(start.ticketId)) activeSeatIds.add(start.agentId);
+      if (ticketRetainsCloudAgent(jobs, start.ticketId)) {
+        activeSeatIds.add(start.agentId);
+      }
     }
   } catch {
     // ledger missing is fine

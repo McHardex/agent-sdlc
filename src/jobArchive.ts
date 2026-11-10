@@ -2,11 +2,43 @@
  * Operator prune: archive Cloud Agent (best-effort) and mark job memory `archived`.
  * Unarchive restores Cloud Agent + a usable memory status.
  */
+import { isGitHubPrUrl } from "./postPrAutomatedCap.ts";
+import { latestAgentIdForTicket } from "./cloudAgentLedger.ts";
 import { archiveCloudAgent, unarchiveCloudAgent } from "./cloudAgentPrune.ts";
 import { latestByTicketId } from "./jobState.ts";
 import { compactJobRecords } from "./memory.ts";
 import { log } from "./log.ts";
 import type { JobRecord, JobStatus, MemoryPort } from "./ports.ts";
+
+const GITHUB_PR_LEAD =
+  /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i;
+const ARCHIVED_WAS_PR =
+  /^archived — was (pr_opened|pr_paused):\s*(.+)$/i;
+
+function prUrlFromDetail(detail: string): string | undefined {
+  const trimmed = detail.trim();
+  if (!trimmed) return undefined;
+  if (isGitHubPrUrl(trimmed)) return trimmed;
+  return trimmed.match(GITHUB_PR_LEAD)?.[0];
+}
+
+/** PR URL bound to a job row — not from arbitrary ticket-body links. */
+export function prUrlFromJobRow(row: JobRecord): string | undefined {
+  if (row.prUrl?.trim() && isGitHubPrUrl(row.prUrl.trim())) {
+    return row.prUrl.trim();
+  }
+  const detail = row.detail?.trim();
+  if (!detail) return undefined;
+  if (row.status === "pr_opened" || row.status === "pr_paused") {
+    return prUrlFromDetail(detail);
+  }
+  if (row.status === "archived") {
+    const archived = detail.match(ARCHIVED_WAS_PR);
+    if (!archived) return undefined;
+    return prUrlFromDetail(archived[2]!);
+  }
+  return undefined;
+}
 
 export type ArchiveJobResult = {
   ticketId: string | null;
@@ -186,6 +218,78 @@ export async function tryUnarchiveAgent(agentId: string | undefined): Promise<{
   }
 }
 
+/** Retry unarchive so a just-pruned or idle agent is usable again before follow-up. */
+export async function ensureCloudAgentUnarchived(
+  agentId: string,
+  attempts = 3,
+): Promise<void> {
+  let lastError: string | undefined;
+  for (let i = 0; i < attempts; i++) {
+    const result = await tryUnarchiveAgent(agentId);
+    if (result.agentUnarchived) return;
+    lastError = result.error;
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+  if (lastError) {
+    log.warn("job-archive", "Cloud Agent still not unarchived after retries", {
+      agentId,
+      error: lastError,
+    });
+  }
+}
+
+export type RememberedCloudAgentBinding = {
+  agentId?: string;
+  agentUrl?: string;
+  branch?: string;
+  prUrl?: string;
+};
+
+export async function loadWorkspaceJobRecords(): Promise<JobRecord[]> {
+  const { getActive, workspaceJobsPath } = await import("./workspace.ts");
+  const { readJsonFileOrNull } = await import("./jsonFile.ts");
+  const { workspaceId } = await getActive();
+  const data = await readJsonFileOrNull<JobRecord[]>(workspaceJobsPath(workspaceId));
+  return Array.isArray(data) ? data : [];
+}
+
+/** Explicit id, then ledger, then job history (latest row often drops agentId). */
+export async function resolveExistingCloudAgentForTicket(
+  ticketId: string,
+  jobs?: JobRecord[],
+  explicitAgentId?: string,
+): Promise<string | undefined> {
+  const explicit = explicitAgentId?.trim();
+  if (explicit) return explicit;
+  const fromLedger = await latestAgentIdForTicket(ticketId);
+  if (fromLedger) return fromLedger;
+  if (jobs?.length) {
+    return rememberedCloudAgentBinding(jobs, ticketId).agentId;
+  }
+  return undefined;
+}
+
+export function rememberedCloudAgentBinding(
+  jobs: JobRecord[],
+  ticketId: string,
+): RememberedCloudAgentBinding {
+  const rows = jobs
+    .filter((j) => j.ticketId === ticketId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const out: RememberedCloudAgentBinding = {};
+  for (const row of rows) {
+    if (!out.agentId && row.agentId) out.agentId = row.agentId;
+    if (!out.agentUrl && row.agentUrl) out.agentUrl = row.agentUrl;
+    if (!out.branch && row.branch) out.branch = row.branch;
+    const pr = prUrlFromJobRow(row);
+    if (!out.prUrl && pr) out.prUrl = pr;
+    if (out.agentId && out.branch && out.agentUrl && out.prUrl) break;
+  }
+  return out;
+}
+
 /**
  * When a ticket is live again after archive: unarchive its Cloud Agent if known.
  * Returns the remembered binding for reuse (followUp) when branch/PR exist.
@@ -202,30 +306,31 @@ export async function reactivateTicketCloudAgent(input: {
 }> {
   const jobs = await input.memory.listJobs();
   const latest = latestByTicketId(jobs).get(input.ticketId);
-  const agentId = latest?.agentId;
+  const remembered = rememberedCloudAgentBinding(jobs, input.ticketId);
+  const agentId =
+    remembered.agentId ?? (await latestAgentIdForTicket(input.ticketId));
   if (!agentId) {
     return { agentUnarchived: false };
   }
   const un = await tryUnarchiveAgent(agentId);
-  const fromDetail = latest.detail?.match(
-    /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i,
-  )?.[0];
   const prUrl =
-    fromDetail ||
-    (latest.detail && /^https:\/\/github\.com\/.+\/pull\/\d+/i.test(latest.detail.trim())
-      ? latest.detail.trim()
-      : undefined);
+    remembered.prUrl ||
+    (latest ? prUrlFromJobRow(latest) : undefined);
   log.info("job-archive", "Reactivated Cloud Agent for ticket", {
     ticket: input.ticketId,
     agentId,
     agentUnarchived: un.agentUnarchived,
-    reuseBranch: latest.branch ?? null,
+    reuseBranch: remembered.branch ?? latest?.branch ?? null,
     reusePr: prUrl ?? null,
   });
   return {
     agentId,
-    ...(latest.agentUrl ? { agentUrl: latest.agentUrl } : {}),
-    ...(latest.branch ? { branch: latest.branch } : {}),
+    ...(remembered.agentUrl || latest?.agentUrl
+      ? { agentUrl: remembered.agentUrl ?? latest?.agentUrl }
+      : {}),
+    ...(remembered.branch || latest?.branch
+      ? { branch: remembered.branch ?? latest?.branch }
+      : {}),
     ...(prUrl ? { prUrl } : {}),
     agentUnarchived: un.agentUnarchived,
   };

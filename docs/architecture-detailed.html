@@ -304,7 +304,7 @@ var NODES = [
   { id: "orient", group: "walk", label: "Orient", story: "Orient writes a plain-English brief when Judge says the ticket needs one.", file: "src/ticketOrient.ts" },
   { id: "seat", group: "walk", label: "Cloud Agent seat", story: "A Cloud Agent seat is a chair. Only so many tickets may code at once.", file: "src/cloudAgentSeatLock.ts" },
   { id: "budgetGuard", group: "walk", label: "Budget guard", story: "The budget guard is the wallet check before coding. The default is 5 dollars a day and 100 dollars a month.", file: "src/budget.ts" },
-  { id: "cap", group: "walk", label: "Agent cap", story: "The agent cap says one ticket may not start endless coders. The hard max is 2 a day. You can waive it.", file: "src/cloudAgentLedger.ts" },
+  { id: "cap", group: "walk", label: "Agent cap", story: "The agent cap says one ticket may not start endless coders. The hard max is 1 a day. You can waive it.", file: "src/cloudAgentLedger.ts" },
   { id: "scheduler", group: "walk", label: "Scheduler", story: "The scheduler holds a ticket when a related one is already running.", file: "src/scheduler.ts" },
   { id: "verify", group: "walk", label: "Verify band", story: "Verify band is light or heavy. Heavy must run matt-pocock-code-review before the pull request opens.", file: "src/verifyContract.ts" },
   { id: "stacked", group: "walk", label: "Stacked PRs", story: "Stacked PRs break one ticket into ordered pull requests that land in sequence.", file: "src/stackedPrs.ts" },

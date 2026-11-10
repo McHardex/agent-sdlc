@@ -19,6 +19,7 @@ import { earlyExitIfDuplicateOrOverBudget } from "./runJob/preamble.ts";
 import { pickCoderModelForJob } from "./runJob/pickCoderModel.ts";
 import { planDeliveryShapeForJob } from "./runJob/planDeliveryShape.ts";
 import { cloudAgentStartCount } from "./cloudAgentLedger.ts";
+import { resolveExistingCloudAgentForTicket } from "./jobArchive.ts";
 import { recordCodeReviewRun } from "./skillProof.ts";
 import { type RunJobInput } from "./runJob/types.ts";
 
@@ -353,6 +354,11 @@ async function runJobBody(input: RunJobInput): Promise<{
     }
   }
 
+  const jobsForAgent = await memory.listJobs();
+  const preferredAgentId = ticketId
+    ? await resolveExistingCloudAgentForTicket(ticketId, jobsForAgent)
+    : undefined;
+
   return runCoderAttemptLoop({
     runJobInput: input,
     who,
@@ -361,6 +367,7 @@ async function runJobBody(input: RunJobInput): Promise<{
     eventId,
     ticketId,
     codingBrief,
+    preferredAgentId,
     verifyBand,
     notifyPriority,
     modePick,

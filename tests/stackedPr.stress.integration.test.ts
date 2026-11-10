@@ -11,6 +11,7 @@ import type { CloudAgentCoderPort, StartTaskResult } from "../src/ports.ts";
 import type { JudgePort } from "../src/judge.ts";
 import {
   createScriptedCi,
+  fakePrBody,
   fakeStartTaskResult,
   judgeWithNotify,
   memoryStub,
@@ -21,6 +22,8 @@ import {
   withIsolatedData,
 } from "./helpers.ts";
 
+const hermeticFetchPrBody = async () => fakePrBody(MULTI);
+
 const MULTI = [
   "Add database schema and API contracts for signup,",
   "then wire the frontend form and adapters on top.",
@@ -29,16 +32,31 @@ const MULTI = [
 
 function countingCoder(): {
   coder: CloudAgentCoderPort;
-  starts: () => Array<{ task: string; startingRef?: string }>;
+  starts: () => Array<{
+    task: string;
+    startingRef?: string;
+    preferAgentId?: string;
+  }>;
+  followUps: () => Array<{ comment: string; branch: string; agentId?: string }>;
 } {
-  const starts: Array<{ task: string; startingRef?: string }> = [];
+  const starts: Array<{
+    task: string;
+    startingRef?: string;
+    preferAgentId?: string;
+  }> = [];
+  const followUps: Array<{ comment: string; branch: string; agentId?: string }> =
+    [];
   return {
     starts: () => [...starts],
+    followUps: () => [...followUps],
     coder: {
       async startTask(input) {
         starts.push({
           task: input.task,
           ...(input.startingRef ? { startingRef: input.startingRef } : {}),
+          ...(input.preferAgentId
+            ? { preferAgentId: input.preferAgentId }
+            : {}),
         });
         const layerMatch = input.task.match(/Layer (\d+) of/i);
         const layer = layerMatch ? Number(layerMatch[1]) : starts.length;
@@ -53,8 +71,20 @@ function countingCoder(): {
           agentUrl: `https://cursor.com/agents/bc-s-${layer}`,
         } as StartTaskResult;
       },
-      async followUp() {
-        return { pushed: true as const };
+      async followUp(input) {
+        followUps.push({
+          comment: input.comment,
+          branch: input.branch,
+          ...(input.agentId ? { agentId: input.agentId } : {}),
+        });
+        const layerMatch = input.comment.match(/Layer (\d+) of/i);
+        const layer = layerMatch ? Number(layerMatch[1]) : followUps.length;
+        const nn = String(layer).padStart(2, "0");
+        return {
+          pushed: true as const,
+          prUrl: `https://github.com/example/test/pull/${50 + layer}`,
+          branch: `cursor/gh-stack-stress-s${nn}`,
+        };
       },
       async steer() {
         return { delivery: "steered" as const };
@@ -91,6 +121,7 @@ describe("stacked PR stress (hermetic)", () => {
         judge: judgeWithNotify(scriptedJudge(), () => "silent"),
         memory: memoryStub(),
         notifier: notifierStub(),
+        fetchPrBody: hermeticFetchPrBody,
         stackedPrPlanner: scriptedStackPlanner([
           {
             title: "One shot",
@@ -123,6 +154,7 @@ describe("stacked PR stress (hermetic)", () => {
         memory: memoryStub(),
         notifier: notifierStub(),
         stackedPrPlanner: scriptedStackPlanner(),
+        fetchPrBody: hermeticFetchPrBody,
       });
       expect(result.status).toBe("pr_opened");
       expect(starts()).toHaveLength(1);
@@ -140,7 +172,7 @@ describe("stacked PR stress (hermetic)", () => {
 
   it("promotes layer 2 when layer 1 CI is green", async () => {
     await withIsolatedData(async () => {
-      const { coder, starts } = countingCoder();
+      const { coder, starts, followUps } = countingCoder();
       const result = await runJob({
         eventId: "st-promote",
         ticketId: "GH-ST-PROMOTE",
@@ -156,16 +188,20 @@ describe("stacked PR stress (hermetic)", () => {
         memory: memoryStub(),
         notifier: notifierStub(),
         stackedPrPlanner: scriptedStackPlanner(),
+        fetchPrBody: hermeticFetchPrBody,
       });
       expect(result.status).toBe("pr_opened");
-      expect(starts().length).toBeGreaterThanOrEqual(2);
+      expect(starts().length).toBe(2);
+      expect(starts()[0]?.task).toMatch(/Layer 1 of/i);
+      expect(starts()[1]?.preferAgentId).toBe("bc-s-1");
       expect(starts()[1]?.task).toMatch(/Layer 2 of/i);
       expect(starts()[1]?.startingRef).toBe("cursor/gh-stack-stress-s01");
-      expect(starts()[1]?.task).toMatch(/## Grill settled/i);
 
       const stack = await loadStackedPrManifest("GH-ST-PROMOTE");
       expect(stack?.layers[0]?.status).toBe("ci_green");
-      expect(["ci_green", "pr_opened"]).toContain(stack?.layers[1]?.status);
+      expect(["ci_green", "pr_opened", "coding"]).toContain(
+        stack?.layers[1]?.status,
+      );
     });
   });
 

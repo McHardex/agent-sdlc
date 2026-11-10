@@ -10,6 +10,8 @@ import {
   isAgentCapError,
   latestAgentIdForTicket,
   MAX_CLOUD_AGENTS_PER_TICKET,
+  taskRequestsFreshCloudAgent,
+  waiveCloudAgentCap,
 } from "../cloudAgentLedger.ts";
 import { checkPrReadiness } from "../prReadinessCheck.ts";
 import { runQualityGate } from "../qualityGate.ts";
@@ -21,7 +23,11 @@ import {
 import type { CoderModelBand } from "../judge.ts";
 import type { JudgePort } from "../judge.ts";
 import { log } from "../log.ts";
-import { reactivateTicketCloudAgent } from "../jobArchive.ts";
+import {
+  reactivateTicketCloudAgent,
+  rememberedCloudAgentBinding,
+  resolveExistingCloudAgentForTicket,
+} from "../jobArchive.ts";
 import { humanizeJobBlockerAsk } from "../jobBlockerAsk.ts";
 import { formatDecisionAsk } from "../operatorNotify.ts";
 import type { VerifyBand } from "../verifyContract.ts";
@@ -56,6 +62,8 @@ export type CoderAttemptLoopInput = {
   maybeNotify: JobFinishHelpers["maybeNotify"];
   drainQueue: () => Promise<void>;
   qualityGate?: typeof runQualityGate;
+  /** Resolved from ledger + job history before coding starts. */
+  preferredAgentId?: string;
 };
 
 async function meterSpendQuietly(who: string, memory: MemoryPort) {
@@ -103,7 +111,24 @@ export async function runCoderAttemptLoop(
     finish,
     maybeNotify,
     drainQueue,
+    preferredAgentId,
   } = input;
+
+  const allowNewCloudAgent = taskRequestsFreshCloudAgent(input.codingBrief);
+
+  async function refuseStartIfAgentExists(): Promise<void> {
+    if (!ticketId || allowNewCloudAgent) return;
+    const existing = await resolveExistingCloudAgentForTicket(
+      ticketId,
+      await memory.listJobs(),
+      preferredAgentId,
+    );
+    if (existing) {
+      throw new Error(
+        `refused_new_cloud_agent: ticket ${ticketId} already has agent ${existing}`,
+      );
+    }
+  }
 
   let lastError = "unknown coder error";
   let opened: StartTaskResult | null = null;
@@ -133,7 +158,7 @@ export async function runCoderAttemptLoop(
 
         // Cursor caps concurrent Cloud Agents. If we already have one for this
         // ticket, always reuse it — never unarchive + startTask (that would be 2).
-        if (prior.agentId) {
+        if (prior.agentId && !allowNewCloudAgent) {
           const branch = prior.branch || startingRef || "main";
           log.info("job", "Reusing Cloud Agent from before archive", {
             ticket: who,
@@ -143,48 +168,30 @@ export async function runCoderAttemptLoop(
             agentUnarchived: prior.agentUnarchived,
           });
           try {
-            const followed = await coder.followUp({
+            opened = await coder.startTask({
               repoUrl,
-              branch,
-              comment: [
-                "Continue this ticket after it was archived and picked up again.",
-                prior.prUrl
-                  ? "Stay on this branch / PR — do not open a second PR."
-                  : "Continue on this agent; open a PR on this branch if one does not exist yet.",
-                "",
-                input.codingBrief,
-              ].join("\n"),
-              agentId: prior.agentId,
-              ...(prior.prUrl ? { prUrl: prior.prUrl } : {}),
-              mode: modePick.action === "plan" ? "plan" : "agent",
+              task: input.codingBrief,
+              mode: modePick.action,
+              verifyBand,
               ...(modelId ? { modelId } : {}),
               ...(ticketId ? { ticketId } : {}),
+              allowNewCloudAgent: false,
+              preferAgentId: prior.agentId,
+              startingRef: branch,
             });
-            opened = {
-              branch: followed.branch || branch,
-              agentId: prior.agentId,
-              ...(followed.prUrl || prior.prUrl
-                ? { prUrl: followed.prUrl || prior.prUrl }
-                : {}),
-              ...(prior.agentUrl ? { agentUrl: prior.agentUrl } : {}),
-              ...(followed.needsHuman
-                ? { needsHuman: followed.needsHuman }
-                : {}),
-            };
-            if (!opened.prUrl && !opened.needsHuman) {
-              return finish(
-                "needs_you",
-                "Reactivated the existing Cloud Agent (no new agent — Cursor seat limit). No PR was on file yet; reply to steer it, or say clear when a PR is ready.",
-                {
-                  branch,
-                  agentId: prior.agentId,
-                  ...(prior.agentUrl ? { agentUrl: prior.agentUrl } : {}),
-                  ...(modelId ? { modelId } : {}),
-                },
-              );
-            }
           } catch (reuseErr) {
-            // Agent gone / unusable — only then create one new seat.
+            const stillKnown = ticketId
+              ? await resolveExistingCloudAgentForTicket(
+                  ticketId,
+                  await memory.listJobs(),
+                )
+              : undefined;
+            if (stillKnown && !allowNewCloudAgent) {
+              throw reuseErr;
+            }
+            if (allowNewCloudAgent && ticketId) {
+              await waiveCloudAgentCap(ticketId);
+            }
             log.warn("job", "Prior Cloud Agent reuse failed — starting one new agent", {
               ticket: who,
               agentId: prior.agentId,
@@ -193,6 +200,7 @@ export async function runCoderAttemptLoop(
                   ? reuseErr.message.slice(0, 160)
                   : String(reuseErr).slice(0, 160),
             });
+            await refuseStartIfAgentExists();
             opened = await coder.startTask({
               repoUrl,
               task: input.codingBrief,
@@ -200,41 +208,71 @@ export async function runCoderAttemptLoop(
               verifyBand,
               ...(modelId ? { modelId } : {}),
               ...(ticketId ? { ticketId } : {}),
+              allowNewCloudAgent,
+              preferAgentId: preferredAgentId,
               ...(startingRef ? { startingRef } : {}),
               ...(prior.branch && !startingRef
                 ? { startingRef: prior.branch }
                 : {}),
             });
           }
+        } else if (prior.agentId && allowNewCloudAgent && ticketId) {
+          await waiveCloudAgentCap(ticketId);
+          opened = await coder.startTask({
+            repoUrl,
+            task: input.codingBrief,
+            mode: modePick.action,
+            verifyBand,
+            ...(modelId ? { modelId } : {}),
+            ticketId,
+            allowNewCloudAgent: true,
+            preferAgentId: prior.agentId,
+            ...(startingRef ? { startingRef } : {}),
+            ...(prior.branch && !startingRef
+              ? { startingRef: prior.branch }
+              : {}),
+          });
         } else {
-          const known = ticketId ? await latestAgentIdForTicket(ticketId) : undefined;
-          if (known) {
+          const known = ticketId
+            ? preferredAgentId ?? (await latestAgentIdForTicket(ticketId))
+            : undefined;
+          if (known && !allowNewCloudAgent) {
+            const jobsNow = await memory.listJobs();
+            const binding = ticketId
+              ? rememberedCloudAgentBinding(jobsNow, ticketId)
+              : {};
+            const branch = binding.branch || startingRef || "main";
             log.info("job", "Reusing the ticket's existing Cloud Agent", {
               ticket: who,
               agentId: known,
+              branch,
             });
             try {
-              const followed = await coder.followUp({
+              opened = await coder.startTask({
                 repoUrl,
-                branch: startingRef || "main",
-                comment: [
-                  "Continue this ticket on the existing agent.",
-                  "Do not open a second PR.",
-                  "",
-                  input.codingBrief,
-                ].join("\n"),
-                agentId: known,
-                mode: modePick.action === "plan" ? "plan" : "agent",
+                task: input.codingBrief,
+                mode: modePick.action,
+                verifyBand,
                 ...(modelId ? { modelId } : {}),
                 ...(ticketId ? { ticketId } : {}),
+                allowNewCloudAgent: false,
+                preferAgentId: known,
+                startingRef: branch,
               });
-              opened = {
-                branch: followed.branch || startingRef || "main",
-                agentId: known,
-                ...(followed.prUrl ? { prUrl: followed.prUrl } : {}),
-                ...(followed.needsHuman ? { needsHuman: followed.needsHuman } : {}),
-              };
             } catch (reuseErr) {
+              if (
+                ticketId &&
+                !allowNewCloudAgent &&
+                (await resolveExistingCloudAgentForTicket(
+                  ticketId,
+                  await memory.listJobs(),
+                ))
+              ) {
+                throw reuseErr;
+              }
+              if (allowNewCloudAgent && ticketId) {
+                await waiveCloudAgentCap(ticketId);
+              }
               log.warn("job", "Known Cloud Agent reuse failed — starting one new agent", {
                 ticket: who,
                 agentId: known,
@@ -243,6 +281,7 @@ export async function runCoderAttemptLoop(
                     ? reuseErr.message.slice(0, 160)
                     : String(reuseErr).slice(0, 160),
               });
+              await refuseStartIfAgentExists();
               opened = await coder.startTask({
                 repoUrl,
                 task: input.codingBrief,
@@ -250,10 +289,16 @@ export async function runCoderAttemptLoop(
                 verifyBand,
                 ...(modelId ? { modelId } : {}),
                 ...(ticketId ? { ticketId } : {}),
+                allowNewCloudAgent,
+                preferAgentId: preferredAgentId,
                 ...(startingRef ? { startingRef } : {}),
               });
             }
           } else {
+            if (allowNewCloudAgent && ticketId) {
+              await waiveCloudAgentCap(ticketId);
+            }
+            await refuseStartIfAgentExists();
             opened = await coder.startTask({
               repoUrl,
               task: input.codingBrief,
@@ -261,6 +306,8 @@ export async function runCoderAttemptLoop(
               verifyBand,
               ...(modelId ? { modelId } : {}),
               ...(ticketId ? { ticketId } : {}),
+              allowNewCloudAgent,
+              preferAgentId: preferredAgentId,
               ...(startingRef ? { startingRef } : {}),
             });
           }

@@ -40,7 +40,12 @@ import {
 import { understandBriefChat } from "./briefChatUnderstand.ts";
 import { getSpendBreakdown, waiveDailyBudget } from "./budget.ts";
 import { setRunState } from "./workspace.ts";
-import { AGENT_CAP_ASK, waiveCloudAgentCap } from "./cloudAgentLedger.ts";
+import {
+  AGENT_CAP_ASK,
+  latestAgentIdForTicket,
+  waiveCloudAgentCap,
+} from "./cloudAgentLedger.ts";
+import { rememberedCloudAgentBinding } from "./jobArchive.ts";
 import { loadLastBrief } from "./lastBrief.ts";
 import { appendBriefThread, loadBriefThread } from "./briefThread.ts";
 import { answerFactoryInfo } from "./factorySchedule.ts";
@@ -599,7 +604,10 @@ export async function processHumanReply(
     return { status: judged.action, detail: ticketId };
   }
 
-  const agentId = job?.agentId || prior?.agentId;
+  const remembered = rememberedCloudAgentBinding(jobs, ticketId);
+  const ledgerAgent = await latestAgentIdForTicket(ticketId);
+  const agentId =
+    job?.agentId || prior?.agentId || remembered.agentId || ledgerAgent;
   const repoUrl =
     repoForTicket(jobs, ticketId) ||
     prior?.repoUrl ||
@@ -809,6 +817,13 @@ export async function processHumanReply(
     createdAt: new Date().toISOString(),
     ticketId,
     repoUrl,
+    ...(agentId ? { agentId } : {}),
+    ...(remembered.branch || job?.branch
+      ? { branch: remembered.branch ?? job?.branch }
+      : {}),
+    ...(remembered.agentUrl || job?.agentUrl
+      ? { agentUrl: remembered.agentUrl ?? job?.agentUrl }
+      : {}),
   });
 
   const send = input.send ?? ((events) => inngest.send(events));

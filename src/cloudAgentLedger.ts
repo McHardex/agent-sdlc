@@ -14,9 +14,17 @@ import { log } from "./log.ts";
 /** Hard max new Cloud Agents one ticket may create in a rolling window. */
 export const MAX_CLOUD_AGENTS_PER_TICKET = Math.max(
   1,
-  Number(process.env.MAX_CLOUD_AGENTS_PER_TICKET ?? 2),
+  Number(process.env.MAX_CLOUD_AGENTS_PER_TICKET ?? 1),
 );
 export const AGENT_CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Setup-blocked retries may intentionally start a new Cloud Agent after waiver. */
+export const SETUP_RETRY_FRESH_AGENT_MARK =
+  /Operator asked to retry after fixing Cloud Agent setup\/billing\/auth/i;
+
+export function taskRequestsFreshCloudAgent(task: string): boolean {
+  return SETUP_RETRY_FRESH_AGENT_MARK.test(task);
+}
 
 export type AgentStartReason = "start" | "fresh_follow_up";
 
@@ -159,6 +167,22 @@ async function bindAgentIdOnRunningJob(ticketId: string, agentId: string): Promi
     ...(latest.blurb ? { blurb: latest.blurb } : {}),
     ...(latest.priority ? { priority: latest.priority } : {}),
   });
+}
+
+/** Prefer the caller's agent id; else ledger + on-disk job history for this ticket. */
+export async function resolveFollowUpAgentId(input: {
+  agentId?: string;
+  ticketId?: string;
+}): Promise<string | undefined> {
+  const trimmed = input.agentId?.trim();
+  if (trimmed) return trimmed;
+  if (!input.ticketId?.trim()) return undefined;
+  const { loadWorkspaceJobRecords, resolveExistingCloudAgentForTicket } =
+    await import("./jobArchive.ts");
+  return resolveExistingCloudAgentForTicket(
+    input.ticketId.trim(),
+    await loadWorkspaceJobRecords(),
+  );
 }
 
 export async function recordCloudAgentStart(row: {

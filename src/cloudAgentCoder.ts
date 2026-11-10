@@ -17,11 +17,19 @@ import { log } from "./log.ts";
 import { unarchiveCloudAgent } from "./cloudAgentPrune.ts";
 import {
   assertCanStartCloudAgent,
+  waiveCloudAgentCap,
   assertCodingTask,
-  loadCloudAgentLedger,
+  latestAgentIdForTicket,
   recordCloudAgentStart,
-  ticketForAgentFromLedger,
+  resolveFollowUpAgentId,
+  taskRequestsFreshCloudAgent,
 } from "./cloudAgentLedger.ts";
+import {
+  ensureCloudAgentUnarchived,
+  loadWorkspaceJobRecords,
+  rememberedCloudAgentBinding,
+  resolveExistingCloudAgentForTicket,
+} from "./jobArchive.ts";
 import {
   prBodyHasHeavyMattVerification,
   type VerifyBand,
@@ -767,9 +775,10 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     startingRef: startingRefOverride,
     verifyBand,
     ticketId,
+    allowNewCloudAgent,
+    preferAgentId,
   }) {
     assertCodingTask(task);
-    if (ticketId) await assertCanStartCloudAgent(ticketId);
     const url = normalizeRepoUrl(repoUrl);
     const startingRef =
       startingRefOverride?.trim() || (await resolveStartingRef(url));
@@ -780,6 +789,122 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       phase: planFirst ? "plan" : "implement",
       verifyBand,
     });
+
+    const mayCreateNew =
+      allowNewCloudAgent ?? taskRequestsFreshCloudAgent(task);
+    if (ticketId && !mayCreateNew) {
+      const jobs = await loadWorkspaceJobRecords();
+      const existing = await resolveExistingCloudAgentForTicket(
+        ticketId,
+        jobs,
+        preferAgentId,
+      );
+      if (existing) {
+        const binding = rememberedCloudAgentBinding(jobs, ticketId);
+        const workBranch = binding.branch || startingRef;
+        await ensureCloudAgentUnarchived(existing);
+        log.info("coder", "Continuing on existing Cloud Agent instead of creating", {
+          ticketId,
+          agentId: existing,
+          branch: workBranch,
+          reusePr: binding.prUrl ?? null,
+        });
+        let continued = await cloudAgentCoder.followUp({
+          repoUrl: url,
+          branch: workBranch,
+          comment: [
+            "Continue this ticket on the existing Cloud Agent.",
+            "Do not create a second Cloud Agent.",
+            ...(binding.prUrl
+              ? ["Stay on the existing PR — do not open a second PR."]
+              : []),
+            "",
+            prompt,
+          ].join("\n"),
+          agentId: existing,
+          ticketId,
+          mode: planFirst ? "plan" : "agent",
+          ...(binding.prUrl ? { prUrl: binding.prUrl } : {}),
+          ...(modelId ? { modelId } : {}),
+        });
+        if (continued.needsHuman) {
+          return {
+            branch: continued.branch ?? startingRef,
+            agentId: existing,
+            needsHuman: continued.needsHuman,
+          };
+        }
+
+        let final: RunWaitResult = {
+          branch: continued.branch ?? workBranch,
+          ...(continued.prUrl || binding.prUrl
+            ? { prUrl: continued.prUrl || binding.prUrl }
+            : {}),
+        };
+        let runId = "continued";
+
+        if (planFirst) {
+          const implementPrompt = [
+            buildPrompt({ task, phase: "implement", verifyBand }),
+            "",
+            "## After planning",
+            autoCreatePR
+              ? "Implement the plan you just drafted. Open exactly one PR when done."
+              : "Implement the plan you just drafted. Finish Matt Spec+Standards before opening a PR.",
+          ].join("\n");
+          const implemented = await followUpRun({
+            agentId: existing,
+            promptText: implementPrompt,
+            modelId,
+            needPr: autoCreatePR,
+          });
+          runId = implemented.runId;
+          final = implemented;
+          if (final.needsHuman) {
+            return {
+              branch: final.branch ?? startingRef,
+              agentId: existing,
+              needsHuman: final.needsHuman,
+            };
+          }
+        }
+
+        ({ final, runId } = await openPullRequestAfterHeavyMatt({
+          verifyBand,
+          agentId: existing,
+          repoUrl: url,
+          task,
+          modelId,
+          final,
+          runId,
+        }));
+
+        if (final.needsHuman) {
+          return {
+            branch: final.branch ?? startingRef,
+            agentId: existing,
+            needsHuman: final.needsHuman,
+          };
+        }
+        if (!final.prUrl) {
+          throw new Error(
+            "Continued on the existing Cloud Agent but got neither PR nor ASK_HUMAN",
+          );
+        }
+        const prBody = await fetchPrBody(final.prUrl);
+        return {
+          prUrl: final.prUrl,
+          prBody,
+          branch: final.branch ?? startingRef,
+          agentId: existing,
+        };
+      }
+    }
+
+    if (ticketId) {
+      if (mayCreateNew) await waiveCloudAgentCap(ticketId);
+      await assertCanStartCloudAgent(ticketId);
+    }
 
     log.info("coder", "Starting the cloud coder", {
       repoUrl: url,
@@ -957,6 +1082,18 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       `If you still need a human decision, end with ${ASK_HUMAN_MARK} and one clear question.`,
     ].join("\n");
 
+    const continueAgentId = await resolveFollowUpAgentId({ agentId, ticketId });
+    if (continueAgentId && continueAgentId !== agentId?.trim()) {
+      log.info("coder", "Resolved existing Cloud Agent for follow-up", {
+        ticketId: ticketId ?? null,
+        agentId: continueAgentId,
+      });
+    }
+    if (continueAgentId) {
+      await ensureCloudAgentUnarchived(continueAgentId);
+    }
+    const effectiveAgentId = continueAgentId;
+
     log.info("coder", "Asking the cloud coder to follow up", {
       repoUrl: url,
       branch,
@@ -964,11 +1101,11 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       mode: mode ?? "agent",
       modelId: modelId?.trim() || "(cursor-default)",
       comment: comment.slice(0, 100),
-      continuingAgent: Boolean(agentId),
+      continuingAgent: Boolean(effectiveAgentId),
     });
 
-    if (agentId) {
-      const followRes = await cursorFetch(`/agents/${agentId}/runs`, {
+    if (effectiveAgentId) {
+      const followRes = await cursorFetch(`/agents/${effectiveAgentId}/runs`, {
         method: "POST",
         body: JSON.stringify({
           prompt: { text: promptText },
@@ -978,15 +1115,14 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       });
       if (!followRes.ok) {
         const errText = await followRes.text();
-        // Archived agents cannot take another run. Unarchive and stay on the
-        // same agent; a new agent is only the last resort (and counts on the cap).
+        // Archived agents cannot take another run. Unarchive and stay on the same agent.
         if (
           followRes.status === 409 &&
           /agent_archived|archived/i.test(errText)
         ) {
           try {
-            await unarchiveCloudAgent({ agentId });
-            const retry = await cursorFetch(`/agents/${agentId}/runs`, {
+            await unarchiveCloudAgent({ agentId: effectiveAgentId });
+            const retry = await cursorFetch(`/agents/${effectiveAgentId}/runs`, {
               method: "POST",
               body: JSON.stringify({
                 prompt: { text: promptText },
@@ -996,11 +1132,11 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
             });
             if (retry.ok) {
               log.info("coder", "Unarchived the agent and continued on it", {
-                agentId,
+                agentId: effectiveAgentId,
               });
               const created = (await retry.json()) as { run: { id: string } };
               const waited = await waitForRun({
-                agentId,
+                agentId: effectiveAgentId,
                 runId: created.run.id,
                 needPr: false,
               });
@@ -1027,26 +1163,18 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
               throw error;
             }
             log.warn("coder", "Could not unarchive the agent", {
-              agentId,
+              agentId: effectiveAgentId,
               error: error instanceof Error ? error.message : String(error),
             });
           }
-          log.warn("coder", "Agent archived — starting a fresh follow-up agent", {
-            agentId,
+          log.warn("coder", "Agent archived — refusing a duplicate follow-up agent", {
+            agentId: effectiveAgentId,
             branch,
+            ticketId: ticketId ?? null,
           });
-          const owner =
-            ticketId ??
-            ticketForAgentFromLedger(await loadCloudAgentLedger(), agentId);
-          return cloudAgentCoder.followUp({
-            repoUrl,
-            branch,
-            comment,
-            ...(prUrl ? { prUrl } : {}),
-            ...(modelId ? { modelId } : {}),
-            ...(mode ? { mode } : {}),
-            ...(owner ? { ticketId: owner } : {}),
-          });
+          throw new Error(
+            `Cloud Agent follow-up failed: ${effectiveAgentId} is archived and could not be unarchived. Reuse that agent (unarchive in Cursor) or waive the ticket cap — do not start a duplicate.`,
+          );
         }
         throw new Error(
           `Cloud Agent follow-up failed: ${followRes.status} ${errText}`,
@@ -1054,11 +1182,11 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       }
       const created = (await followRes.json()) as { run: { id: string } };
       log.info("coder", "Follow-up started on the same agent", {
-        agentId,
+        agentId: effectiveAgentId,
         runId: created.run.id,
       });
       const waited = await waitForRun({
-        agentId,
+        agentId: effectiveAgentId,
         runId: created.run.id,
         needPr: false,
       });
@@ -1071,6 +1199,31 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     }
 
     if (ticketId) {
+      const jobs = await loadWorkspaceJobRecords();
+      const existing = await resolveExistingCloudAgentForTicket(
+        ticketId,
+        jobs,
+        agentId,
+      );
+      if (existing) {
+        log.info("coder", "Routing follow-up to existing agent instead of creating", {
+          ticketId,
+          agentId: existing,
+        });
+        return cloudAgentCoder.followUp({
+          repoUrl,
+          branch,
+          comment,
+          agentId: existing,
+          ...(prUrl ? { prUrl } : {}),
+          ...(modelId ? { modelId } : {}),
+          ...(mode ? { mode } : {}),
+          ticketId,
+        });
+      }
+      if (taskRequestsFreshCloudAgent(comment)) {
+        await waiveCloudAgentCap(ticketId);
+      }
       await assertCanStartCloudAgent(ticketId);
     } else {
       log.warn("coder", "Fresh follow-up agent has no ticket — cap not enforced", {
