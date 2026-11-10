@@ -155,6 +155,78 @@ export function buildDeskAckNotify(input: {
   };
 }
 
+/** Phone-sized excerpt of a GitHub review comment (Bugbot markdown, long threads, …). */
+export function reviewCommentExcerpt(comment: string, maxChars = 320): string {
+  const plain = cleanNotifyProse(comment)
+    .replace(/\s*#{1,6}\s+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return wholeSentences(plain, maxChars);
+}
+
+/** Review webhook / poll — never dump raw markdown into Telegram. */
+export function buildReviewActivityNotify(input: {
+  kind: "addressed" | "conflict" | "needs_input" | "noise";
+  ticketId?: string;
+  prUrl?: string;
+  repoUrl?: string;
+  agentUrl?: string;
+  comment: string;
+  commenterUser?: string;
+  stackLabel?: string;
+}): OperatorPing {
+  const excerpt = reviewCommentExcerpt(input.comment, 360);
+  const meta = linkMeta({
+    ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+    ...(input.prUrl ? { prUrl: input.prUrl } : {}),
+    ...(input.repoUrl ? { repoUrl: input.repoUrl } : {}),
+    ...(input.agentUrl ? { agentUrl: input.agentUrl } : {}),
+  });
+  const who =
+    input.commenterUser?.trim() &&
+    !/^cursor\[bot\]|^bugbot$/i.test(input.commenterUser.trim())
+      ? esc(input.commenterUser.trim())
+      : null;
+  const titles: Record<typeof input.kind, string> = {
+    addressed: "Review follow-up",
+    conflict: "Merge conflicts",
+    needs_input: "Review needs you",
+    noise: "Review ignored",
+  };
+  const leads: Record<typeof input.kind, string> = {
+    addressed: "The coder is addressing a review comment on this pull request.",
+    conflict: "The coder is resolving merge conflicts on this pull request.",
+    needs_input: "This review needs your decision before we change code.",
+    noise: "Treated as review noise — no automated code change.",
+  };
+  const next =
+    input.kind === "needs_input"
+      ? "Reply here with what you want, or open the PR for full context."
+      : input.kind === "addressed" || input.kind === "conflict"
+        ? "I'll message you if something blocks or needs you."
+        : "";
+  const body = trimBody(
+    blocks(
+      ticketLine(input.ticketId),
+      esc(leads[input.kind]),
+      input.stackLabel
+        ? bullet(esc(cleanNotifyProse(input.stackLabel).slice(0, 120)))
+        : null,
+      labeled("Review comment", quote(esc(excerpt))),
+      who ? labeled("Who", who) : null,
+      meta.length ? meta.join("\n") : null,
+      next ? esc(next) : null,
+    ),
+  );
+  const base = titles[input.kind];
+  return {
+    title: input.ticketId ? `${base} · ${input.ticketId}` : base,
+    body,
+    bodyIsHtml: true,
+    ...(input.ticketId ? { ticketId: input.ticketId } : {}),
+  };
+}
+
 /** PR opened — review, not a fake decision. */
 export function buildPrReadyNotify(input: {
   ticketId?: string;

@@ -13,6 +13,10 @@ import { maybeAppendReviewLesson } from "./reviewLessons.ts";
 import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import {
+  buildReviewActivityNotify,
+  reviewCommentExcerpt,
+} from "./operatorNotify.ts";
+import {
   handleReviewPostPrCapExceeded,
   postPrCoderFollowUp,
 } from "./postPrAutomatedCap.ts";
@@ -155,7 +159,7 @@ async function processReviewBody(
       ? latestJobByPrUrl({ jobs: await memory.listJobs(), prUrl })
       : undefined;
     const ticketId = prior?.ticketId;
-    const ask = `Review needs input: ${comment}`.slice(0, 500);
+    const ask = `Review needs input: ${reviewCommentExcerpt(comment, 400)}`;
     // Persist needs_you so Telegram replies/buttons can resume (F7).
     await memory.saveJob({
       eventId: `review-needs-you-${commentId || Date.now()}`,
@@ -170,10 +174,21 @@ async function processReviewBody(
         : {}),
       ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
     });
+    const reviewPing = buildReviewActivityNotify({
+      kind: "needs_input",
+      ...(ticketId ? { ticketId } : {}),
+      ...(prUrl ? { prUrl } : {}),
+      ...(prior?.repoUrl || repoUrl
+        ? { repoUrl: prior?.repoUrl || repoUrl }
+        : {}),
+      ...(prior?.agentUrl ? { agentUrl: prior.agentUrl } : {}),
+      comment,
+      ...(commenterUser ? { commenterUser } : {}),
+    });
     const ping = buildNeedsYouNotify({
       ...(ticketId ? { ticketId } : {}),
       ask,
-      taskPreview: prior?.detail || ask,
+      taskPreview: prior?.summary || prior?.blurb || reviewCommentExcerpt(comment, 200),
       ...(prior?.summary ? { summary: prior.summary } : {}),
       ...(prior?.blurb ? { context: prior.blurb } : {}),
       ...(prior?.repoUrl || repoUrl
@@ -192,8 +207,8 @@ async function processReviewBody(
       notifier,
       outcome: "needs_you",
       priority: decision.priority,
-      title: ping.title,
-      body: ping.body,
+      title: reviewPing.title,
+      body: reviewPing.body,
       bodyIsHtml: true,
       choices: ping.choices,
       scope: "review",
@@ -204,13 +219,21 @@ async function processReviewBody(
 
   if (decision.label !== "ready_to_code") {
     log.info("review", "Ignoring noise — coder not called");
+    const noisePing = buildReviewActivityNotify({
+      kind: "noise",
+      ...(prUrl ? { prUrl } : {}),
+      repoUrl,
+      comment,
+      ...(commenterUser ? { commenterUser } : {}),
+    });
     await routeAttention({
       judge,
       notifier,
       outcome: "ignored_noise",
       priority: decision.priority,
-      title: "Ignored review noise",
-      body: comment,
+      title: noisePing.title,
+      body: noisePing.body,
+      bodyIsHtml: true,
       scope: "review",
     });
     return { status: "ignored_noise" };
@@ -346,29 +369,32 @@ async function processReviewBody(
     });
   }
 
-  const title = isConflict
-    ? "Coder resolved merge conflicts"
-    : "Addressed a review comment";
-  const body = [
-    prUrl ?? followRepo,
-    stackHit
-      ? `${stackHit.stack.ticketId} · layer ${stackHit.layer.index}/${stackHit.stack.layers.length}`
-      : "",
-    "",
+  const ticketForPing =
+    stackHit?.stack.ticketId || ticketIdForRun || latestAny?.ticketId;
+  const activityPing = buildReviewActivityNotify({
+    kind: isConflict ? "conflict" : "addressed",
+    ...(ticketForPing ? { ticketId: ticketForPing } : {}),
+    ...(prUrl ? { prUrl } : { repoUrl: followRepo }),
+    repoUrl: followRepo,
     comment,
-  ]
-    .filter(Boolean)
-    .join("\n");
+    ...(commenterUser ? { commenterUser } : {}),
+    ...(stackHit
+      ? {
+          stackLabel: `${stackHit.stack.ticketId} · layer ${stackHit.layer.index}/${stackHit.stack.layers.length}`,
+        }
+      : {}),
+  });
   // Stack layer fixes are our job — keep the human out of the loop unless Judge says now.
   const judgment = await routeAttention({
     judge,
     notifier,
     outcome: "review_addressed",
     priority: decision.priority,
-    title,
-    body,
+    title: activityPing.title,
+    body: activityPing.body,
+    bodyIsHtml: true,
     scope: "review",
-    ...(stackHit ? { ticketId: stackHit.stack.ticketId, who: stackHit.stack.ticketId } : {}),
+    ...(ticketForPing ? { ticketId: ticketForPing, who: ticketForPing } : {}),
   });
   log.info("review", "Review follow-up finished", {
     willPing: judgment.action,
