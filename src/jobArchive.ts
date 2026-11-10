@@ -300,9 +300,15 @@ export function rememberedCloudAgentBinding(
     if (!out.agentId && row.agentId) out.agentId = row.agentId;
     if (!out.agentUrl && row.agentUrl) out.agentUrl = row.agentUrl;
     if (!out.branch && row.branch) out.branch = row.branch;
+    if (out.agentId && out.branch && out.agentUrl) break;
+  }
+  for (const row of rows) {
     const pr = prUrlFromJobRow(row);
-    if (!out.prUrl && pr) out.prUrl = pr;
-    if (out.agentId && out.branch && out.agentUrl && out.prUrl) break;
+    if (pr) {
+      out.prUrl = pr;
+      if (!out.branch && row.branch) out.branch = row.branch;
+      break;
+    }
   }
   return out;
 }

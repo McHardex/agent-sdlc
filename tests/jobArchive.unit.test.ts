@@ -149,6 +149,35 @@ describe("rememberedCloudAgentBinding", () => {
   });
 });
 
+describe("rememberedCloudAgentBinding PR selection", () => {
+  it("uses pr_opened row PR, not links in a newer running detail", () => {
+    const jobs: JobRecord[] = [
+      {
+        eventId: "run",
+        status: "running",
+        detail:
+          "See https://github.com/acme/app/pull/999 for unrelated context",
+        createdAt: "2026-11-10T12:00:00Z",
+        ticketId: "acme/app#3",
+        agentId: "bc-run",
+        branch: "feature/run",
+      },
+      {
+        eventId: "pr",
+        status: "pr_opened",
+        detail: "https://github.com/acme/app/pull/3",
+        createdAt: "2026-11-10T11:00:00Z",
+        ticketId: "acme/app#3",
+        agentId: "bc-run",
+        branch: "feature/run",
+      },
+    ];
+    expect(rememberedCloudAgentBinding(jobs, "acme/app#3").prUrl).toBe(
+      "https://github.com/acme/app/pull/3",
+    );
+  });
+});
+
 describe("cloudAgentReuseFromBinding", () => {
   const binding = {
     agentId: "bc-1",

@@ -152,6 +152,21 @@ export async function runCoderAttemptLoop(
     });
     try {
       if (!opened) {
+        if (allowNewCloudAgent && ticketId) {
+          await waiveCloudAgentCap(ticketId);
+          opened = await coder.startTask({
+            repoUrl,
+            task: input.codingBrief,
+            mode: modePick.action,
+            verifyBand,
+            ...(modelId ? { modelId } : {}),
+            ticketId,
+            allowNewCloudAgent: true,
+            preferAgentId: preferredAgentId,
+            ...(startingRef ? { startingRef } : {}),
+            ...(stackedPrLayer != null ? { stackedPrLayer } : {}),
+          });
+        } else {
         const prior = ticketId
           ? await reactivateTicketCloudAgent({ memory, ticketId })
           : { agentUnarchived: false };
@@ -314,7 +329,8 @@ export async function runCoderAttemptLoop(
             });
           }
         }
-        if (ticketId && opened.agentId) {
+        }
+        if (ticketId && opened?.agentId) {
           await memory.saveJob({
             eventId: `${eventId}-agent`,
             status: "running",

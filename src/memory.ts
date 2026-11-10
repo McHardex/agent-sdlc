@@ -98,6 +98,11 @@ export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
       if (enriched.stackedPrLayer == null && row.stackedPrLayer != null) {
         enriched.stackedPrLayer = row.stackedPrLayer;
       }
+      if (!enriched.prUrl) {
+        const pr =
+          row.prUrl?.trim() || prUrlFromJobRow(row);
+        if (pr) enriched.prUrl = pr;
+      }
       // Recover a summary from earlier task text before detail became a PR URL.
       if (
         !enriched.summary &&

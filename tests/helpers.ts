@@ -29,9 +29,10 @@ export function fakePrBody(task: string): string {
     formatCriteriaFallbackSection(deriveAcceptanceCriteria(task)),
     "",
     "## Verification",
-    "- Band: light",
-    "- Checked files: hermetic test stub",
-    "- Result: matches ticket acceptance; no extras",
+    "- Band: heavy",
+    "- Pre-PR Matt review: completed (Spec + Standards clean)",
+    "- Spec: Matches ticket only",
+    "- Standards: Follows repo patterns",
   ].join("\n");
 }
 
