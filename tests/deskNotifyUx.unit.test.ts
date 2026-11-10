@@ -5,6 +5,7 @@ import {
 } from "../src/briefFollowUpCompose.ts";
 import { steerInsteadOfPickup } from "../src/managerDesk.ts";
 import { coderResultLine } from "../src/processHumanReply/deskMutate.ts";
+import { wholeSentences } from "../src/humanBrief.ts";
 import {
   extractLatestGrillBody,
   proseAfterMark,
@@ -167,6 +168,18 @@ describe("grill notify UX regression", () => {
     expect(ping.body).toMatch(/\+1 more|Reply: 1 yes/);
     // Title stays short — full ask lives in the quote, not the bold line.
     expect(ping.body).not.toMatch(/<b>Q1 — Lock the decision baseline: Treat/);
+  });
+});
+
+describe("notifier prose", () => {
+  it("keeps a decision through the question mark", () => {
+    const ask =
+      "Each ticket can be capped, but does this also solve the root problem? A cloud agent on an active ticket becomes unusable and another one gets started.";
+    const shown = wholeSentences(ask, 80);
+    expect(shown).toBe(
+      "Each ticket can be capped, but does this also solve the root problem?",
+    );
+    expect(shown).not.toContain("…");
   });
 });
 

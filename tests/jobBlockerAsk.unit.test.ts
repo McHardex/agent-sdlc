@@ -130,7 +130,8 @@ describe("buildNeedsYouNotify shapes", () => {
       ].join("\n"),
     });
     expect(ping.title).toMatch(/^Wayfinder ·/);
-    expect(ping.choices?.some((c) => c.label === "Map is clear")).toBe(true);
+    expect(ping.choices?.some((c) => c.label === "Continue")).toBe(true);
+    expect(ping.body).toContain("Should layer 1 land auth first?");
   });
 });
 

@@ -1,6 +1,5 @@
 import { routeAttention } from "./attentionRouter.ts";
 import type { JudgePort } from "./judge.ts";
-import { buildNeedsYouNotify } from "./needsYouNotify.ts";
 import type {
   CloudAgentCoderPort,
   JobRecord,
@@ -15,6 +14,9 @@ export const MAX_POST_PR_AUTOMATED_FOLLOW_UPS = 3;
 
 /** Append-only counter rows — ignored by ticket blocking logic. */
 export const POST_PR_AUTO_EVENT_PREFIX = "post-pr-auto:";
+
+/** Manager lifted the follow-up limit for one pull request until this time. */
+export const POST_PR_WAIVE_PREFIX = "post-pr-waive:";
 
 const PR_URL_RE = /^https:\/\/github\.com\/.+\/pull\/\d+/i;
 
@@ -59,11 +61,94 @@ export function isPostPrAutomatedCapExceeded(
   );
 }
 
+/** Lift the follow-up limit. Not a daily-spend waiver. Many phrasings count. */
+export function isPostPrOverride(text: string): boolean {
+  if (/\b(daily|spend|budget)\b/i.test(text)) return false;
+  return (
+    /\boverride\b/i.test(text) ||
+    /\b(lift|waive|ignore|skip|bypass|clear)\b[^.]{0,48}\b(limit|cap|follow-?ups?)\b/i.test(
+      text,
+    ) ||
+    /\b(limit|cap)\b[^.]{0,48}\b(anyway|lifted|waived)\b/i.test(text) ||
+    /\b(keep going|go ahead anyway|let it continue)\b/i.test(text)
+  );
+}
+
+/** The override also asks for work, not only to lift the limit. */
+export function overrideIncludesWork(text: string): boolean {
+  return /\b(continue|fix|review|investigate|again|clean)\b/i.test(text);
+}
+
+/** They want the open pull request reduced to the ticket. */
+export function isPrCleanup(text: string): boolean {
+  return (
+    (/\b(clean\s*up|cleanup)\b/i.test(text) &&
+      /\b(pr|pull request|branch|commits?)\b/i.test(text)) ||
+    /\b(drop|remove|revert|strip)\b[^.]{0,60}\b(unrelated|extra commits|commits that)\b/i.test(
+      text,
+    ) ||
+    /\b(only the ticket|just the ticket)\b/i.test(text)
+  );
+}
+
+export const PR_CLEANUP_INSTRUCTION = [
+  "Clean this pull request so the diff is only the ticket.",
+  "Remove commits and edits that are not that ticket.",
+  "Do not add features or refactors.",
+  "Do not open a second pull request.",
+].join(" ");
+
+export function postPrLimitWaivedUntil(
+  jobs: JobRecord[],
+  prUrl: string,
+): string | undefined {
+  const target = normalizePrUrl(prUrl);
+  let best = 0;
+  let bestIso = "";
+  for (const job of jobs) {
+    if (!job.eventId.startsWith(POST_PR_WAIVE_PREFIX)) continue;
+    const rest = job.eventId.slice(POST_PR_WAIVE_PREFIX.length);
+    const sep = rest.indexOf("|");
+    if (sep < 0) continue;
+    const untilIso = rest.slice(0, sep);
+    const url = rest.slice(sep + 1);
+    if (normalizePrUrl(url) !== target) continue;
+    const t = Date.parse(untilIso);
+    if (Number.isFinite(t) && t > best) {
+      best = t;
+      bestIso = untilIso;
+    }
+  }
+  return best > Date.now() ? bestIso : undefined;
+}
+
+export async function waivePostPrLimit(
+  memory: MemoryPort,
+  prUrl: string,
+  untilIso?: string,
+): Promise<string> {
+  const until =
+    untilIso ??
+    new Date(`${new Date().toISOString().slice(0, 10)}T23:59:59.999Z`).toISOString();
+  const url = normalizePrUrl(prUrl);
+  await memory.saveJob({
+    eventId: `${POST_PR_WAIVE_PREFIX}${until}|${url}`,
+    status: "ignored_duplicate",
+    detail: url,
+    createdAt: new Date().toISOString(),
+  });
+  log.info("review", "Manager lifted the post-PR follow-up limit", {
+    prUrl: url,
+    until,
+  });
+  return until;
+}
+
 export function formatPostPrCapExceededReason(
   used: number,
   cap: number = MAX_POST_PR_AUTOMATED_FOLLOW_UPS,
 ): string {
-  return `Automated post-PR fix limit reached (${used}/${cap}). Comment on the PR or steer the agent on an open needs_you thread — automated follow-ups are paused until then.`;
+  return `This pull request already used ${used} of ${cap} automated fixes. Tell me to lift the post-PR limit, or to clean up this pull request.`;
 }
 
 export type PostPrCapExceededResult = {
@@ -123,6 +208,8 @@ export async function postPrCoderFollowUp(input: {
   source: string;
   eventTag: string;
   ticketId?: string;
+  /** Operator said override. One more follow-up, then the limit applies again. */
+  waiveCap?: boolean;
 }): Promise<PostPrCoderFollowUpResult> {
   const prUrl = input.followUp.prUrl?.trim();
   if (!prUrl || !isGitHubPrUrl(prUrl)) {
@@ -136,8 +223,17 @@ export async function postPrCoderFollowUp(input: {
 
   const jobs = await input.memory.listJobs();
   const { used, cap } = postPrAutomatedCapSummary(jobs, prUrl);
-  if (used >= cap) {
+  const waivedUntil = postPrLimitWaivedUntil(jobs, prUrl);
+  const allowed = input.waiveCap || Boolean(waivedUntil);
+  if (used >= cap && !allowed) {
     return { ok: false, reason: "cap_exceeded", used, cap };
+  }
+  if (used >= cap && allowed) {
+    log.info("review", "Operator overrode the post-PR follow-up limit", {
+      prUrl,
+      used,
+      cap,
+    });
   }
 
   const ran = await input.coder.followUp(input.followUp);
@@ -178,6 +274,21 @@ export async function handleReviewPostPrCapExceeded(input: {
     used: input.used,
     cap: input.cap,
   });
+  const alreadyWaiting = (await input.memory.listJobs()).some(
+    (job) =>
+      job.ticketId === input.ticketId &&
+      job.status === "needs_you" &&
+      /automated fixes/i.test(job.detail),
+  );
+  if (alreadyWaiting) {
+    log.info("review", "Post-PR limit already waiting on the human", {
+      ticket: input.ticketId ?? null,
+    });
+    return {
+      status: "post_pr_cap_exceeded",
+      detail: input.prUrl ?? input.followRepo,
+    };
+  }
   await input.memory.saveJob({
     eventId: `review-cap-${input.commentId || Date.now()}`,
     status: "needs_you",
@@ -191,29 +302,15 @@ export async function handleReviewPostPrCapExceeded(input: {
       ? { agentUrl: input.priorForCtx.agentUrl }
       : {}),
   });
-  const ping = buildNeedsYouNotify({
-    ...(input.ticketId ? { ticketId: input.ticketId } : {}),
-    ask,
-    taskPreview: input.priorForCtx?.detail || input.comment.slice(0, 200),
-    ...(input.priorForCtx?.summary
-      ? { summary: input.priorForCtx.summary }
-      : {}),
-    ...(input.priorForCtx?.blurb ? { context: input.priorForCtx.blurb } : {}),
-    repoUrl: input.followRepo,
-    ...(input.priorForCtx?.agentUrl
-      ? { agentUrl: input.priorForCtx.agentUrl }
-      : {}),
-    ...(input.prUrl ? { prUrl: input.prUrl } : {}),
-  });
   await routeAttention({
     judge: input.judge,
     notifier: input.notifier,
     outcome: "needs_you",
     priority: input.priority,
-    title: "Post-PR automation limit",
-    body: ping.body,
-    bodyIsHtml: true,
-    choices: ping.choices,
+    title: input.ticketId
+      ? `Post-PR limit · ${input.ticketId}`
+      : "Post-PR limit",
+    body: ask,
     scope: "review",
     ...(input.ticketId ? { ticketId: input.ticketId, who: input.ticketId } : {}),
   });

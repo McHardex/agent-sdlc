@@ -251,6 +251,23 @@ async function processReviewBody(
     });
   }
 
+  const ticketIdForRun = latestAny?.ticketId;
+  if (ticketIdForRun) {
+    await memory.saveJob({
+      eventId: `review-running-${commentId || Date.now()}`,
+      status: "running",
+      detail: isConflict
+        ? "Resolving merge conflicts from review"
+        : `Review follow-up: ${comment.slice(0, 200)}`,
+      createdAt: new Date().toISOString(),
+      ticketId: ticketIdForRun,
+      repoUrl: followRepo,
+      branch: followBranch,
+      ...(agentId ? { agentId } : {}),
+      ...(priorForCtx?.agentUrl ? { agentUrl: priorForCtx.agentUrl } : {}),
+    });
+  }
+
   log.info(
     "review",
     isConflict
@@ -300,6 +317,21 @@ async function processReviewBody(
       agentId,
       ticketId: latestAny?.ticketId,
       priorForCtx,
+    });
+  }
+
+  if (ticketIdForRun && prUrl) {
+    const openedPr = followResult.prUrl || prUrl;
+    await memory.saveJob({
+      eventId: `review-pr-done-${commentId || Date.now()}`,
+      status: "pr_opened",
+      detail: openedPr.trim(),
+      createdAt: new Date().toISOString(),
+      ticketId: ticketIdForRun,
+      repoUrl: followRepo,
+      branch: followBranch,
+      ...(agentId ? { agentId } : {}),
+      ...(priorForCtx?.agentUrl ? { agentUrl: priorForCtx.agentUrl } : {}),
     });
   }
 

@@ -96,7 +96,18 @@ async function statusPayload() {
 
   const latestJobs = jobs.slice(0, 120);
   const recentJobs = latestJobs.map((job) => {
-    const prUrl = isGitHubPrUrl(job.detail) ? job.detail : null;
+    const prUrl =
+      isGitHubPrUrl(job.detail) ?
+        job.detail
+      : job.ticketId ?
+        (allJobs
+          .filter(
+            (j) =>
+              j.ticketId === job.ticketId && isGitHubPrUrl(j.detail),
+          )
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+          ?.detail ?? null)
+      : null;
     const postPrAutomatedCap = prUrl
       ? postPrAutomatedCapSummary(allJobs, prUrl)
       : null;

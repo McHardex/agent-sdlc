@@ -1,6 +1,7 @@
 import type { JobRecord } from "../ports.ts";
 import type { OpenNeedsYou } from "../judge.ts";
 import { latestByTicketId } from "../jobState.ts";
+import { isGitHubPrUrl } from "../postPrAutomatedCap.ts";
 import { fetchTicketById } from "../githubDeskOps.ts";
 import { isFactoryMessageNotTask } from "../cloudAgentLedger.ts";
 import { log } from "../log.ts";
@@ -191,4 +192,20 @@ export function latestJob(
   ticketId: string,
 ): JobRecord | undefined {
   return latestByTicketId(jobs).get(ticketId);
+}
+
+/** Latest GitHub PR URL on this ticket (ignores cap counter rows on detail). */
+export function prUrlOnTicket(
+  jobs: JobRecord[],
+  ticketId: string,
+): string | undefined {
+  const latest = latestByTicketId(jobs).get(ticketId);
+  if (latest && isGitHubPrUrl(latest.detail)) return latest.detail.trim();
+  for (let i = jobs.length - 1; i >= 0; i -= 1) {
+    const job = jobs[i];
+    if (job?.ticketId === ticketId && isGitHubPrUrl(job.detail)) {
+      return job.detail.trim();
+    }
+  }
+  return undefined;
 }

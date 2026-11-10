@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="brain-model" content="./assets/brain.glb" />
 <title>agent-sdlc · detailed</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -97,18 +98,38 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    cursor: grab;
+    cursor: default;
+    user-select: none;
     background:
-      radial-gradient(ellipse 36% 28% at 50% 30%, rgba(34, 211, 238, 0.05), transparent 70%),
+      radial-gradient(ellipse 50% 22% at 50% 92%, rgba(34, 211, 238, 0.12), transparent 70%),
+      radial-gradient(ellipse 36% 28% at 50% 30%, rgba(244, 114, 182, 0.04), transparent 70%),
       linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
       linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
       #070d18;
     background-size: auto, 40px 40px, 40px 40px, auto;
   }
   .stage.is-drag { cursor: grabbing; }
-  svg { width: 100%; height: 100%; display: block; }
-  .node text { font-family: var(--mono); font-size: 11px; fill: var(--ink); }
-  .node .chip { fill: rgba(2, 6, 23, 0.92); }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .lobe { transform-box: fill-box; }
+  .brain-outline { fill: none; stroke: rgba(226, 232, 240, 0.55); stroke-width: 1.75; }
+  .brain-spark {
+    fill: none;
+    stroke: #f8fafc;
+    stroke-width: 2;
+    stroke-dasharray: 18 720;
+    stroke-linecap: round;
+    animation: flow 16s linear infinite;
+  }
+  .lobe-fill { animation: lobePulse 7s ease-in-out infinite; }
+  @keyframes lobePulse {
+    0%, 100% { fill-opacity: 0.82; }
+    50% { fill-opacity: 1; }
+  }
+  @keyframes outlineGlow {
+    0%, 100% { stroke-opacity: 0.35; }
+    50% { stroke-opacity: 0.9; }
+  }
+  .brain-outline { animation: outlineGlow 8s ease-in-out infinite; }
   .edge { fill: none; stroke-width: 1.6; }
   .edge-flow {
     fill: none;
@@ -120,6 +141,9 @@
   @keyframes flow { to { stroke-dashoffset: -32; } }
   .node { cursor: pointer; }
   .node.is-dim { opacity: 0.28; }
+  .node text { font-family: var(--mono); fill: var(--ink); }
+  .lobe-label { font-family: var(--font); font-weight: 650; }
+  .lobe-part { font-family: var(--mono); letter-spacing: 0.04em; }
   .col-title { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; }
   .zoom {
     position: absolute;
@@ -156,16 +180,25 @@
     width: 100%;
     text-align: left;
     margin: 0 0 8px;
-    padding: 8px 10px;
+    padding: 0;
+    overflow: hidden;
     border: 1px solid var(--line);
-    border-left-width: 3px;
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--panel-2);
     color: var(--ink-soft);
     font: inherit;
     cursor: pointer;
   }
-  .shelf-card strong { color: var(--ink); }
+  .shelf-card .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    font-weight: 600;
+  }
+  .shelf-card .head span { font-family: var(--mono); font-size: 0.75rem; font-weight: 600; }
+  .shelf-card .note { display: block; padding: 8px 10px 10px; font-weight: 400; color: var(--ink-soft); }
   .shelf-card:hover { border-color: var(--line-strong); }
   .talk { margin: 0 0 10px; }
   .talk p { margin: 0 0 6px; font-family: var(--mono); font-size: 0.72rem; font-weight: 600; }
@@ -192,7 +225,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .edge-flow { animation: none; display: none; }
-    .node circle.dot { filter: none; }
+    .lobe-fill, .brain-outline, .brain-spark { animation: none; }
   }
 </style>
 </head>
@@ -202,7 +235,7 @@
     <div>
       <p class="eyebrow">agent-sdlc</p>
       <h1>Detailed</h1>
-      <p class="lead">Every piece that exists is a dot. The tint is the shelf it sits under. <strong>ARMS</strong> is Applications, Routines, Memory, Skills. Click a dot. The short shelf is the <a href="./architecture-onion.html">overview</a>.</p>
+      <p class="lead">Lab specimen: a head, a brain, and the factory inside it. Drag to turn. Click a part to open it — zoom does not. Find still searches the name, the file, and the story. The short map is the <a href="./architecture-onion.html">overview</a>.</p>
     </div>
     <div class="find">
       <label for="find">Find a piece</label>
@@ -210,7 +243,7 @@
       <span class="find-count" id="findCount"></span>
     </div>
   </div>
-  <div class="shelves" id="shelves" aria-label="Shelves"></div>
+  <div class="shelves" id="shelves" aria-label="Parts of the brain"></div>
 </header>
 <div class="layout">
   <div class="stage" id="stage">
@@ -219,22 +252,22 @@
       <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
       <button type="button" id="zoomReset">Reset view</button>
     </div>
-    <svg id="graph" role="img" aria-label="Graph of factory pieces and who they talk to"></svg>
+    <canvas id="graph" aria-label="Lab view of a head and brain. Drag to turn. Click a part for its pieces."></canvas>
   </div>
   <aside id="panel">
-    <h2>Click a dot</h2>
-    <p class="story">Click a dot. Only that piece's lines show, so you can see who it talks to.</p>
+    <h2>The factory's brain</h2>
+    <p class="story">Seven parts. Zoom into one and its pieces appear.</p>
   </aside>
 </div>
 <script>
 var GROUPS = [
-  { id: "you", letter: "", title: "You open", color: "#f0abfc", note: "The five tabs on the desk, and the lock on the door." },
-  { id: "apps", letter: "A", title: "Applications", color: "#a78bfa", note: "Hands that touch the outside world." },
-  { id: "routines", letter: "R", title: "Routines", color: "#22d3ee", note: "Clocks and doorbells that start work." },
-  { id: "walk", letter: "", title: "Inside ticket-run", color: "#fb923c", note: "The rooms one ticket walks through." },
-  { id: "skills", letter: "S", title: "Skills", color: "#34d399", note: "How a hard moment is done." },
-  { id: "memory", letter: "M", title: "Memory", color: "#fbbf24", note: "The drawers under .data." },
-  { id: "building", letter: "", title: "The building", color: "#94a3b8", note: "What stays switched on." }
+  { id: "you", letter: "", title: "You open", part: "Frontal lobe", color: "#f0abfc", ink: "#2a1030", note: "The five tabs on the desk, and the lock on the door.", box: { x: 168, y: 118, w: 210, h: 120 } },
+  { id: "apps", letter: "A", title: "Applications", part: "Temporal lobe", color: "#a78bfa", ink: "#1a1033", note: "Hands that touch the outside world.", box: { x: 168, y: 300, w: 210, h: 170 } },
+  { id: "routines", letter: "R", title: "Routines", part: "Upper band", color: "#22d3ee", ink: "#04242c", note: "Clocks and doorbells that start work.", box: { x: 390, y: 78, w: 330, h: 96 } },
+  { id: "walk", letter: "", title: "Inside ticket-run", part: "Central path", color: "#fb923c", ink: "#2a1204", note: "The rooms one ticket walks through.", box: { x: 430, y: 210, w: 280, h: 100 } },
+  { id: "skills", letter: "S", title: "Skills", part: "Parietal lobe", color: "#34d399", ink: "#022c22", note: "How a hard moment is done.", box: { x: 760, y: 188, w: 160, h: 160 } },
+  { id: "memory", letter: "M", title: "Memory", part: "Hippocampus", color: "#fbbf24", ink: "#2a1c04", note: "The drawers under .data.", box: { x: 500, y: 360, w: 190, h: 120 } },
+  { id: "building", letter: "", title: "The building", part: "Brainstem", color: "#cbd5e1", ink: "#0f172a", note: "What stays switched on.", box: { x: 630, y: 540, w: 150, h: 120 } }
 ];
 var NODES = [
   { id: "desk", group: "you", label: "Desk", story: "Desk shows tickets in flight, and Start, Pause, Stop, and Archive.", file: "src/operatorUi.ts" },
@@ -379,285 +412,30 @@ var byId = {};
 NODES.forEach(function (n) { byId[n.id] = n; });
 var selected = null;
 var shelfFocus = null;
+var focusPinned = false;
 var query = "";
-var COL = 300, ROW = 42;
-var vx = 8, vy = 4, vw = 2200, vh = 900;
-var home = { x: vx, y: vy, w: vw, h: vh };
-var SVG = "http://www.w3.org/2000/svg";
-var plateDown = null;
-
-function place() {
-  var right = 0, bottom = 0;
-  GROUPS.forEach(function (g, gi) {
-    var members = NODES.filter(function (n) { return n.group === g.id; });
-    members.forEach(function (n, i) {
-      n.x = 78 + gi * COL;
-      n.y = 86 + i * ROW;
-      if (n.x > right) right = n.x;
-      if (n.y > bottom) bottom = n.y;
-    });
-  });
-  vx = 4;
-  vy = 0;
-  vw = right + 240;
-  vh = bottom + 56;
-  home = { x: vx, y: vy, w: vw, h: vh };
-}
-
-function colorOf(node) {
-  for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].id === node.group) return GROUPS[i].color;
-  return "#7dd3fc";
-}
-
-function groupOf(id) {
-  return GROUPS.filter(function (g) { return g.id === id; })[0];
-}
-
-function neighbors(id) {
-  var set = {};
-  EDGES.forEach(function (e) {
-    if (e[0] === id) set[e[1]] = true;
-    if (e[1] === id) set[e[0]] = true;
-  });
-  return set;
-}
-
-function matches(n) {
-  if (!query) return true;
-  var q = query.toLowerCase();
-  return n.label.toLowerCase().indexOf(q) >= 0 || n.file.toLowerCase().indexOf(q) >= 0 || n.story.toLowerCase().indexOf(q) >= 0;
-}
-
-function matchList() {
-  return NODES.filter(matches);
-}
-
-function isDim(n, near) {
-  if (query) return !matches(n) && selected !== n.id;
-  if (selected) return selected !== n.id && !(near && near[n.id]);
-  if (shelfFocus) return n.group !== shelfFocus;
-  return false;
-}
-
-function el(name) {
-  return document.createElementNS(SVG, name);
-}
-
-function shelfName(g) {
-  return (g.letter ? g.letter + " · " : "") + g.title;
-}
-
-function curve(a, b) {
-  var sameShelf = Math.abs(a.x - b.x) < 30;
-  if (sameShelf) {
-    var my = (a.y + b.y) / 2;
-    return "M " + a.x + " " + a.y + " Q " + (a.x - 36) + " " + my + " " + b.x + " " + b.y;
-  }
-  var lane = Math.abs(a.y - b.y) < 12 ? Math.min(a.y, b.y) - 22 : (a.y + b.y) / 2;
-  return "M " + a.x + " " + a.y + " C " + a.x + " " + lane + ", " + b.x + " " + lane + ", " + b.x + " " + b.y;
-}
-
-function chamfer(x, y, w, h, cut) {
-  return "M " + (x + cut) + " " + y +
-    " H " + (x + w - cut) +
-    " L " + (x + w) + " " + (y + cut) +
-    " V " + (y + h - cut) +
-    " L " + (x + w - cut) + " " + (y + h) +
-    " H " + (x + cut) +
-    " L " + x + " " + (y + h - cut) +
-    " V " + (y + cut) + " Z";
-}
-
-function render() {
-  var svg = document.getElementById("graph");
-  svg.setAttribute("viewBox", vx + " " + vy + " " + vw + " " + vh);
-  svg.replaceChildren();
-  var defs = el("defs");
-  var filter = el("filter");
-  filter.setAttribute("id", "glow");
-  filter.setAttribute("x", "-90%");
-  filter.setAttribute("y", "-90%");
-  filter.setAttribute("width", "280%");
-  filter.setAttribute("height", "280%");
-  var blur = el("feGaussianBlur");
-  blur.setAttribute("stdDeviation", "2.6");
-  blur.setAttribute("result", "b");
-  var merge = el("feMerge");
-  var n1 = el("feMergeNode");
-  n1.setAttribute("in", "b");
-  var n2 = el("feMergeNode");
-  n2.setAttribute("in", "SourceGraphic");
-  merge.appendChild(n1);
-  merge.appendChild(n2);
-  filter.appendChild(blur);
-  filter.appendChild(merge);
-  defs.appendChild(filter);
-  svg.appendChild(defs);
-
-  var span = 0;
-  GROUPS.forEach(function (g) {
-    var members = NODES.filter(function (n) { return n.group === g.id; });
-    if (members.length > 1) span = Math.max(span, members[members.length - 1].y - members[0].y);
-  });
-
-  GROUPS.forEach(function (g) {
-    var members = NODES.filter(function (n) { return n.group === g.id; });
-    if (!members.length) return;
-    var x0 = members[0].x;
-    var y0 = members[0].y;
-    var focused = shelfFocus === g.id;
-    var plate = el("path");
-    plate.setAttribute("d", chamfer(x0 - 34, y0 - 46, 268, span + 78, 14));
-    plate.setAttribute("fill", g.color);
-    plate.setAttribute("fill-opacity", focused ? "0.1" : "0.045");
-    plate.setAttribute("stroke", g.color);
-    plate.setAttribute("stroke-opacity", focused ? "0.85" : "0.32");
-    plate.setAttribute("stroke-width", focused ? "1.6" : "1");
-    plate.addEventListener("pointerdown", function (event) {
-      plateDown = { x: event.clientX, y: event.clientY, id: g.id };
-    });
-    plate.addEventListener("click", function (event) {
-      event.stopPropagation();
-      if (!plateDown || plateDown.id !== g.id) return;
-      var dx = event.clientX - plateDown.x;
-      var dy = event.clientY - plateDown.y;
-      if (dx * dx + dy * dy > 25) return;
-      focusShelf(g.id);
-    });
-    svg.appendChild(plate);
-    var rule = el("line");
-    rule.setAttribute("x1", x0 - 20);
-    rule.setAttribute("x2", x0 + 150);
-    rule.setAttribute("y1", y0 - 58);
-    rule.setAttribute("y2", y0 - 58);
-    rule.setAttribute("stroke", g.color);
-    rule.setAttribute("stroke-width", "2");
-    svg.appendChild(rule);
-    var title = el("text");
-    title.setAttribute("class", "col-title");
-    title.setAttribute("x", x0 - 20);
-    title.setAttribute("y", y0 - 66);
-    title.setAttribute("fill", g.color);
-    title.textContent = shelfName(g);
-    svg.appendChild(title);
-  });
-
-  var near = selected ? neighbors(selected) : null;
-  if (selected) {
-    EDGES.forEach(function (e) {
-      var a = byId[e[0]], b = byId[e[1]];
-      if (!a || !b) return;
-      if (e[0] !== selected && e[1] !== selected) return;
-      var d = curve(a, b);
-      var path = el("path");
-      path.setAttribute("d", d);
-      path.setAttribute("class", "edge");
-      path.setAttribute("stroke", colorOf(a));
-      path.setAttribute("filter", "url(#glow)");
-      svg.appendChild(path);
-      var flow = el("path");
-      flow.setAttribute("d", d);
-      flow.setAttribute("class", "edge-flow");
-      svg.appendChild(flow);
-    });
-  }
-
-  NODES.forEach(function (n) {
-    var dim = isDim(n, near);
-    var g = el("g");
-    g.setAttribute("class", "node" + (dim ? " is-dim" : ""));
-    g.setAttribute("role", "button");
-    g.setAttribute("tabindex", "0");
-    g.setAttribute("aria-label", n.label);
-    g.setAttribute("aria-pressed", selected === n.id ? "true" : "false");
-    var hit = el("circle");
-    hit.setAttribute("cx", n.x);
-    hit.setAttribute("cy", n.y);
-    hit.setAttribute("r", "14");
-    hit.setAttribute("fill", "transparent");
-    if (selected === n.id) {
-      var ring = el("circle");
-      ring.setAttribute("cx", n.x);
-      ring.setAttribute("cy", n.y);
-      ring.setAttribute("r", "13");
-      ring.setAttribute("fill", "none");
-      ring.setAttribute("stroke", "#e7eef8");
-      ring.setAttribute("stroke-opacity", "0.85");
-      ring.setAttribute("stroke-width", "1.2");
-      g.appendChild(ring);
-    }
-    var c = el("circle");
-    c.setAttribute("class", "dot");
-    c.setAttribute("cx", n.x);
-    c.setAttribute("cy", n.y);
-    c.setAttribute("r", selected === n.id ? "7.5" : "5.5");
-    c.setAttribute("fill", colorOf(n));
-    c.setAttribute("stroke", selected === n.id ? "#e7eef8" : "rgba(2, 6, 23, 0.8)");
-    c.setAttribute("stroke-width", selected === n.id ? "2" : "1.2");
-    if (!dim) c.setAttribute("filter", "url(#glow)");
-    var t = el("text");
-    t.setAttribute("x", n.x + 16);
-    t.setAttribute("y", n.y + 4);
-    t.textContent = n.label;
-    g.appendChild(hit);
-    g.appendChild(c);
-    g.appendChild(t);
-    g.addEventListener("click", function (event) {
-      event.stopPropagation();
-      choose(n.id);
-    });
-    g.addEventListener("keydown", function (event) {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      choose(n.id);
-    });
-    svg.appendChild(g);
-    if (!n.labelW) n.labelW = t.getBBox().width;
-    var chip = el("rect");
-    chip.setAttribute("class", "chip");
-    chip.setAttribute("x", n.x + 10);
-    chip.setAttribute("y", n.y - 9);
-    chip.setAttribute("width", n.labelW + 12);
-    chip.setAttribute("height", 18);
-    chip.setAttribute("rx", "4");
-    chip.setAttribute("stroke", colorOf(n));
-    chip.setAttribute("stroke-opacity", dim ? "0.25" : "0.55");
-    g.insertBefore(chip, t);
-  });
-}
-
-function frameNodes(ids) {
-  var nodes = ids.map(function (id) { return byId[id]; }).filter(Boolean);
-  if (!nodes.length) return;
-  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  nodes.forEach(function (n) {
-    minX = Math.min(minX, n.x - 48);
-    maxX = Math.max(maxX, n.x + 230);
-    minY = Math.min(minY, n.y - 70);
-    maxY = Math.max(maxY, n.y + 36);
-  });
-  var rect = document.getElementById("stage").getBoundingClientRect();
-  var aspect = rect.width / Math.max(1, rect.height);
-  var bw = Math.max(760, maxX - minX);
-  var bh = Math.max(480, maxY - minY);
-  if (bw / bh < aspect) bw = bh * aspect;
-  else bh = bw / aspect;
-  bw = Math.min(bw, home.w);
-  bh = bw / aspect;
-  vx = (minX + maxX) / 2 - bw / 2;
-  vy = (minY + maxY) / 2 - bh / 2;
-  vw = bw;
-  vh = bh;
-}
+var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function choose(id) {
   selected = selected === id ? null : id;
-  if (selected) {
+  shelfFocus = null;
+  focusPinned = false;
+  if (window.__lab) window.__lab.syncView();
+  paintShelves();
+  paintPanel();
+}
+
+function focusShelf(id) {
+  selected = null;
+  if (shelfFocus === id) {
     shelfFocus = null;
-    frameNodes([selected].concat(Object.keys(neighbors(selected))));
-    paintShelves();
+    focusPinned = false;
+  } else {
+    shelfFocus = id;
+    focusPinned = true;
   }
-  render();
+  if (window.__lab) window.__lab.syncView();
+  paintShelves();
   paintPanel();
 }
 
@@ -665,7 +443,7 @@ function paintShelves() {
   var row = document.getElementById("shelves");
   row.replaceChildren();
   GROUPS.forEach(function (g) {
-    var count = NODES.filter(function (n) { return n.group === g.id; }).length;
+    var count = membersOf(g).length;
     var b = document.createElement("button");
     b.type = "button";
     b.textContent = shelfName(g) + " · " + count;
@@ -678,63 +456,118 @@ function paintShelves() {
   });
 }
 
-function focusShelf(id) {
-  if (shelfFocus === id) {
-    shelfFocus = null;
-    vx = home.x;
-    vy = home.y;
-    vw = home.w;
-    vh = home.h;
-  } else {
-    shelfFocus = id;
-    var members = NODES.filter(function (n) { return n.group === id; });
-    var minX = members[0].x - 70;
-    var maxX = members[0].x + 250;
-    var minY = members[0].y - 90;
-    var maxY = members[members.length - 1].y + 48;
-    var rect = document.getElementById("stage").getBoundingClientRect();
-    var aspect = rect.width / Math.max(1, rect.height);
-    var bw = Math.max(520, maxX - minX);
-    var bh = Math.max(420, maxY - minY);
-    if (bw / bh < aspect) bw = bh * aspect;
-    else bh = bw / aspect;
-    vx = (minX + maxX) / 2 - bw / 2;
-    vy = (minY + maxY) / 2 - bh / 2;
-    vw = bw;
-    vh = bh;
-  }
-  paintShelves();
-  render();
-  if (!selected) paintPanel();
+function zoomBy(factor) {
+  if (window.__lab) window.__lab.zoomBy(factor);
 }
+
+function resetView() {
+  selected = null;
+  shelfFocus = null;
+  focusPinned = false;
+  if (window.__lab) window.__lab.resetCamera();
+  paintShelves();
+  paintPanel();
+}
+
+function bootUi() {
+  paintShelves();
+  paintPanel();
+  document.getElementById("zoomIn").addEventListener("click", function () { zoomBy(0.82); });
+  document.getElementById("zoomOut").addEventListener("click", function () { zoomBy(1.22); });
+  document.getElementById("zoomReset").addEventListener("click", resetView);
+  var find = document.getElementById("find");
+  find.addEventListener("input", function () {
+    query = find.value.trim();
+    var list = query ? matchList() : [];
+    document.getElementById("findCount").textContent = query ? (list.length + (list.length === 1 ? " piece" : " pieces")) : "";
+    if (window.__lab) window.__lab.syncView();
+  });
+  find.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter") return;
+    var list = matchList();
+    if (!list.length || !query) return;
+    event.preventDefault();
+    if (selected === list[0].id) selected = null;
+    choose(list[0].id);
+  });
+  bootUi.retries = 0;
+  (function waitLab() {
+    if (window.__lab) { window.__lab.syncView(); return; }
+    if (bootUi.retries++ < 120) requestAnimationFrame(waitLab);
+  })();
+}
+bootUi();
 
 function paintPanel() {
   var panel = document.getElementById("panel");
   panel.replaceChildren();
+  if (!selected && shelfFocus) {
+    var part = groupOf(shelfFocus);
+    var band = document.createElement("p");
+    band.className = "group";
+    band.style.color = part.color;
+    band.textContent = part.part;
+    var title = document.createElement("h2");
+    title.textContent = shelfName(part);
+    var story = document.createElement("p");
+    story.className = "story";
+    story.textContent = part.note;
+    panel.appendChild(band);
+    panel.appendChild(title);
+    panel.appendChild(story);
+    var pieces = document.createElement("h3");
+    pieces.textContent = "Pieces";
+    panel.appendChild(pieces);
+    var chips = document.createElement("div");
+    chips.className = "chips";
+    membersOf(part).forEach(function (n) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = n.label;
+      b.addEventListener("click", function () { choose(n.id); });
+      chips.appendChild(b);
+    });
+    panel.appendChild(chips);
+    var back = document.createElement("p");
+    back.className = "hint";
+    back.textContent = "Click a piece to see who it talks to. Click this part again to see the whole brain.";
+    panel.appendChild(back);
+    return;
+  }
   if (!selected) {
     var h = document.createElement("h2");
-    h.textContent = "Everything";
+    h.textContent = "The factory's brain";
     var p = document.createElement("p");
     p.className = "story";
-    p.textContent = NODES.length + " dots. Each one exists. The tint is its shelf. A, R, M, and S are ARMS. The other columns are the windows you open, the rooms inside ticket-run, and the building. Click a dot.";
+    p.textContent = NODES.length + " pieces wired through a head in the lab. The connectome is the glow around the skull; the colored cortex is the factory. You open is frontal. Applications are temporal. Routines sit along the crown. Inside ticket-run runs through the middle. Skills are parietal. Memory curls underneath. The building is the stem. A, R, M, and S are ARMS.";
     panel.appendChild(h);
     panel.appendChild(p);
     GROUPS.forEach(function (g) {
       var card = document.createElement("button");
       card.type = "button";
       card.className = "shelf-card";
-      card.style.borderLeftColor = g.color;
+      var headEl = document.createElement("span");
+      headEl.className = "head";
+      headEl.style.background = g.color;
+      headEl.style.color = g.ink;
       var name = document.createElement("strong");
-      var count = NODES.filter(function (n) { return n.group === g.id; }).length;
-      name.textContent = shelfName(g) + " · " + count + ". ";
-      card.appendChild(name);
-      card.appendChild(document.createTextNode(g.note));
+      var count = membersOf(g).length;
+      name.textContent = shelfName(g);
+      var num = document.createElement("span");
+      num.textContent = String(count);
+      headEl.appendChild(name);
+      headEl.appendChild(num);
+      var noteEl = document.createElement("span");
+      noteEl.className = "note";
+      noteEl.textContent = g.part + ". " + g.note;
+      card.appendChild(headEl);
+      card.appendChild(noteEl);
       card.addEventListener("click", function () { focusShelf(g.id); });
       panel.appendChild(card);
     });
     var hint = document.createElement("p");
     hint.className = "hint";
-    hint.textContent = "Click a shelf to move there. Drag to pan. The wheel and the buttons zoom. Lines appear when you click a dot.";
+    hint.textContent = "Drag to turn the specimen. Click a part or its label to open it. Zoom only moves closer — it will not switch parts.";
     panel.appendChild(hint);
     return;
   }
@@ -743,7 +576,7 @@ function paintPanel() {
   var band = document.createElement("p");
   band.className = "group";
   band.style.color = colorOf(node);
-  band.textContent = (shelf.letter ? "Under " + shelf.letter + " · " : "") + shelf.title;
+  band.textContent = shelf.part + " · " + shelf.title;
   var h2 = document.createElement("h2");
   h2.textContent = node.label;
   var story = document.createElement("p");
@@ -782,7 +615,7 @@ function paintPanel() {
   if (!any) {
     var none = document.createElement("p");
     none.className = "hint";
-    none.textContent = "Nothing else is wired to this dot.";
+    none.textContent = "Nothing else is wired to this piece.";
     panel.appendChild(none);
   }
   var file = document.createElement("p");
@@ -790,96 +623,16 @@ function paintPanel() {
   file.textContent = node.file;
   panel.appendChild(file);
 }
-
-function zoomBy(factor) {
-  var nextW = Math.max(480, Math.min(home.w * 1.8, vw * factor));
-  var nextH = vh * (nextW / vw);
-  vx += (vw - nextW) / 2;
-  vy += (vh - nextH) / 2;
-  vw = nextW;
-  vh = nextH;
-  render();
-}
-
-function resetView() {
-  shelfFocus = null;
-  vx = home.x;
-  vy = home.y;
-  vw = home.w;
-  vh = home.h;
-  paintShelves();
-  render();
-}
-
-place();
-render();
-paintPanel();
-paintShelves();
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(function () {
-    NODES.forEach(function (n) { n.labelW = 0; });
-    render();
-  });
-}
-
-document.getElementById("zoomIn").addEventListener("click", function () { zoomBy(0.82); });
-document.getElementById("zoomOut").addEventListener("click", function () { zoomBy(1.22); });
-document.getElementById("zoomReset").addEventListener("click", resetView);
-
-var find = document.getElementById("find");
-find.addEventListener("input", function () {
-  query = find.value.trim();
-  var list = query ? matchList() : [];
-  document.getElementById("findCount").textContent = query ? (list.length + (list.length === 1 ? " piece" : " pieces")) : "";
-  render();
-});
-find.addEventListener("keydown", function (event) {
-  if (event.key !== "Enter") return;
-  var list = matchList();
-  if (!list.length || !query) return;
-  event.preventDefault();
-  if (selected === list[0].id) selected = null;
-  choose(list[0].id);
-});
-
-var stage = document.getElementById("stage");
-var drag = null;
-stage.addEventListener("pointerdown", function (event) {
-  if (event.target.closest && (event.target.closest(".node") || event.target.closest("button"))) return;
-  drag = { x: event.clientX, y: event.clientY, vx: vx, vy: vy };
-  stage.classList.add("is-drag");
-});
-window.addEventListener("pointermove", function (event) {
-  if (!drag) return;
-  var rect = stage.getBoundingClientRect();
-  vx = drag.vx - (event.clientX - drag.x) * (vw / rect.width);
-  vy = drag.vy - (event.clientY - drag.y) * (vh / rect.height);
-  render();
-});
-window.addEventListener("pointerup", function () {
-  drag = null;
-  stage.classList.remove("is-drag");
-});
-stage.addEventListener("wheel", function (event) {
-  event.preventDefault();
-  var factor = event.deltaY > 0 ? 1.08 : 0.92;
-  var nextW = Math.max(480, Math.min(home.w * 1.8, vw * factor));
-  var nextH = vh * (nextW / vw);
-  var rect = stage.getBoundingClientRect();
-  var px = (event.clientX - rect.left) / rect.width;
-  var py = (event.clientY - rect.top) / rect.height;
-  vx += (vw - nextW) * px;
-  vy += (vh - nextH) * py;
-  vw = nextW;
-  vh = nextH;
-  render();
-}, { passive: false });
-document.getElementById("graph").addEventListener("click", function () {
-  if (!selected) return;
-  selected = null;
-  render();
-  paintPanel();
-});
 </script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="./viz/labBrain3d.js"></script>
+
 </body>
 </html>

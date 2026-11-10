@@ -9,7 +9,8 @@ import type { LastBriefItem } from "../lastBrief.ts";
 import { log } from "../log.ts";
 import type { CloudAgentCoderPort, JobRecord, MemoryPort, NotifierPort } from "../ports.ts";
 import {
-  isGitHubPrUrl,
+  formatPostPrCapExceededReason,
+  isPostPrOverride,
   notifySimplePostPrCapExceeded,
   postPrCoderFollowUp,
 } from "../postPrAutomatedCap.ts";
@@ -17,6 +18,7 @@ import { buildDeskAckNotify } from "../operatorNotify.ts";
 import {
   carryBrief,
   latestJob,
+  prUrlOnTicket,
   repoForTicket,
   resolveCodingTaskText,
 } from "./shared.ts";
@@ -42,6 +44,64 @@ export function coderResultLine(input: {
     return `Done. The coder finished and updated ${name}.\n${prUrl}`;
   }
   return "The coder finished. No pull request link came back.";
+}
+
+async function saveFollowUpRunning(input: {
+  memory: MemoryPort;
+  source: string;
+  ticketId: string;
+  jobs: JobRecord[];
+  live?: JobRecord;
+  instruction: string;
+  repoUrl: string;
+  branch: string;
+  agentId?: string;
+  agentUrl?: string;
+}): Promise<void> {
+  const codingDetail =
+    (await resolveCodingTaskText({
+      jobs: input.jobs,
+      ticketId: input.ticketId,
+      fallback: input.live?.detail || input.instruction,
+    })) || input.instruction.slice(0, 240);
+  await input.memory.saveJob({
+    eventId: `${input.source}-follow-up-running-${input.ticketId}-${Date.now()}`,
+    status: "running",
+    detail: `Follow-up: ${codingDetail.slice(0, 200)}`,
+    createdAt: new Date().toISOString(),
+    ticketId: input.ticketId,
+    ...carryBrief(input.live),
+    repoUrl: input.repoUrl,
+    branch: input.branch,
+    ...(input.agentId ? { agentId: input.agentId } : {}),
+    ...(input.agentUrl ? { agentUrl: input.agentUrl } : {}),
+  });
+}
+
+async function saveFollowUpBlocked(input: {
+  memory: MemoryPort;
+  source: string;
+  ticketId: string;
+  live?: JobRecord;
+  detail: string;
+  repoUrl: string;
+  branch: string;
+  agentId?: string;
+  agentUrl?: string;
+  eventTag: string;
+}): Promise<void> {
+  await input.memory.saveJob({
+    eventId: `${input.source}-follow-up-blocked-${input.eventTag}-${input.ticketId}-${Date.now()}`,
+    status: "needs_you",
+    detail: input.detail.trim().slice(0, 500),
+    createdAt: new Date().toISOString(),
+    ticketId: input.ticketId,
+    ...carryBrief(input.live),
+    repoUrl: input.repoUrl,
+    branch: input.branch,
+    ...(input.agentId ? { agentId: input.agentId } : {}),
+    ...(input.agentUrl ? { agentUrl: input.agentUrl } : {}),
+  });
 }
 
 export async function continueBriefPr(input: {
@@ -77,11 +137,7 @@ export async function continueBriefPr(input: {
     ...(rawAgentUrl ? { agentUrl: rawAgentUrl } : {}),
     ...(agentId ? { agentId } : {}),
   });
-  const prUrl =
-    (live?.status === "pr_opened" || live?.status === "pr_paused") &&
-    isGitHubPrUrl(live.detail)
-      ? live.detail.trim()
-      : item?.prUrl;
+  const prUrl = prUrlOnTicket(input.jobs, ticketId) ?? item?.prUrl;
   const instruction = (input.note?.trim() || input.text).slice(0, 800);
 
   if (live?.status === "running" && agentId && !isStaleJob(live)) {
@@ -166,12 +222,28 @@ export async function continueBriefPr(input: {
   }
 
   try {
+    await saveFollowUpRunning({
+      memory: input.memory,
+      source: input.source,
+      ticketId,
+      jobs: input.jobs,
+      live,
+      instruction,
+      repoUrl,
+      branch,
+      ...(agentId ? { agentId } : {}),
+      ...(agentUrl ? { agentUrl } : {}),
+    });
+    const waiveCap = isPostPrOverride(
+      `${input.text}\n${input.note ?? ""}`,
+    );
     const followResult = await postPrCoderFollowUp({
       memory: input.memory,
       coder: input.coder,
       source: input.source,
       eventTag: `brief-${ticketId}`,
       ticketId,
+      ...(waiveCap ? { waiveCap: true } : {}),
       followUp: {
         repoUrl,
         branch,
@@ -179,6 +251,8 @@ export async function continueBriefPr(input: {
           "Human follow-up from manager desk:",
           instruction,
           "",
+          "Stay inside this ticket. Do not commit unrelated refactors, new features, or other tickets.",
+          "If this note is not about this ticket, change nothing.",
           prUrl
             ? "Continue on this PR. Do not open a second PR."
             : "Continue on this branch. Open a PR when the work is ready.",
@@ -189,6 +263,21 @@ export async function continueBriefPr(input: {
       },
     });
     if (!followResult.ok) {
+      await saveFollowUpBlocked({
+        memory: input.memory,
+        source: input.source,
+        ticketId,
+        live,
+        detail: formatPostPrCapExceededReason(
+          followResult.used,
+          followResult.cap,
+        ),
+        repoUrl,
+        branch,
+        eventTag: "post-pr-cap",
+        ...(agentId ? { agentId } : {}),
+        ...(agentUrl ? { agentUrl } : {}),
+      });
       const capped = await notifySimplePostPrCapExceeded({
         notifier: input.notifier,
         ticketId,
@@ -197,7 +286,7 @@ export async function continueBriefPr(input: {
       });
       return {
         ...capped,
-        chat: `Stopped. This pull request already used ${followResult.used} of ${followResult.cap} automated follow-ups.`,
+        chat: `Stopped. This pull request already used ${followResult.used} of ${followResult.cap} automated fixes. Tell me to lift the post-PR limit, or to clean up this pull request.`,
       };
     }
 
@@ -244,6 +333,20 @@ export async function continueBriefPr(input: {
     return { status: "brief_continued", detail: ticketId, chat };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (repoUrl && branch) {
+      await saveFollowUpBlocked({
+        memory: input.memory,
+        source: input.source,
+        ticketId,
+        live,
+        detail: `Could not continue: ${message.slice(0, 240)}`,
+        repoUrl,
+        branch,
+        eventTag: "error",
+        ...(agentId ? { agentId } : {}),
+        ...(agentUrl ? { agentUrl } : {}),
+      }).catch(() => undefined);
+    }
     const chat = coderResultLine({
       blocked: `Could not continue: ${message.slice(0, 240)}`,
     });

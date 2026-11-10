@@ -10,21 +10,21 @@ import {
 } from "../src/verifyContract.ts";
 
 describe("pickVerifyBand", () => {
-  it("picks light for docs-only and P2", () => {
+  it("uses the same pre-PR review for docs, copy, and code", () => {
     expect(
       pickVerifyBand({
         task: "Fix typo in docs/README.md wording",
       }),
-    ).toBe("light");
+    ).toBe("heavy");
     expect(
       pickVerifyBand({
         task: "Tweak copy on the landing page",
         priority: "P2",
       }),
-    ).toBe("light");
+    ).toBe("heavy");
   });
 
-  it("picks heavy for src / P0-P1 code work", () => {
+  it("picks heavy for code work, including P2", () => {
     expect(
       pickVerifyBand({
         task: "Implement rate limit in src/api.ts",
@@ -35,6 +35,12 @@ describe("pickVerifyBand", () => {
       pickVerifyBand({
         task: "Add unit tests for scheduler",
         priority: "P1",
+      }),
+    ).toBe("heavy");
+    expect(
+      pickVerifyBand({
+        task: "Stop a second Cloud Agent when one is already running",
+        priority: "P2",
       }),
     ).toBe("heavy");
   });

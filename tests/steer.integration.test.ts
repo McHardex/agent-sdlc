@@ -84,8 +84,7 @@ describe("buildNeedsYouNotify", () => {
     expect(ping.choices.map((c) => c.label)).toEqual([
       "blue",
       "green",
-      "Type instead…",
-      "Skip",
+      "Skip this",
     ]);
   });
 });

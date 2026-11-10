@@ -1,0 +1,6 @@
+brain.glb — Human Anatomy and Education Kit brain model
+Source: https://3dassets.dev/assets/human-anatomy-and-education-kit-brain-model-6f2b597b
+CDN: https://cdn.3dassets.dev/assets/38955/v1/model.glb
+License: CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+
+Reserved for a future Three.js mesh swap. The live page still uses the procedural canvas brain inside the connectome head.

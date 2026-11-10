@@ -4,6 +4,16 @@
  */
 import { z } from "zod";
 import { waiveDailyBudget, getSpendBreakdown, isDailyBudgetWaived } from "./budget.ts";
+import { addProposal } from "./proposals.ts";
+import {
+  isPostPrAutomatedCapExceeded,
+  isPostPrOverride,
+  isPrCleanup,
+  overrideIncludesWork,
+  PR_CLEANUP_INSTRUCTION,
+  postPrLimitWaivedUntil,
+  waivePostPrLimit,
+} from "./postPrAutomatedCap.ts";
 import { recallJournal } from "./journalRecall.ts";
 import { log } from "./log.ts";
 import { managerLlmObject, managerLlmChat } from "./managerLlm.ts";
@@ -28,7 +38,10 @@ import {
   deskUnarchiveTicket,
   type DeskSend,
 } from "./processHumanReply/deskActions.ts";
-import { formatSpendFactsPlain } from "./processHumanReply/shared.ts";
+import {
+  formatSpendFactsPlain,
+  prUrlOnTicket,
+} from "./processHumanReply/shared.ts";
 import { formatLocalJobMemory } from "./notifierChatHeuristics.ts";
 
 const TOOLS = [
@@ -43,6 +56,8 @@ const TOOLS = [
   "orient_ticket",
   "unarchive_ticket",
   "steer_coder",
+  "file_improvement",
+  "waive_post_pr_limit",
   "recall_journal",
 ] as const;
 
@@ -72,11 +87,15 @@ const PLAN_SYSTEM = [
   "You are the Software Factory manager on Telegram — the operator's admin interface.",
   "You cannot edit source code. You can run factory admin tools, then the human hears what those tools actually did.",
   "Pick tools for anything that changes factory state. Questions with no state change use steps: [] and a reply grounded in the context.",
-  "If they want to override the daily spend cap, include waive_daily_budget, then set_run_state running, then pickup_ticket for the paused ticket.",
+  "waive_daily_budget only when they name the daily spend cap, the budget, or a dollar amount.",
+  "waive_post_pr_limit when they want the post-PR follow-up limit lifted, in any wording (override, lift the limit, ignore the cap, keep going). That is not the daily spend cap.",
+  "If they want the open pull request cleaned so it only contains the ticket, waive_post_pr_limit and steer_coder. The instruction must say to remove edits that are not the ticket, add nothing new, and not open a second PR.",
+  "steer_coder only for work on the open ticket or its pull request: review comments on that PR, the ticket's own bug, or cleaning that PR. Put their words in instruction.",
+  "file_improvement when the note is a different fix, a new idea, or anything that is not this ticket. Do not steer_coder that onto the open pull request.",
   "If they say a ticket is merged or paste a PR URL, use sync_pr (the tool looks up open and merged PRs).",
   "If they want the next labeled ticket, use run_intake or pickup_ticket on the ticket that is not already pr_closed.",
-  "If one ticket is already needs_you and they say what to do (investigate, fix, continue, I already answered), use steer_coder with their words as instruction. Do not pickup_ticket that ticket — a new run is ignored while it is waiting.",
-  "answerNeedsYou=true only for a bare yes, retry, or numbered yes to an open Grill/Decision/Orient/Wayfinder. A sentence that says what to do is steer_coder, not an answer.",
+  "If one ticket is already needs_you and they are answering that ticket, use steer_coder with their words as instruction. Do not pickup_ticket that ticket — a new run is ignored while it is waiting.",
+  "answerNeedsYou=true only for a bare yes, retry, or numbered yes to an open Grill/Decision/Orient/Wayfinder. A sentence about that same ticket is steer_coder. A different idea is file_improvement.",
   "Never claim you started, waived, or linked something unless that tool is in steps.",
   "AGENTS.md is already loaded as your project rule. Follow its Graph. Do not invent pieces.",
   "Return JSON only.",
@@ -173,6 +192,16 @@ export function steerInsteadOfPickup(job: JobRecord | undefined): boolean {
   return Boolean(job.agentId || job.branch);
 }
 
+function planTicketWithPr(jobs: JobRecord[]): string | undefined {
+  return [...latestByTicketId(jobs).values()].find(
+    (job) =>
+      job.ticketId &&
+      (job.status === "pr_opened" ||
+        job.status === "pr_paused" ||
+        job.status === "needs_you"),
+  )?.ticketId;
+}
+
 /** Run planned admin tools. Notifier captures text; caller sends one message. */
 export async function executeManagerSteps(input: {
   text: string;
@@ -209,6 +238,31 @@ export async function executeManagerSteps(input: {
             query: step.journalQuery?.trim() || input.text,
             limit: 8,
           }),
+        );
+        continue;
+      }
+      if (step.tool === "file_improvement") {
+        const title = (step.instruction || input.text).replace(/\s+/g, " ").trim().slice(0, 140);
+        const proposal = await addProposal({
+          id: `desk-${Date.now()}`,
+          title: title || "Improvement from Telegram",
+          evidence: `From the manager on Telegram: ${input.text.trim()}`,
+        });
+        notes.push(
+          `Filed on Improvements: ${proposal.title}. It is not on the open pull request.`,
+        );
+        continue;
+      }
+      if (step.tool === "waive_post_pr_limit") {
+        const id = ticketId || planTicketWithPr(input.jobs);
+        const prUrl = prUrlOnTicket(input.jobs, id);
+        if (!prUrl) {
+          notes.push("No open pull request to lift the post-PR limit on.");
+          continue;
+        }
+        const until = await waivePostPrLimit(input.memory, prUrl);
+        notes.push(
+          `Post-PR limit lifted until ${until}. Fixes you ask for on this pull request can run. Other ideas still go to Improvements.`,
         );
         continue;
       }
@@ -317,6 +371,39 @@ export async function runManagerLoop(
     return { kind: "done", result: { status: "manager_plan_failed" } };
   }
 
+  if (isPrCleanup(input.text) || isPostPrOverride(input.text)) {
+    const ticketId =
+      plan.ticketId ||
+      plan.steps.find((s) => s.ticketId)?.ticketId ||
+      planTicketWithPr(input.jobs);
+    const steer = plan.steps.find((s) => s.tool === "steer_coder");
+    const steps: ManagerPlan["steps"] = [
+      {
+        tool: "waive_post_pr_limit",
+        ...(ticketId ? { ticketId } : {}),
+      },
+    ];
+    if (
+      isPrCleanup(input.text) ||
+      overrideIncludesWork(input.text) ||
+      overrideIncludesWork(steer?.instruction || "")
+    ) {
+      steps.push({
+        tool: "steer_coder",
+        ...(ticketId ? { ticketId } : {}),
+        instruction: isPrCleanup(input.text)
+          ? `${PR_CLEANUP_INSTRUCTION}\n${input.text.trim()}`
+          : steer?.instruction || input.text,
+      });
+    }
+    plan = {
+      ...plan,
+      answerNeedsYou: false,
+      ...(ticketId ? { ticketId } : {}),
+      steps,
+    };
+  }
+
   log.info("manager-desk", "Planned", {
     tools: plan.steps.map((s) => s.tool).join(",") || "(talk)",
     answerNeedsYou: plan.answerNeedsYou,
@@ -325,14 +412,26 @@ export async function runManagerLoop(
 
   const ticketForAck =
     plan.ticketId || plan.steps.find((s) => s.ticketId)?.ticketId;
+  const latest = latestByTicketId(input.jobs);
   const willSteer = plan.steps.some((step) => {
     if (step.tool === "steer_coder") return true;
     if (step.tool !== "pickup_ticket") return false;
     const id = step.ticketId || plan.ticketId;
     if (!id) return false;
-    return steerInsteadOfPickup(latestByTicketId(input.jobs).get(id));
+    return steerInsteadOfPickup(latest.get(id));
   });
-  if (willSteer) {
+  const steerTicket = ticketForAck;
+  const steerPr = prUrlOnTicket(input.jobs, steerTicket);
+  const limitLifted = Boolean(
+    steerPr && postPrLimitWaivedUntil(input.jobs, steerPr),
+  );
+  const capBlocksSteer =
+    willSteer &&
+    !isPostPrOverride(input.text) &&
+    !isPrCleanup(input.text) &&
+    !limitLifted &&
+    Boolean(steerPr && isPostPrAutomatedCapExceeded(input.jobs, steerPr));
+  if (willSteer && !capBlocksSteer) {
     await input.notifier.notify({
       title: ticketForAck ? `On it · ${ticketForAck}` : "On it",
       body: "Sending that to the coder now. I'll message you when it finishes.",

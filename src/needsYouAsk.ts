@@ -2,7 +2,7 @@
  * Pull a single clear decision from ticket / needs_you detail for Telegram.
  * Never dump the whole markdown ticket as the "ask."
  */
-import { completeTaskSummary } from "./humanBrief.ts";
+import { completeTaskSummary, wholeSentences } from "./humanBrief.ts";
 import { extractGrillQuestion } from "./ticketGrill.ts";
 
 /** Non-capturing — `String.split` must not insert capture groups into the array. */
@@ -85,7 +85,7 @@ export function cleanNotifyProse(s: string): string {
 export function ticketOneLiner(text: string): string {
   let t = text.replace(/^GH-\d+\s*:\s*/i, "").trim();
   const goal = t.match(/##\s*Goal\s*\n+([^\n#]+)/i);
-  if (goal?.[1]) return cleanNotifyProse(goal[1]).slice(0, 120);
+  if (goal?.[1]) return wholeSentences(cleanNotifyProse(goal[1]), 220);
   const title = t.match(/stress-[^\n]+/i);
   if (title) return cleanNotifyProse(title[0]).slice(0, 120);
   const first = t
@@ -119,10 +119,10 @@ export function buildDecisionContext(taskText: string): string {
   const goal = section("Goal");
   const preference = section("Preference(?:\\s+to\\s+confirm)?(?:\\s*\\([^)]*\\))?");
   const parts: string[] = [];
-  if (goal) parts.push(goal.slice(0, 240));
-  if (preference) parts.push(preference.slice(0, 200));
+  if (goal) parts.push(wholeSentences(goal, 400));
+  if (preference) parts.push(wholeSentences(preference, 300));
   if (parts.length > 0) {
-    return parts.join(" ").replace(/\s+/g, " ").trim().slice(0, 420);
+    return wholeSentences(parts.join(" ").replace(/\s+/g, " ").trim(), 700);
   }
 
   const titleLine = body
@@ -142,14 +142,9 @@ export function buildDecisionContext(taskText: string): string {
  */
 export function resolveNeedsYouAsk(detail: string): string {
   const raw = detail.replace(/\r\n/g, "\n").trim();
-  for (const [mark, max] of [
-    [ORIENT_MARK, 420],
-    [GRILL_MARK, 280],
-    [WAYFINDER_MARK, 360],
-    [DECISION_MARK, 320],
-  ] as const) {
+  for (const mark of [ORIENT_MARK, GRILL_MARK, WAYFINDER_MARK, DECISION_MARK]) {
     const q = proseAfterMark(raw, mark);
-    if (q.length >= 8) return q.slice(0, max);
+    if (q.length >= 8) return wholeSentences(q, 900);
   }
   return extractDecisionAsk(raw);
 }
@@ -191,13 +186,10 @@ export function extractDecisionAsk(text: string): string {
   }
 
   const fromQ = extractGrillQuestion(cleaned);
-  if (fromQ && fromQ.length < 220) {
-    return cleanNotifyProse(fromQ);
-  }
+  if (fromQ) return wholeSentences(cleanNotifyProse(fromQ), 800);
 
-  // No template product-decision ask — ground the ping in this ticket.
   const about = ticketOneLiner(cleaned);
   return cleanNotifyProse(
-    `Need your call on: ${about}. Reply with the decision, or clear to proceed as written.`,
+    `Reply with what you want done on ${about}.`,
   );
 }

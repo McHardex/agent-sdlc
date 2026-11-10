@@ -280,6 +280,15 @@ describe("processReview", () => {
       });
       expect(result.status).toBe("post_pr_cap_exceeded");
       expect(followUps()).toBe(0);
+      const latest = (await memory.listJobs())
+        .filter(
+          (j) =>
+            j.ticketId === "GH-cap" &&
+            j.status === "needs_you" &&
+            /automated fixes/i.test(j.detail),
+        )
+        .at(-1);
+      expect(latest?.status).toBe("needs_you");
     });
   });
 

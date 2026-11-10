@@ -90,7 +90,7 @@ describe("compactJobRecords", () => {
       harvestArchivedCoderHint,
       compactJobRecords: compact,
     } = await import("../src/memory.ts");
-    const { POST_PR_AUTO_EVENT_PREFIX } = await import(
+    const { POST_PR_AUTO_EVENT_PREFIX, POST_PR_WAIVE_PREFIX } = await import(
       "../src/postPrAutomatedCap.ts"
     );
     const jobs: JobRecord[] = [
@@ -118,6 +118,12 @@ describe("compactJobRecords", () => {
         createdAt: "2026-01-01T02:00:00.000Z",
         ticketId: "owner/repo#9",
       },
+      {
+        eventId: `${POST_PR_WAIVE_PREFIX}2026-11-10T23:59:59.999Z|https://github.com/a/b/pull/9`,
+        status: "ignored_duplicate",
+        detail: "https://github.com/a/b/pull/9",
+        createdAt: "2026-01-01T02:01:00.000Z",
+      },
     ];
     expect(harvestArchivedCoderHint(jobs, "owner/repo#9")).toMatchObject({
       agentId: "bc-keep",
@@ -135,6 +141,9 @@ describe("compactJobRecords", () => {
     expect(ticketRows).toHaveLength(1);
     expect(ticketRows[0]?.status).toBe("needs_you");
     expect(out.some((j) => j.eventId.startsWith(POST_PR_AUTO_EVENT_PREFIX))).toBe(
+      true,
+    );
+    expect(out.some((j) => j.eventId.startsWith(POST_PR_WAIVE_PREFIX))).toBe(
       true,
     );
   });

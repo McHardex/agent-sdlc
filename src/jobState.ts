@@ -105,7 +105,9 @@ export function latestJobByPrUrl({
   prUrl: string;
 }): JobRecord | undefined {
   const forPr = jobs
-    .filter((job) => job.detail === prUrl)
+    .filter(
+      (job) => job.detail === prUrl && !IGNORED.has(job.status),
+    )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return forPr[forPr.length - 1];
 }

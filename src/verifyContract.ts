@@ -1,32 +1,20 @@
 /**
- * Pre-PR verify contract — light vs heavy bands + PR Verification section.
- * Heavy band: required in-agent matt-pocock-code-review phase before open PR.
- * Light band: skip that phase. Post-PR Manager quality gate is separate (qualityGate.ts).
+ * Pre-PR verify contract — every ticket uses the same review before a PR opens.
+ * Post-PR Manager quality gate is separate (qualityGate.ts).
  */
 import type { Priority } from "./ports.ts";
 import { skillPlaybookOrEmpty } from "./skillPlaybooks.ts";
 
 export type VerifyBand = "light" | "heavy";
 
-const DOCS_HINT =
-  /\b(docs?\/|\.md\b|readme|usage\.md|how_to_run|continuity|stress_uc1|mcp_and_plugs|typo|whitespace|copy|wording)\b/i;
-
 /**
- * Pick verify depth from ticket text + Judge priority.
- * Judge P2 tickets are always light (no pre-PR Matt loop) even when the task touches code.
+ * Every ticket gets the pre-PR review skill, including docs, copy, and low priority.
+ * Priority and task text stay on the input so callers do not change.
  */
-export function pickVerifyBand(input: {
+export function pickVerifyBand(_input: {
   task: string;
   priority?: Priority;
 }): VerifyBand {
-  const task = input.task.trim();
-  const docsOnly =
-    DOCS_HINT.test(task) &&
-    !/\bsrc\/|\.ts\b|\.tsx\b|\.js\b|test suite|typecheck|implement\b/i.test(
-      task,
-    );
-  if (docsOnly) return "light";
-  if (input.priority === "P2") return "light";
   return "heavy";
 }
 

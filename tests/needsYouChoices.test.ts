@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buttonLabel,
   needsYouChoices,
   optionLabelsFromDetail,
 } from "../src/needsYouChoices.ts";
@@ -10,7 +11,7 @@ import {
 } from "../src/telegramNotifier.ts";
 
 describe("needsYouChoices", () => {
-  it("extracts A/B options and always adds Type instead + Skip", () => {
+  it("extracts A/B options and adds Skip this", () => {
     expect(
       optionLabelsFromDetail(
         "Which button color should we use on the checkout CTA — blue or green?",
@@ -23,11 +24,10 @@ describe("needsYouChoices", () => {
     expect(choices.map((c) => c.label)).toEqual([
       "blue",
       "green",
-      "Type instead…",
-      "Skip",
+      "Skip this",
     ]);
     expect(choices.at(-1)?.kind).toBe("dismiss");
-    expect(choices.at(-2)?.kind).toBe("type_more");
+    expect(choices.some((c) => c.kind === "type_more")).toBe(false);
   });
 
   it("extracts three-way comma-or lists", () => {
@@ -54,9 +54,18 @@ describe("needsYouChoices", () => {
     ).toEqual(["Implement", "Plan"]);
   });
 
-  it("still offers Type instead + Skip when options are not obvious", () => {
-    const choices = needsYouChoices("Need your call on the redesign scope.");
-    expect(choices.map((c) => c.label)).toEqual(["Type instead…", "Skip"]);
+  it("offers only Skip this when there is no real choice", () => {
+    const choices = needsYouChoices(
+      "Each ticket can be capped but does this also solve the root problem of an agent becoming unusable?",
+    );
+    expect(choices.map((c) => c.label)).toEqual(["Skip this"]);
+  });
+
+  it("drops a label that would be cut off on the key", () => {
+    expect(buttonLabel("Yes — keep the cap and also investigate the root cause")).toBe(
+      null,
+    );
+    expect(buttonLabel("Fix the root cause")).toBe("Fix the root cause");
   });
 });
 
@@ -107,6 +116,18 @@ describe("Telegram choice callbacks", () => {
     );
     expect(rows).toHaveLength(2);
     expect(rows[0]!.map((b) => b.text)).toEqual(["blue", "green"]);
-    expect(rows[1]!.map((b) => b.text)).toEqual(["Type instead…", "Skip"]);
+    expect(rows[1]!.map((b) => b.text)).toEqual(["Skip this"]);
+  });
+
+  it("puts three answers on their own rows", () => {
+    const rows = choiceKeyboardRows(
+      "GH-1",
+      needsYouChoices("Which CTA label — Buy now, Purchase, or Get started?"),
+    );
+    expect(rows.slice(0, 3).map((row) => row.map((b) => b.text))).toEqual([
+      ["Buy now"],
+      ["Purchase"],
+      ["Get started"],
+    ]);
   });
 });

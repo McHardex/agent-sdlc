@@ -97,7 +97,7 @@ describe("ticketInquiry", () => {
     ).toBe(true);
     const choices = thinInquiryChoices({ otherTicketIds: ["GH-2"] });
     expect(choices.some((c) => c.kind === "focus")).toBe(true);
-    expect(choices.some((c) => c.kind === "type_more")).toBe(true);
+    expect(choices.some((c) => c.kind === "type_more")).toBe(false);
   });
 });
 

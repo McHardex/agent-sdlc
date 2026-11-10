@@ -248,6 +248,26 @@ export function splitSentences(prose: string): string[] {
 }
 
 /**
+ * Keep whole sentences. Never end on an ellipsis or a half word.
+ * If the first question mark sits just past `maxChars`, keep through that question.
+ */
+export function wholeSentences(text: string, maxChars: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (!t || t.length <= maxChars) return t;
+  const window = t.slice(0, maxChars);
+  const at = Math.max(
+    window.lastIndexOf(". "),
+    window.lastIndexOf("? "),
+    window.lastIndexOf("! "),
+  );
+  if (at >= 40) return window.slice(0, at + 1).trim();
+  const q = t.indexOf("?");
+  if (q > 0 && q <= Math.max(maxChars, 900)) return t.slice(0, q + 1).trim();
+  const sp = window.lastIndexOf(" ");
+  return (sp > 40 ? window.slice(0, sp) : window).trim();
+}
+
+/**
  * Complete task summary for humans — 2–4 full sentences, never "…".
  * Ends on a sentence boundary so it reads finished, not cut off.
  */

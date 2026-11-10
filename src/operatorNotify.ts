@@ -23,7 +23,7 @@ import {
   parseSetupBlockedDetail,
   SETUP_BLOCKED_MARK,
 } from "./jobBlockerAsk.ts";
-import { ticketIssueUrl } from "./humanBrief.ts";
+import { ticketIssueUrl, wholeSentences } from "./humanBrief.ts";
 import { formatBriefReplyHtml } from "./briefFollowUpCompose.ts";
 import {
   TELEGRAM_BODY_SOFT_MAX,
@@ -60,7 +60,7 @@ const GOT_IT_CHOICE: NotifyChoice = {
 };
 
 const CLEAR_MAP_CHOICE: NotifyChoice = {
-  label: "Map is clear",
+  label: "Continue",
   value: "map clear",
   kind: "answer",
 };
@@ -127,9 +127,9 @@ export function buildDeskAckNotify(input: {
     ...(input.prUrl ? { prUrl: input.prUrl } : {}),
     ...(input.repoUrl ? { repoUrl: input.repoUrl } : {}),
   });
-  const lead = cleanNotifyProse(input.lead).slice(0, 280);
+  const lead = wholeSentences(cleanNotifyProse(input.lead), 500);
   const next = input.next
-    ? cleanNotifyProse(input.next).slice(0, 160)
+    ? wholeSentences(cleanNotifyProse(input.next), 180)
     : "";
   // Natural chat ack — lead, then optional imperative next as a second sentence.
   const prose = next && !lead.toLowerCase().includes(next.toLowerCase().slice(0, 24))
@@ -303,7 +303,7 @@ function buildSetupBlockedNotify(input: {
   const parsed = parseSetupBlockedDetail(input.ask);
   const happened =
     parsed?.whatHappened ||
-    cleanNotifyProse(decisionOnly(input.ask)).slice(0, 240);
+    wholeSentences(cleanNotifyProse(decisionOnly(input.ask)), 500);
   const youDo =
     parsed?.whatYouDo ||
     "Fix the blocker, then reply here when you want a retry.";
@@ -348,12 +348,12 @@ function stripMdChrome(s: string): string {
     .trim();
 }
 
-function cutAtWord(s: string, max: number): string {
+function shortHeading(s: string, max: number): string {
   const t = s.trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
   const sp = cut.lastIndexOf(" ");
-  return `${(sp > max * 0.5 ? cut.slice(0, sp) : cut).trimEnd()}…`;
+  return (sp > max * 0.5 ? cut.slice(0, sp) : cut).trim();
 }
 
 type GrillQ = { label: string; ask: string; rec: string };
@@ -408,7 +408,7 @@ function parseGrillQuestions(body: string): GrillQ[] {
       title = rest.slice(0, colon).trim();
       askFromHead = rest.slice(colon + 1).trim();
     } else {
-      title = cutAtWord(rest, 64);
+      title = shortHeading(rest, 64);
     }
     const recLine = lines.find(
       (l) =>
@@ -416,22 +416,22 @@ function parseGrillQuestions(body: string): GrillQ[] {
         /\*\*Recommended\*\*/i.test(l) ||
         /^Recommended:/i.test(stripMdChrome(l)),
     );
-    const ask = cutAtWord(
+    const ask = wholeSentences(
       cleanNotifyProse(
         [askFromHead, ...lines.slice(1).filter((l) => l !== recLine).map(stripMdChrome)]
           .filter(Boolean)
           .join(" "),
       ),
-      220,
+      800,
     );
     const rec = recLine
-      ? cutAtWord(
+      ? wholeSentences(
           cleanNotifyProse(
             stripMdChrome(recLine)
               .replace(/^(➡️|→)\s*/, "")
               .replace(/^Recommended:\s*/i, ""),
           ),
-          120,
+          240,
         )
       : "";
     return {
@@ -449,11 +449,11 @@ function formatGrillQuestionsHtml(body: string): string {
     return quote(esc("Answer the open grill questions."));
   }
 
-  const shown = questions.slice(0, 3);
+  const shown = questions.slice(0, 6);
   const more = questions.length - shown.length;
   const cards = shown.map((q) =>
     blocks(
-      bold(cutAtWord(q.label, 72)),
+      bold(shortHeading(q.label, 72)),
       q.ask ? quote(esc(q.ask)) : null,
       q.rec ? labeled("Rec", esc(q.rec)) : null,
     ),
@@ -490,7 +490,7 @@ function buildGrillNotify(input: {
       bold(round != null ? `Grill · round ${round}` : "Grill"),
       questionsHtml,
       meta.length ? meta.join("\n") : null,
-      esc("Reply: 1 yes · 2 yes · … (or note exceptions)"),
+      esc("Reply: 1 yes, 2 no, and so on. Tap Yes to all to accept every recommendation."),
     ),
   );
   const parsedChoices = needsYouChoices(choiceSeed);
@@ -526,16 +526,19 @@ function buildOrientNotify(input: {
   issueUrl?: string;
   repoUrl?: string;
 }): OperatorPing {
-  const lead = cleanNotifyProse(
-    proseAfterMark(input.ask, ORIENT_MARK) || resolveNeedsYouAsk(input.ask),
-  ).slice(0, 360);
+  const lead = wholeSentences(
+    cleanNotifyProse(
+      proseAfterMark(input.ask, ORIENT_MARK) || resolveNeedsYouAsk(input.ask),
+    ),
+    800,
+  );
   const meta = linkMeta(input);
   const body = trimBody(
     blocks(
       ticketLine(input.ticketId),
       quote(esc(lead)),
       meta.length ? meta.join("\n") : null,
-      esc("Reply got it / skip to continue, or ask a follow-up."),
+      esc("Tap Got it to continue, or reply with a change."),
     ),
   );
   return {
@@ -557,16 +560,19 @@ function buildWayfinderNotify(input: {
   issueUrl?: string;
   repoUrl?: string;
 }): OperatorPing {
-  const lead = cleanNotifyProse(
-    proseAfterMark(input.ask, WAYFINDER_MARK) || resolveNeedsYouAsk(input.ask),
-  ).slice(0, 360);
+  const lead = wholeSentences(
+    cleanNotifyProse(
+      proseAfterMark(input.ask, WAYFINDER_MARK) || resolveNeedsYouAsk(input.ask),
+    ),
+    800,
+  );
   const meta = linkMeta(input);
   const body = trimBody(
     blocks(
       ticketLine(input.ticketId),
       quote(esc(lead)),
       meta.length ? meta.join("\n") : null,
-      esc("Answer open decisions, or tap Map is clear when ready."),
+      esc("Tap Continue when this is right, or reply with a change."),
     ),
   );
   return {
@@ -598,10 +604,12 @@ function buildDecisionNotify(input: {
     buildDecisionContext(
       [input.taskPreview, input.ask, input.summary].filter(Boolean).join("\n\n"),
     );
-  const context = cleanNotifyProse(contextSource).slice(0, 280);
+  const context = wholeSentences(cleanNotifyProse(contextSource), 600);
   const summary = input.summary?.trim()
-    ? cleanNotifyProse(input.summary).slice(0, 100)
+    ? wholeSentences(cleanNotifyProse(input.summary), 400)
     : undefined;
+  const choices = needsYouChoices(question);
+  const hasAnswers = choices.some((c) => c.kind === "answer");
   const meta = linkMeta(input);
   const body = trimBody(
     blocks(
@@ -618,7 +626,11 @@ function buildDecisionNotify(input: {
         ? labeled("What's this about", quote(context))
         : null,
       meta.length ? meta.join("\n") : null,
-      esc("Tap a choice, or type the answer in one message."),
+      esc(
+        hasAnswers
+          ? "Tap one. Or reply in your own words."
+          : "Reply with what you want done.",
+      ),
     ),
   );
   return {
@@ -627,7 +639,7 @@ function buildDecisionNotify(input: {
       : "Decision needed",
     body,
     bodyIsHtml: true,
-    choices: needsYouChoices(question),
+    choices,
     ...(input.ticketId ? { ticketId: input.ticketId } : {}),
   };
 }
@@ -673,7 +685,7 @@ export function buildNeedsYouNotify(input: {
   if (!hasQuestion && plain.length >= 12) {
     const wrapped = formatSetupBlockedDetail({
       kind: "other",
-      whatHappened: plain.slice(0, 240),
+      whatHappened: wholeSentences(plain, 500),
       whatYouDo:
         "Fix the blocker, then reply here (or tap Retry now) when you want another attempt.",
       ...(input.ticketId ? { ticketId: input.ticketId } : {}),

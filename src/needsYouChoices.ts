@@ -1,23 +1,27 @@
 /**
  * Turn a needs_you question into tap-friendly choices for Telegram (and later Slack).
- * Closed choices → answer buttons; always offer Type instead… + Skip.
- * Free-text in chat still works without tapping Type instead.
+ * A button is only shown when its label is a complete action that fits on one phone key.
+ * Typing a reply still works; there is no "type instead" button.
  */
 import type { NotifyChoice } from "./ports.ts";
 
 const SKIP: NotifyChoice = {
-  label: "Skip",
+  label: "Skip this",
   value: "skip",
   kind: "dismiss",
 };
 
-const TYPE_MORE: NotifyChoice = {
-  label: "Type instead…",
-  value: "type",
-  kind: "type_more",
-};
+/** Phone key width. Longer than this, the label is not a button. */
+const BUTTON_LABEL_MAX = 36;
 
 const MAX_ANSWERS = 3;
+
+/** Full label, or nothing. Never a mid-word slice. */
+export function buttonLabel(label: string, max = BUTTON_LABEL_MAX): string | null {
+  const t = label.replace(/\s+/g, " ").trim();
+  if (!t || t.length > max || /…|\.\.\./.test(t)) return null;
+  return t;
+}
 
 /** Pull short answer options out of common decision phrasings. */
 export function optionLabelsFromDetail(detail: string): string[] {
@@ -43,17 +47,18 @@ export function optionLabelsFromDetail(detail: string): string[] {
 }
 
 /**
- * Buttons for a needs_you ping: up to 3 answers + Type instead… + Skip.
+ * Buttons for a needs_you ping: up to 3 complete answers, then Skip this.
  * `ticketId` is baked into callback routing by the Telegram adapter.
  */
 export function needsYouChoices(detail: string): NotifyChoice[] {
-  const options = optionLabelsFromDetail(detail);
-  const answers: NotifyChoice[] = options.map((label) => ({
-    label: label.slice(0, 64),
-    value: label.slice(0, 40),
-    kind: "answer" as const,
-  }));
-  return [...answers, TYPE_MORE, SKIP];
+  const answers: NotifyChoice[] = [];
+  for (const label of optionLabelsFromDetail(detail)) {
+    const shown = buttonLabel(label);
+    if (!shown) continue;
+    answers.push({ label: shown, value: shown, kind: "answer" });
+    if (answers.length >= MAX_ANSWERS) break;
+  }
+  return [...answers, SKIP];
 }
 
 /** Answer buttons only (for keyboard row layout). */
@@ -61,18 +66,21 @@ export function answerChoices(detail: string): NotifyChoice[] {
   return needsYouChoices(detail).filter((c) => c.kind === "answer");
 }
 
-/** Trailing control row: Type instead… + Skip. */
+/** Trailing control: leave this ticket. */
 export function controlChoices(): NotifyChoice[] {
-  return [TYPE_MORE, SKIP];
+  return [SKIP];
 }
 
 /** Manager-desk “which ticket?” focus buttons (2A). */
 export function ticketPickChoices(ticketIds: string[]): NotifyChoice[] {
-  return ticketIds.slice(0, 6).map((id) => ({
-    label: id.slice(0, 64),
-    value: id.slice(0, 40),
-    kind: "focus" as const,
-  }));
+  const out: NotifyChoice[] = [];
+  for (const id of ticketIds) {
+    const shown = buttonLabel(id, 64);
+    if (!shown) continue;
+    out.push({ label: shown, value: shown, kind: "focus" });
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
 /**
@@ -82,15 +90,7 @@ export function ticketPickChoices(ticketIds: string[]): NotifyChoice[] {
 export function thinInquiryChoices(input: {
   otherTicketIds?: string[];
 }): NotifyChoice[] {
-  const picks = ticketPickChoices(input.otherTicketIds ?? []).slice(0, 3);
-  return [
-    ...picks,
-    {
-      label: "Send coding instruction…",
-      value: "code",
-      kind: "type_more" as const,
-    },
-  ];
+  return ticketPickChoices(input.otherTicketIds ?? []).slice(0, 3);
 }
 
 /** "Buy now, Purchase, or Get started" / "A, B, or C". */
@@ -117,8 +117,10 @@ function commaOrList(text: string): string[] {
 
 /** "formal vs casual" / "A vs B vs C". */
 function vsChain(text: string): string[] {
-  if (!/\bvs\.?\b/i.test(text)) return [];
-  const parts = text
+  const last = text.split(/(?<=[.?!])\s+/).filter(Boolean).at(-1) ?? text;
+  const scope = text.length > 180 ? last : text;
+  if (!/\bvs\.?\b/i.test(scope)) return [];
+  const parts = scope
     .split(/\s+vs\.?\s+/i)
     .map((p) => shortenSegment(p))
     .filter((s) => s.length > 0 && s.length <= 40 && !looksLikeFiller(s));
@@ -129,20 +131,22 @@ function shortenSegment(raw: string): string {
   let s = cleanOption(raw.replace(/\?.*$/, ""));
   s = cleanOption(s.replace(/^.*(?:[:?—-]|be|use|pick|choose)\s+/i, ""));
   if (s.length <= 32 && s.split(/\s+/).length <= 4) return s;
-  return cleanOption(s.split(/\s+/).slice(-3).join(" "));
+  return "";
 }
 
-/** Last "X or Y" pair (usually the actual question). */
+/** Last "X or Y" pair, only when that pair is the question itself. */
 function orPair(text: string): string[] {
+  const last = text.split(/(?<=[.?!])\s+/).filter(Boolean).at(-1) ?? text;
+  if (last.length > 160) return [];
   const matches = [
-    ...text.matchAll(
+    ...last.matchAll(
       /\b([A-Za-z][\w+./'-]{0,28})\s+or\s+([A-Za-z][\w+./'-]{0,28})\b/gi,
     ),
   ];
-  const last = matches.at(-1);
-  if (!last) return [];
-  const a = cleanOption(last[1]!);
-  const b = cleanOption(last[2]!);
+  const hit = matches.at(-1);
+  if (!hit) return [];
+  const a = cleanOption(hit[1]!);
+  const b = cleanOption(hit[2]!);
   if (!a || !b || a.toLowerCase() === b.toLowerCase()) return [];
   if (looksLikeFiller(a) || looksLikeFiller(b)) return [];
   return [a, b];
@@ -158,9 +162,17 @@ function quotedOptions(text: string): string[] {
   return found.length >= 2 ? found : [];
 }
 
+/** The sentence that is actually asking, so a long brief cannot invent buttons. */
+function questionScope(text: string): string {
+  if (text.length <= 220) return text;
+  const asked = text.split(/(?<=[.?!])\s+/).find((s) => s.includes("?"));
+  return asked && asked.length <= 220 ? asked : "";
+}
+
 /** Well-known product pairs we ask in this factory. */
 function knownPair(text: string): string[] {
-  const lower = text.toLowerCase();
+  const lower = questionScope(text).toLowerCase();
+  if (!lower) return [];
   const pairs: Array<[RegExp, string[]]> = [
     [/\bimplement\b.*\bplan\b|\bplan\b.*\bimplement\b/i, ["Implement", "Plan"]],
     [/\bagent\b.*\bplan\b|\bplan\b.*\bagent\b/i, ["agent", "plan"]],

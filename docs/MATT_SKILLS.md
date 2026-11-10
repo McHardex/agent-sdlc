@@ -48,15 +48,15 @@ Light / docs ticket (verify band = light):
 
 **Hard rule:** pre-PR Matt is part of the coding effort itself. There is no Manager harness call and no `qualityGate` invocation before the PR opens.
 
-## Verify band (Judge priority)
+## Verify band
 
-`pickVerifyBand` in `verifyContract.ts` chooses **light** vs **heavy**. **Judge P2** tickets are always **light** (no pre-PR Matt loop), even when the task mentions code paths.
+`pickVerifyBand` in `verifyContract.ts` is **heavy** for every ticket. Docs, copy, and low priority get the same pre-PR Matt loop as code work.
 
 ## Gates (only when needed)
 
 - Clear / trivial ticket → skip grill  
 - Single PR → skip wayfinder  
-- Light/docs verify band → skip before-open Matt pass (short self-check only); heavy → full Matt review loop inside the coder before open  
+- Before-open Matt review runs on every ticket. The pull request opens only after that loop is clean.  
 
 ## Updates
 

@@ -9,7 +9,10 @@ import { latestByTicketId } from "./jobState.ts";
 import { isENOENT } from "./fsErrors.ts";
 import { writeJsonAtomic } from "./jsonFile.ts";
 import { log } from "./log.ts";
-import { POST_PR_AUTO_EVENT_PREFIX } from "./postPrAutomatedCap.ts";
+import {
+  POST_PR_AUTO_EVENT_PREFIX,
+  POST_PR_WAIVE_PREFIX,
+} from "./postPrAutomatedCap.ts";
 import { recordJournal, stageForJobStatus } from "./journal.ts";
 
 async function jobsFile(): Promise<string> {
@@ -49,15 +52,22 @@ function isPostPrAutoRow(job: JobRecord): boolean {
   return job.eventId.startsWith(POST_PR_AUTO_EVENT_PREFIX);
 }
 
+function isPostPrWaiveRow(job: JobRecord): boolean {
+  return job.eventId.startsWith(POST_PR_WAIVE_PREFIX);
+}
+
 /**
  * Collapse history to one enriched row per ticketId (+ orphans without ticketId).
  * Keeps post-pr automated follow-up counter rows. Drops other ignored_duplicate.
  * Backfills agentId/branch/repoUrl from prior rows.
  */
 export function compactJobRecords(jobs: JobRecord[]): JobRecord[] {
-  const autoRows = jobs.filter(isPostPrAutoRow);
+  const autoRows = jobs.filter((j) => isPostPrAutoRow(j) || isPostPrWaiveRow(j));
   const useful = jobs.filter(
-    (j) => j.status !== "ignored_duplicate" && !isPostPrAutoRow(j),
+    (j) =>
+      j.status !== "ignored_duplicate" &&
+      !isPostPrAutoRow(j) &&
+      !isPostPrWaiveRow(j),
   );
   const withTicket = useful.filter((j) => j.ticketId);
   const orphans = useful.filter((j) => !j.ticketId);

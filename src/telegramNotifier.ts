@@ -61,7 +61,15 @@ export function decodeChoiceCallback(data: string): {
   };
 }
 
-/** Answer/focus options on their own row(s); Type instead… + Skip on a control row. */
+function keyText(label: string): string {
+  const t = label.replace(/\s+/g, " ").trim();
+  if (t.length <= 64) return t;
+  const cut = t.slice(0, 64);
+  const sp = cut.lastIndexOf(" ");
+  return (sp >= 8 ? cut.slice(0, sp) : cut).trim();
+}
+
+/** One row per long or crowded answer so a label is never squeezed off the key. */
 export function choiceKeyboardRows(
   ticketId: string,
   choices: NotifyChoice[],
@@ -73,22 +81,18 @@ export function choiceKeyboardRows(
     (c) => c.kind === "dismiss" || c.kind === "type_more",
   );
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
-  if (answers.length > 0) {
-    rows.push(
-      answers.map((choice) => ({
-        text: choice.label.slice(0, 64),
-        callback_data: encodeChoiceCallback(ticketId, choice),
-      })),
-    );
+  const stack =
+    answers.length > 2 || answers.some((c) => c.label.trim().length > 16);
+  const button = (choice: NotifyChoice) => ({
+    text: keyText(choice.label),
+    callback_data: encodeChoiceCallback(ticketId, choice),
+  });
+  if (stack) {
+    for (const choice of answers) rows.push([button(choice)]);
+  } else if (answers.length > 0) {
+    rows.push(answers.map(button));
   }
-  if (controls.length > 0) {
-    rows.push(
-      controls.map((choice) => ({
-        text: choice.label.slice(0, 64),
-        callback_data: encodeChoiceCallback(ticketId, choice),
-      })),
-    );
-  }
+  if (controls.length > 0) rows.push(controls.map(button));
   return rows;
 }
 
