@@ -9,7 +9,7 @@
 import type { NotifierPort, NotifyChoice } from "./ports.ts";
 import { log } from "./log.ts";
 import { recordMessage } from "./messageJournal.ts";
-import { chunkTelegramHtml } from "./telegramFormat.ts";
+import { chunkTelegramHtml, openListSpacing } from "./telegramFormat.ts";
 
 /** Telegram callback_data max 64 bytes. */
 export function encodeChoiceCallback(
@@ -128,7 +128,7 @@ export function createTelegramNotifier({
       // Prefer one phone message: soft budget so operator pings rarely split.
       const bodyBudget = Math.max(500, 3200 - safeTitleBase.length);
       let bodies = bodyIsHtml
-        ? chunkTelegramHtml(body, bodyBudget)
+        ? chunkTelegramHtml(openListSpacing(body), bodyBudget)
         : [escapeHtml(body).slice(0, bodyBudget)];
       // If still multi-part, keep first chunk only for operator UX (digest may still split).
       if (bodies.length > 1 && !/briefing|digest|morning/i.test(title)) {

@@ -126,6 +126,8 @@ export type JudgePort = ClassifierPort & {
   judgeHumanReply: (input: {
     text: string;
     openNeedsYou: OpenNeedsYou[];
+    /** Latest jobs, open decisions, journal — local memory, not a guess. */
+    memoryFacts?: string;
   }) => Promise<HumanReplyJudgment>;
 
   /**

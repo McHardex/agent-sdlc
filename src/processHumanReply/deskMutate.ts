@@ -21,6 +21,29 @@ import {
   resolveCodingTaskText,
 } from "./shared.ts";
 
+/** One sentence the operator should read after a steer. Names the result, not their words. */
+export function coderResultLine(input: {
+  prUrl?: string;
+  question?: string;
+  sentLive?: boolean;
+  blocked?: string;
+}): string {
+  const blocked = input.blocked?.trim();
+  if (blocked) return blocked;
+  const question = input.question?.trim();
+  if (question) return `${question}\n\nReply with what to do.`;
+  if (input.sentLive) {
+    return "Sent that to the coder on the live run. I'll message you when it updates the pull request.";
+  }
+  const prUrl = input.prUrl?.trim();
+  if (prUrl) {
+    const n = prUrl.match(/\/pull\/(\d+)/)?.[1];
+    const name = n ? `PR #${n}` : "the pull request";
+    return `Done. The coder finished and updated ${name}.\n${prUrl}`;
+  }
+  return "The coder finished. No pull request link came back.";
+}
+
 export async function continueBriefPr(input: {
   text: string;
   note?: string;
@@ -33,14 +56,15 @@ export async function continueBriefPr(input: {
   modelId?: string;
   source: string;
   ackBody?: string;
-}): Promise<{ status: string; detail?: string }> {
+}): Promise<{ status: string; detail?: string; chat?: string }> {
   const { ticketId, item } = input;
   if (!input.coder) {
+    const chat = "No coder is configured, so I could not send that.";
     await input.notifier.notify({
       title: "Coder unavailable",
-      body: `${ticketId}\nI understood you want more work, but no coder plug is configured.`,
+      body: `${ticketId}\n${chat}`,
     });
-    return { status: "missing_coder", detail: ticketId };
+    return { status: "missing_coder", detail: ticketId, chat };
   }
 
   const live = latestJob(input.jobs, ticketId);
@@ -68,7 +92,7 @@ export async function continueBriefPr(input: {
       "Apply this guidance on the current task. Do not invent further product preferences.",
     ].join("\n");
     try {
-      const steered = await input.coder.steer({ agentId, text: steerText });
+      await input.coder.steer({ agentId, text: steerText });
       const codingDetail =
         (await resolveCodingTaskText({
           jobs: input.jobs,
@@ -87,22 +111,19 @@ export async function continueBriefPr(input: {
         ...(agentUrl ? { agentUrl } : {}),
         ...(branch ? { branch } : {}),
       });
-      const ackPlain =
-        input.ackBody?.trim() ||
-        `${steered.delivery}: sent your coding instruction to the live coder.`;
+      const chat = coderResultLine({ sentLive: true });
       await appendBriefThread({
         focusTicketId: ticketId,
         clearPendingPick: true,
         human: input.text,
-        assistant: ackPlain,
+        assistant: chat,
       });
       const ping = buildDeskAckNotify({
         kind: "Steered",
         ticketId,
-        lead: ackPlain,
+        lead: chat,
         ...(agentUrl ? { agentUrl } : {}),
         ...(prUrl ? { prUrl } : {}),
-        next: "I'll ping when there is a PR update or another question.",
       });
       await input.notifier.notify({
         title: ping.title,
@@ -110,7 +131,7 @@ export async function continueBriefPr(input: {
         bodyIsHtml: true,
         ticketId,
       });
-      return { status: "steered", detail: ticketId };
+      return { status: "steered", detail: ticketId, chat };
     } catch (error) {
       log.warn("human-reply", "Desk steer failed — trying follow-up", {
         ticket: ticketId,
@@ -121,12 +142,13 @@ export async function continueBriefPr(input: {
 
   if (!repoUrl || !branch) {
     const waitingYou = live?.status === "needs_you";
+    const chat = waitingYou
+      ? "Coding has not started. This ticket is still waiting on a Grill or Decision answer."
+      : "Coding has not started, so there is no branch to send that to.";
     const ping = buildDeskAckNotify({
       kind: "Can't continue yet",
       ticketId,
-      lead: waitingYou
-        ? "This ticket is still waiting on you (Grill / Decision) — coding has not started, so there is nothing to steer yet."
-        : "No branch on file yet — coding has not started, so there is nothing to steer.",
+      lead: chat,
       ...(prUrl ? { prUrl } : {}),
       next: waitingYou
         ? "Answer the open Grill/Decision ping first (or tap the buttons on that message)."
@@ -140,7 +162,7 @@ export async function continueBriefPr(input: {
       bodyIsHtml: true,
       ticketId,
     });
-    return { status: "brief_continue_missing_context", detail: ticketId };
+    return { status: "brief_continue_missing_context", detail: ticketId, chat };
   }
 
   try {
@@ -167,28 +189,32 @@ export async function continueBriefPr(input: {
       },
     });
     if (!followResult.ok) {
-      return notifySimplePostPrCapExceeded({
+      const capped = await notifySimplePostPrCapExceeded({
         notifier: input.notifier,
         ticketId,
         used: followResult.used,
         cap: followResult.cap,
       });
+      return {
+        ...capped,
+        chat: `Stopped. This pull request already used ${followResult.used} of ${followResult.cap} automated follow-ups.`,
+      };
     }
 
-    if (prUrl) {
-      await input.memory.saveJob({
-        eventId: `${input.source}-brief-continue-${ticketId}-${Date.now()}`,
-        status: "pr_opened",
-        detail: prUrl,
-        createdAt: new Date().toISOString(),
-        ticketId,
-        ...carryBrief(live),
-        repoUrl,
-        branch,
-        ...(agentId ? { agentId } : {}),
-        ...(agentUrl ? { agentUrl } : {}),
-      });
-    }
+    const openedPr = followResult.prUrl || prUrl;
+    const stillAsking = followResult.needsHuman?.question?.trim();
+    await input.memory.saveJob({
+      eventId: `${input.source}-brief-continue-${ticketId}-${Date.now()}`,
+      status: stillAsking || !openedPr ? "needs_you" : "pr_opened",
+      detail: stillAsking || openedPr || instruction,
+      createdAt: new Date().toISOString(),
+      ticketId,
+      ...carryBrief(live),
+      repoUrl,
+      branch,
+      ...(agentId ? { agentId } : {}),
+      ...(agentUrl ? { agentUrl } : {}),
+    });
 
     await appendBriefThread({
       focusTicketId: ticketId,
@@ -197,13 +223,17 @@ export async function continueBriefPr(input: {
       assistant: `Continuing on ${ticketId}: ${instruction}`,
     });
 
+    const chat = coderResultLine({
+      ...(stillAsking ? { question: stillAsking } : {}),
+      ...(openedPr ? { prUrl: openedPr } : {}),
+    });
     const ping = buildDeskAckNotify({
-      kind: "Continuing",
+      kind: stillAsking ? "Question" : "Done",
       ticketId,
-      lead: input.ackBody?.trim() || instruction.slice(0, 280),
+      lead: chat.split("\n")[0] || chat,
       ...(agentUrl ? { agentUrl } : {}),
-      ...(prUrl ? { prUrl } : {}),
-      next: "I'll ping when the follow-up finishes or needs you again.",
+      ...(openedPr ? { prUrl: openedPr } : {}),
+      ...(stillAsking ? { next: "Reply with what to do." } : {}),
     });
     await input.notifier.notify({
       title: ping.title,
@@ -211,14 +241,17 @@ export async function continueBriefPr(input: {
       bodyIsHtml: true,
       ticketId,
     });
-    return { status: "brief_continued", detail: ticketId };
+    return { status: "brief_continued", detail: ticketId, chat };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const chat = coderResultLine({
+      blocked: `Could not continue: ${message.slice(0, 240)}`,
+    });
     const ping = buildDeskAckNotify({
       kind: "Continue failed",
       ticketId,
-      lead: message.slice(0, 280),
-      next: "Say retry, or open the PR/agent link and continue there.",
+      lead: chat,
+      next: "Say retry, or open the PR and continue there.",
     });
     await input.notifier.notify({
       title: ping.title,
@@ -226,6 +259,6 @@ export async function continueBriefPr(input: {
       bodyIsHtml: true,
       ticketId,
     });
-    return { status: "brief_continue_failed", detail: message };
+    return { status: "brief_continue_failed", detail: message, chat };
   }
 }

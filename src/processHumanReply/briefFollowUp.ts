@@ -11,7 +11,12 @@ import {
   understandBriefChat,
   type BriefChatUnderstanding,
 } from "../briefChatUnderstand.ts";
-import { getSpendBreakdown } from "../budget.ts";
+import {
+  getSpendBreakdown,
+  isDailyBudgetWaived,
+  waiveDailyBudget,
+} from "../budget.ts";
+import { setRunState } from "../workspace.ts";
 import { log } from "../log.ts";
 import { isGitHubPrUrl } from "../postPrAutomatedCap.ts";
 import { thinInquiryChoices } from "../needsYouChoices.ts";
@@ -39,8 +44,10 @@ import { continueBriefPr } from "./deskMutate.ts";
 import { formatSpendFactsPlain } from "./shared.ts";
 import {
   looksLikeBareAck,
+  looksLikeBudgetOverride,
   looksLikeQuestion,
   looksLikeSyncPrRequest,
+  pickNextPausedBudgetTicket,
 } from "../notifierChatHeuristics.ts";
 
 /**
@@ -124,6 +131,18 @@ export async function handleBriefFollowUp(input: {
     (action === "coding_instruction" || action === "answer_needs_you")
   ) {
     action = "ticket_question";
+  } else if (looksLikeBudgetOverride(input.text)) {
+    action = "pickup_ticket";
+    if (!ticketId) {
+      ticketId = pickNextPausedBudgetTicket(input.jobs);
+    }
+  }
+
+  if (action === "pickup_ticket" && looksLikeBudgetOverride(input.text)) {
+    if (!(await isDailyBudgetWaived())) {
+      await waiveDailyBudget();
+    }
+    await setRunState("running");
   }
 
   if (action === "ask_which_ticket") {

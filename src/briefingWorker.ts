@@ -1,5 +1,6 @@
 import { inngest } from "./client.ts";
 import { sendMorningBriefing } from "./briefing.ts";
+import { MORNING_BRIEFING_CRON } from "./factorySchedule.ts";
 import { memory } from "./memory.ts";
 import { loadPlugs } from "./plugs.ts";
 
@@ -7,7 +8,7 @@ import { loadPlugs } from "./plugs.ts";
 export const morningBriefing = inngest.createFunction(
   {
     id: "morning-briefing",
-    triggers: [{ cron: "0 8 * * 1-5" }],
+    triggers: [{ cron: MORNING_BRIEFING_CRON }],
   },
   async ({ step }) => {
     await step.run("send-briefing", async () => {

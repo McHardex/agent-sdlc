@@ -4,25 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agent-sdlc · overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #f6f5f2;
-    --ink: #1d1c1a;
-    --dim: #6f6c66;
-    --line: #d9d5cd;
-    --panel: #fff;
-    --see: #0f766e;
-    --clock: #1d4ed8;
-    --walk: #b45309;
-    --hand: #6d28d9;
-    --keep: #3f6212;
+    color-scheme: dark;
+    --ink: #e7eef8;
+    --ink-soft: #c9d4e4;
+    --muted: #b7c3d4;
+    --line: rgba(148, 163, 184, 0.28);
+    --line-strong: rgba(148, 163, 184, 0.48);
+    --paper: #020617;
+    --panel: #0b1220;
+    --panel-2: #111a2b;
+    --accent: #22d3ee;
+    --font: "Outfit", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 48% 36% at 8% -10%, rgba(34, 211, 238, 0.1), transparent 58%),
+      radial-gradient(ellipse 36% 28% at 100% 0%, rgba(167, 139, 250, 0.08), transparent 52%),
+      var(--paper);
     color: var(--ink);
-    font: 15px/1.45 "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    font: 15px/1.45 var(--font);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100vh;
@@ -30,64 +38,152 @@
     overflow: hidden;
   }
   header {
-    padding: 16px 22px 12px;
+    padding: 16px 22px 14px;
     border-bottom: 1px solid var(--line);
-    background: var(--panel);
+    background: rgba(11, 18, 32, 0.92);
   }
-  h1 { margin: 0; font-size: 1.15rem; letter-spacing: -0.02em; }
-  header p { margin: 4px 0 0; color: var(--dim); font-size: 0.92rem; }
-  header a { color: var(--see); }
+  .eyebrow {
+    margin: 0 0 4px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+  h1 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: -0.03em; }
+  header p { margin: 6px 0 0; max-width: 68rem; color: var(--muted); font-size: 0.95rem; }
+  header a { color: var(--accent); }
+  header a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 320px;
     min-height: 0;
     min-width: 0;
   }
-  .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: grab; }
+  .stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    cursor: grab;
+    background:
+      radial-gradient(ellipse 40% 30% at 50% 40%, rgba(34, 211, 238, 0.05), transparent 70%),
+      linear-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+      #070d18;
+    background-size: auto, 36px 36px, 36px 36px, auto;
+  }
   .stage.is-drag { cursor: grabbing; }
   svg { width: 100%; height: 100%; display: block; }
-  .node text { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
-  .edge { fill: none; stroke: #b7b2a8; stroke-width: 1.25; }
-  .edge.is-on { stroke: var(--ink); stroke-width: 2; }
+  .node text {
+    font-family: var(--mono);
+    font-size: 12px;
+    fill: var(--ink);
+  }
+  .node .chip { fill: rgba(2, 6, 23, 0.9); }
+  .edge { fill: none; stroke-width: 1.35; }
+  .edge.is-on { stroke-width: 2.4; }
   .node { cursor: pointer; }
-  .node circle { stroke: #fff; stroke-width: 2; }
-  .node.is-dim { opacity: 0.18; }
-  .col-title { font-size: 12px; font-weight: 650; letter-spacing: 0.03em; }
+  .node.is-dim { opacity: 0.34; }
+  .col-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+  }
+  .zoom {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    gap: 6px;
+    z-index: 2;
+  }
+  .zoom button {
+    font: 600 0.85rem/1 var(--font);
+    color: var(--ink);
+    background: rgba(11, 18, 32, 0.92);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    min-width: 2.1rem;
+    min-height: 2.1rem;
+    padding: 0 0.7rem;
+    cursor: pointer;
+  }
+  .zoom button:hover { border-color: var(--accent); }
   aside {
     border-left: 1px solid var(--line);
     background: var(--panel);
-    padding: 18px 18px 24px;
+    padding: 18px 18px 28px;
     overflow: auto;
   }
-  aside h2 { margin: 0 0 6px; font-size: 1.05rem; }
-  aside .group { margin: 0 0 10px; font-size: 0.78rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
-  aside .story { margin: 0 0 14px; }
-  aside h3 { margin: 0 0 8px; font-size: 0.78rem; color: var(--dim); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+  aside h2 { margin: 0 0 8px; font-size: 1.2rem; letter-spacing: -0.02em; }
+  aside .group {
+    margin: 0 0 8px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  aside .story { margin: 0 0 14px; color: var(--ink-soft); }
+  aside h3 {
+    margin: 16px 0 8px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .shelf {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-left-width: 3px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--ink-soft);
+  }
+  .shelf strong { color: var(--ink); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips button {
     font: inherit;
     font-size: 0.82rem;
-    border: 1px solid var(--line);
-    background: var(--bg);
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    background: var(--panel-2);
     border-radius: 999px;
-    padding: 3px 8px;
+    padding: 4px 10px;
     cursor: pointer;
   }
-  .chips button:hover { border-color: var(--ink); }
-  .file { margin-top: 14px; color: var(--dim); font-size: 0.82rem; font-family: ui-monospace, monospace; }
+  .chips button:hover { border-color: var(--accent); }
+  .file {
+    margin-top: 16px;
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-family: var(--mono);
+  }
+  .hint { margin: 0; color: var(--muted); font-size: 0.82rem; }
   @media (max-width: 800px) {
-    .layout { grid-template-columns: 1fr; grid-template-rows: minmax(280px, 50vh) auto; }
+    .layout { grid-template-columns: 1fr; grid-template-rows: minmax(320px, 52vh) auto; }
     aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .edge.is-on, .node circle.dot { filter: none; }
   }
 </style>
 </head>
 <body>
 <header>
+  <p class="eyebrow">agent-sdlc</p>
   <h1>Overview · ARMS</h1>
   <p><strong>A</strong>pplications touch the outside. <strong>R</strong>outines start the work. <strong>M</strong>emory remembers. <strong>S</strong>kills say how a hard moment is done. The tint is what sits under that letter. Click a dot. Every piece is on the <a href="./architecture-detailed.html">detailed map</a>.</p>
 </header>
 <div class="layout">
   <div class="stage" id="stage">
+    <div class="zoom" aria-label="Map view">
+      <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomReset">Reset view</button>
+    </div>
     <svg id="graph" role="img" aria-label="Graph of factory pieces and who they talk to"></svg>
   </div>
   <aside id="panel">
@@ -97,10 +193,10 @@
 </div>
 <script>
 var GROUPS = [
-  { id: "apps", letter: "A", title: "Applications", blurb: "Hands that touch the outside world: finding tickets, judging, coding, speaking, and reading checks.", color: "#6d28d9" },
-  { id: "routines", letter: "R", title: "Routines", blurb: "Clocks and doorbells that start work. The rooms inside one ticket are on the detailed map.", color: "#1d4ed8" },
-  { id: "memory", letter: "M", title: "Memory", blurb: "One shelf of drawers. Click Memory for every file name. Each drawer is its own dot on the detailed map.", color: "#3f6212" },
-  { id: "skills", letter: "S", title: "Skills", blurb: "Grill, Wayfinder, and code-review run on the line. grill-me and the architecture skill are installed and wait on the detailed map.", color: "#0f766e" }
+  { id: "apps", letter: "A", title: "Applications", blurb: "Hands that touch the outside world: finding tickets, judging, coding, speaking, and reading checks.", color: "#a78bfa" },
+  { id: "routines", letter: "R", title: "Routines", blurb: "Clocks and doorbells that start work. The rooms inside one ticket are on the detailed map.", color: "#22d3ee" },
+  { id: "memory", letter: "M", title: "Memory", blurb: "One shelf of drawers. Click Memory for every file name. Each drawer is its own dot on the detailed map.", color: "#fbbf24" },
+  { id: "skills", letter: "S", title: "Skills", blurb: "Grill, Wayfinder, and code-review run on the line. grill-me and the architecture skill are installed and wait on the detailed map.", color: "#34d399" }
 ];
 var NODES = [
   { id: "tracker", group: "apps", label: "TrackerPort", story: "TrackerPort finds tickets. Today that is GitHub Issues wearing the agent label. Jira is the other plug, on the detailed map.", file: "src/githubTracker.ts" },
@@ -142,27 +238,32 @@ var EDGES = [
 var byId = {};
 NODES.forEach(function (n) { byId[n.id] = n; });
 var selected = null;
-var COL = 280, ROW = 58;
-var vx = 16, vy = 8, vw = 1100, vh = 560;
+var COL = 310, ROW = 64;
+var vx = 8, vy = 4, vw = 1280, vh = 640;
+var home = { x: vx, y: vy, w: vw, h: vh };
+var SVG = "http://www.w3.org/2000/svg";
 
 function place() {
   var right = 0, bottom = 0;
   GROUPS.forEach(function (g, gi) {
     var members = NODES.filter(function (n) { return n.group === g.id; });
     members.forEach(function (n, i) {
-      n.x = 64 + gi * COL;
-      n.y = 78 + i * ROW;
+      n.x = 72 + gi * COL;
+      n.y = 92 + i * ROW;
       if (n.x > right) right = n.x;
       if (n.y > bottom) bottom = n.y;
     });
   });
-  vw = right + 220;
-  vh = bottom + 48;
+  vw = right + 250;
+  vh = bottom + 72;
+  vx = 8;
+  vy = 4;
+  home = { x: vx, y: vy, w: vw, h: vh };
 }
 
 function colorOf(node) {
   for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].id === node.group) return GROUPS[i].color;
-  return "#444";
+  return "#7dd3fc";
 }
 
 function neighbors(id) {
@@ -174,71 +275,139 @@ function neighbors(id) {
   return set;
 }
 
+function el(name) {
+  return document.createElementNS(SVG, name);
+}
+
+function curve(a, b) {
+  var sameShelf = Math.abs(a.x - b.x) < 40;
+  if (sameShelf) {
+    var my = (a.y + b.y) / 2;
+    return "M " + a.x + " " + a.y + " Q " + (a.x + 42) + " " + my + " " + b.x + " " + b.y;
+  }
+  var gx = (a.x + b.x) / 2;
+  return "M " + a.x + " " + a.y + " C " + gx + " " + a.y + ", " + gx + " " + b.y + ", " + b.x + " " + b.y;
+}
+
 function render() {
   var svg = document.getElementById("graph");
   svg.setAttribute("viewBox", vx + " " + vy + " " + vw + " " + vh);
   svg.replaceChildren();
+  var defs = el("defs");
+  var filter = el("filter");
+  filter.setAttribute("id", "glow");
+  filter.setAttribute("x", "-80%");
+  filter.setAttribute("y", "-80%");
+  filter.setAttribute("width", "260%");
+  filter.setAttribute("height", "260%");
+  var blur = el("feGaussianBlur");
+  blur.setAttribute("stdDeviation", "3.2");
+  blur.setAttribute("result", "b");
+  var merge = el("feMerge");
+  var n1 = el("feMergeNode");
+  n1.setAttribute("in", "b");
+  var n2 = el("feMergeNode");
+  n2.setAttribute("in", "SourceGraphic");
+  merge.appendChild(n1);
+  merge.appendChild(n2);
+  filter.appendChild(blur);
+  filter.appendChild(merge);
+  defs.appendChild(filter);
+  svg.appendChild(defs);
+
+  var span = 0;
+  GROUPS.forEach(function (g) {
+    var members = NODES.filter(function (n) { return n.group === g.id; });
+    if (members.length > 1) span = Math.max(span, members[members.length - 1].y - members[0].y);
+  });
   GROUPS.forEach(function (g) {
     var members = NODES.filter(function (n) { return n.group === g.id; });
     if (!members.length) return;
-    var x0 = members[0].x, y0 = members[0].y, y1 = members[members.length - 1].y;
-    var plate = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    plate.setAttribute("x", x0 - 28);
-    plate.setAttribute("y", y0 - 36);
-    plate.setAttribute("width", "236");
-    plate.setAttribute("height", String((y1 - y0) + 64));
-    plate.setAttribute("rx", "14");
+    var x0 = members[0].x, y0 = members[0].y;
+    var plate = el("rect");
+    plate.setAttribute("x", x0 - 36);
+    plate.setAttribute("y", y0 - 48);
+    plate.setAttribute("width", "286");
+    plate.setAttribute("height", String(span + 84));
+    plate.setAttribute("rx", "16");
     plate.setAttribute("fill", g.color);
-    plate.setAttribute("opacity", "0.09");
+    plate.setAttribute("fill-opacity", "0.06");
+    plate.setAttribute("stroke", g.color);
+    plate.setAttribute("stroke-opacity", "0.35");
     svg.appendChild(plate);
-    var title = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    var title = el("text");
     title.setAttribute("class", "col-title");
-    title.setAttribute("x", x0 - 16);
-    title.setAttribute("y", y0 - 46);
-    title.setAttribute("text-anchor", "start");
+    title.setAttribute("x", x0 - 20);
+    title.setAttribute("y", y0 - 60);
     title.setAttribute("fill", g.color);
-    title.textContent = g.letter + " · " + g.title;
+    title.textContent = g.letter + "  ·  " + g.title;
     svg.appendChild(title);
   });
+
   var near = selected ? neighbors(selected) : null;
   EDGES.forEach(function (e) {
     var a = byId[e[0]], b = byId[e[1]];
     if (!a || !b) return;
-    var on = selected && (e[0] === selected || e[1] === selected);
-    if (!on) return;
-    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    var dx = b.x - a.x;
-    var dy = b.y - a.y;
-    var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-    var bow = Math.max(48, Math.min(110, dist * 0.22));
-    var mx = (a.x + b.x) / 2;
-    var my = (a.y + b.y) / 2 - bow;
-    path.setAttribute("d", "M " + a.x + " " + a.y + " Q " + mx + " " + my + " " + b.x + " " + b.y);
+    var on = !!(selected && (e[0] === selected || e[1] === selected));
+    if (selected && !on) return;
+    var path = el("path");
+    path.setAttribute("d", curve(a, b));
     path.setAttribute("class", "edge" + (on ? " is-on" : ""));
+    path.setAttribute("stroke", on ? colorOf(a) : "rgba(148, 163, 184, 0.38)");
+    if (on) path.setAttribute("filter", "url(#glow)");
     svg.appendChild(path);
   });
+
   NODES.forEach(function (n) {
-    var g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    g.setAttribute("class", "node" + (selected && selected !== n.id && !(near && near[n.id]) ? " is-dim" : ""));
+    var dim = selected && selected !== n.id && !(near && near[n.id]);
+    var g = el("g");
+    g.setAttribute("class", "node" + (dim ? " is-dim" : ""));
     g.setAttribute("role", "button");
+    g.setAttribute("tabindex", "0");
     g.setAttribute("aria-label", n.label);
-    var c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    g.setAttribute("aria-pressed", selected === n.id ? "true" : "false");
+    var hit = el("circle");
+    hit.setAttribute("cx", n.x);
+    hit.setAttribute("cy", n.y);
+    hit.setAttribute("r", "16");
+    hit.setAttribute("fill", "transparent");
+    var c = el("circle");
+    c.setAttribute("class", "dot");
     c.setAttribute("cx", n.x);
     c.setAttribute("cy", n.y);
-    c.setAttribute("r", selected === n.id ? 9 : 7);
+    c.setAttribute("r", selected === n.id ? "11" : "8");
     c.setAttribute("fill", colorOf(n));
-    var t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    t.setAttribute("x", n.x + 11);
-    t.setAttribute("y", n.y + 18);
-    t.setAttribute("text-anchor", "start");
+    c.setAttribute("stroke", selected === n.id ? "#e7eef8" : "rgba(2, 6, 23, 0.75)");
+    c.setAttribute("stroke-width", selected === n.id ? "2.5" : "1.5");
+    c.setAttribute("filter", "url(#glow)");
+    var t = el("text");
+    t.setAttribute("x", n.x + 20);
+    t.setAttribute("y", n.y + 4);
     t.textContent = n.label;
+    g.appendChild(hit);
     g.appendChild(c);
     g.appendChild(t);
     g.addEventListener("click", function (event) {
       event.stopPropagation();
       choose(n.id);
     });
+    g.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      choose(n.id);
+    });
     svg.appendChild(g);
+    var box = t.getBBox();
+    var chip = el("rect");
+    chip.setAttribute("class", "chip");
+    chip.setAttribute("x", box.x - 7);
+    chip.setAttribute("y", box.y - 4);
+    chip.setAttribute("width", box.width + 14);
+    chip.setAttribute("height", box.height + 8);
+    chip.setAttribute("rx", "5");
+    chip.setAttribute("stroke", colorOf(n));
+    chip.setAttribute("stroke-opacity", "0.55");
+    g.insertBefore(chip, t);
   });
 }
 
@@ -253,29 +422,33 @@ function paintPanel() {
   panel.replaceChildren();
   if (!selected) {
     var h = document.createElement("h2");
-    h.textContent = "ARMS";
+    h.textContent = "Four shelves";
     var p = document.createElement("p");
     p.className = "story";
-    p.textContent = "Four shelves. The tint shows what sits under that letter. Click a dot to see who it talks to. The five tabs are windows onto these shelves, and they are dots on the detailed map.";
+    p.textContent = "The tint shows what sits under that letter. Click a dot to see who it talks to. The five tabs are windows onto these shelves, and they are dots on the detailed map.";
     panel.appendChild(h);
     panel.appendChild(p);
     GROUPS.forEach(function (g) {
       var line = document.createElement("p");
-      line.className = "story";
+      line.className = "shelf";
+      line.style.borderLeftColor = g.color;
       var name = document.createElement("strong");
       name.textContent = g.letter + " · " + g.title + ". ";
-      name.style.color = g.color;
       line.appendChild(name);
       line.appendChild(document.createTextNode(g.blurb));
       panel.appendChild(line);
     });
+    var hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "Drag the map to move it. The wheel and the buttons zoom.";
+    panel.appendChild(hint);
     return;
   }
   var node = byId[selected];
+  var shelf = GROUPS.filter(function (g) { return g.id === node.group; })[0];
   var band = document.createElement("p");
   band.className = "group";
   band.style.color = colorOf(node);
-  var shelf = GROUPS.filter(function (g) { return g.id === node.group; })[0];
   band.textContent = "Under " + shelf.letter + " · " + shelf.title;
   var h2 = document.createElement("h2");
   h2.textContent = node.label;
@@ -304,16 +477,40 @@ function paintPanel() {
   panel.appendChild(file);
 }
 
+function zoomBy(factor) {
+  var nextW = Math.max(480, Math.min(2600, vw * factor));
+  var nextH = vh * (nextW / vw);
+  vx += (vw - nextW) / 2;
+  vy += (vh - nextH) / 2;
+  vw = nextW;
+  vh = nextH;
+  render();
+}
+
 place();
 render();
 paintPanel();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(function () { render(); });
+}
+
+document.getElementById("zoomIn").addEventListener("click", function () { zoomBy(0.86); });
+document.getElementById("zoomOut").addEventListener("click", function () { zoomBy(1.16); });
+document.getElementById("zoomReset").addEventListener("click", function () {
+  vx = home.x;
+  vy = home.y;
+  vw = home.w;
+  vh = home.h;
+  render();
+});
 
 var stage = document.getElementById("stage");
 var drag = null;
 stage.addEventListener("pointerdown", function (event) {
-  if (event.target.closest && event.target.closest(".node")) return;
+  if (event.target.closest && (event.target.closest(".node") || event.target.closest("button"))) return;
   drag = { x: event.clientX, y: event.clientY, vx: vx, vy: vy };
   stage.classList.add("is-drag");
+  stage.setPointerCapture(event.pointerId);
 });
 window.addEventListener("pointermove", function (event) {
   if (!drag) return;
@@ -329,7 +526,7 @@ window.addEventListener("pointerup", function () {
 stage.addEventListener("wheel", function (event) {
   event.preventDefault();
   var factor = event.deltaY > 0 ? 1.08 : 0.92;
-  var nextW = Math.max(420, Math.min(2200, vw * factor));
+  var nextW = Math.max(480, Math.min(2600, vw * factor));
   var nextH = vh * (nextW / vw);
   var rect = stage.getBoundingClientRect();
   var px = (event.clientX - rect.left) / rect.width;
@@ -340,15 +537,12 @@ stage.addEventListener("wheel", function (event) {
   vh = nextH;
   render();
 }, { passive: false });
-svgClickToClear();
-function svgClickToClear() {
-  document.getElementById("graph").addEventListener("click", function () {
-    if (!selected) return;
-    selected = null;
-    render();
-    paintPanel();
-  });
-}
+document.getElementById("graph").addEventListener("click", function () {
+  if (!selected) return;
+  selected = null;
+  render();
+  paintPanel();
+});
 </script>
 </body>
 </html>

@@ -3,6 +3,8 @@ import {
   ensureDeskReplyStructure,
   formatBriefReplyHtml,
 } from "../src/briefFollowUpCompose.ts";
+import { steerInsteadOfPickup } from "../src/managerDesk.ts";
+import { coderResultLine } from "../src/processHumanReply/deskMutate.ts";
 import {
   extractLatestGrillBody,
   proseAfterMark,
@@ -72,6 +74,40 @@ describe("desk chat reply structure", () => {
     expect(html).not.toMatch(/<b>Next<\/b>/);
     expect(html).not.toMatch(/<b>Answer<\/b>/);
   });
+
+  it("keeps a bare link as a link", () => {
+    const html = formatBriefReplyHtml(
+      "• https://github.com/McHardex/agent-sdlc/pull/114",
+    );
+    expect(html).toContain("PR #114");
+    expect(html).not.toContain("<b>Https://");
+  });
+});
+
+describe("needs_you that already has a coder", () => {
+  it("steers instead of starting another run", () => {
+    expect(
+      steerInsteadOfPickup({
+        eventId: "1",
+        status: "needs_you",
+        detail: "Review needs input: investigate the root cause",
+        createdAt: "2026-11-10T16:30:00.000Z",
+        ticketId: "McHardex/agent-sdlc#112",
+        agentId: "bc-1",
+        branch: "cursor/issue-112",
+      }),
+    ).toBe(true);
+    expect(
+      steerInsteadOfPickup({
+        eventId: "2",
+        status: "needs_you",
+        detail: "## Setup blocked\nKind: billing",
+        createdAt: "2026-11-10T16:30:00.000Z",
+        ticketId: "GH-19",
+        repoUrl: "https://github.com/a/b.git",
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("grill notify UX regression", () => {
@@ -131,5 +167,16 @@ describe("grill notify UX regression", () => {
     expect(ping.body).toMatch(/\+1 more|Reply: 1 yes/);
     // Title stays short — full ask lives in the quote, not the bold line.
     expect(ping.body).not.toMatch(/<b>Q1 — Lock the decision baseline: Treat/);
+  });
+});
+
+describe("coder result line", () => {
+  it("names the pull request and does not echo the instruction", () => {
+    const line = coderResultLine({
+      prUrl: "https://github.com/McHardex/agent-sdlc/pull/114",
+    });
+    expect(line).toMatch(/Done\. The coder finished and updated PR #114/);
+    expect(line).toContain("https://github.com/McHardex/agent-sdlc/pull/114");
+    expect(line).not.toMatch(/Follow my comment|root cause/i);
   });
 });

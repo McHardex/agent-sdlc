@@ -235,16 +235,23 @@ export function createJobFinishHelpers(input: {
     }
 
     if (status === "paused_budget") {
-      try {
-        await setRunState("paused");
-        log.info("job", "Operator runState → paused (budget)", {
+      const { isDailyBudgetWaived } = await import("../budget.ts");
+      if (!(await isDailyBudgetWaived())) {
+        try {
+          await setRunState("paused");
+          log.info("job", "Operator runState → paused (budget)", {
+            ticket: who,
+            detail: detail.slice(0, 120),
+          });
+        } catch (error) {
+          log.warn("job", "Could not pause operator runState after budget", {
+            ticket: who,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      } else {
+        log.info("job", "Daily cap waived — not pausing factory runState", {
           ticket: who,
-          detail: detail.slice(0, 120),
-        });
-      } catch (error) {
-        log.warn("job", "Could not pause operator runState after budget", {
-          ticket: who,
-          error: error instanceof Error ? error.message : String(error),
         });
       }
       const ping = buildBudgetPausedNotify({

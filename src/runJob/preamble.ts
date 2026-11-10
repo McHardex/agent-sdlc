@@ -1,3 +1,4 @@
+import { isDailyBudgetWaived } from "../budget.ts";
 import { log } from "../log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "../staleJobs.ts";
 import {
@@ -58,7 +59,7 @@ export async function earlyExitIfDuplicateOrOverBudget(
     );
   }
 
-  if (dailySpendUsd >= dailyCapUsd) {
+  if (dailySpendUsd >= dailyCapUsd && !(await isDailyBudgetWaived())) {
     return finish("paused_budget", `spent ${dailySpendUsd} of ${dailyCapUsd}`);
   }
 

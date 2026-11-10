@@ -13,11 +13,12 @@ import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { canonicalizeRememberedGithubTicketIds } from "./jobTicketMigrate.ts";
 import { log } from "./log.ts";
+import { REVIEW_WATCH_CRON } from "./factorySchedule.ts";
 
 export const reviewWatchWorker = inngest.createFunction(
   {
     id: "review-watch",
-    triggers: [{ cron: "*/5 * * * *" }],
+    triggers: [{ cron: REVIEW_WATCH_CRON }],
   },
   async ({ step }) => {
     const staleCleared = await step.run("clear-stale", async () =>

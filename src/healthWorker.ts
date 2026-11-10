@@ -18,6 +18,9 @@ import { memory } from "./memory.ts";
 import { notifierConfigured } from "./notifierSettings.ts";
 import { runtimeEnv } from "./workspacePaths.ts";
 import { getEffectiveSettings } from "./workspace.ts";
+import { HEALTH_CRON } from "./factorySchedule.ts";
+
+export { HEALTH_CRON };
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const COMMAND_MS = 15 * 60 * 1000;
@@ -128,7 +131,7 @@ export async function runNightlyHealth() {
 export const healthWorker = inngest.createFunction(
   {
     id: "health-check",
-    triggers: [{ cron: "0 3 * * *" }],
+    triggers: [{ cron: HEALTH_CRON }],
   },
   async ({ step }) => {
     const report = await step.run("health-check", () => runNightlyHealth());

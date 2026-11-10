@@ -8,6 +8,11 @@ import { reconcilePullRequests } from "./reconcilePrs.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
 import { ageMs, clearStaleJobs, isStaleJob } from "./staleJobs.ts";
+import {
+  DAILY_CAP_USD,
+  getTodaySpendUsd,
+  isDailyBudgetWaived,
+} from "./budget.ts";
 
 function summarizeTicket(ticket: Ticket) {
   return {
@@ -78,9 +83,13 @@ export async function pollAndSendTickets({
   const tickets = await resolvedTracker.listAssigned();
   const jobs = await memory.listJobs();
   const latest = latestByTicketId(jobs);
+  const dailySpend = await getTodaySpendUsd().catch(() => 0);
+  const waived = await isDailyBudgetWaived().catch(() => false);
+  const overDailyCap = dailySpend >= DAILY_CAP_USD && !waived;
 
   const fresh = tickets.filter((ticket) => {
     const prior = latest.get(ticket.id);
+    if (prior?.status === "paused_budget" && overDailyCap) return false;
     if (!prior || !BLOCKING_JOB_STATUSES.has(prior.status)) return true;
     // Defense in depth: if sweep somehow missed, still do not treat stale as blocking.
     if (isStaleJob(prior)) return true;

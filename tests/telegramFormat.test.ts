@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bold,
   chunkTelegramHtml,
+  openListSpacing,
   code,
   esc,
   htmlToPlain,
@@ -41,6 +42,12 @@ describe("telegramFormat", () => {
     const joined = chunks.join("\n\n");
     expect(joined).toContain("<b>1</b>");
     expect(joined).toContain("<b>6</b>");
+  });
+
+  it("opens a blank line between tight bullets", () => {
+    expect(openListSpacing("• One\n• Two\n\n• Three")).toBe(
+      "• One\n\n• Two\n\n• Three",
+    );
   });
 
   it("strips HTML for plain adapters", () => {

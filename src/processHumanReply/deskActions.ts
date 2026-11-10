@@ -8,7 +8,10 @@ import {
   closePullRequest,
   commentOnPullRequest,
   fetchTicketById,
+  fetchPullRequest,
+  findMergedPrForTicket,
   findOpenPrForTicket,
+  parseGitHubPrUrl,
   resolvePrUrlFromJobDetail,
 } from "../githubDeskOps.ts";
 import { parseGithubTicketId } from "../githubTicketId.ts";
@@ -30,12 +33,13 @@ import { isGitHubPrUrl } from "../postPrAutomatedCap.ts";
 import type { JobRecord, MemoryPort, NotifierPort, Priority } from "../ports.ts";
 import { rankRunningForSeats } from "../scheduler.ts";
 import { pollAndSendTickets } from "../ticketIntake.ts";
+import { looksLikeFactoryStartIntent } from "../notifierChatHeuristics.ts";
 import {
   formatOrientAsk,
   produceOrientBrief,
 } from "../ticketOrient.ts";
 import { ticketOneLiner } from "../needsYouAsk.ts";
-import { getEffectiveSettings, isAcceptingWork } from "../workspace.ts";
+import { getEffectiveSettings, isAcceptingWork, setRunState } from "../workspace.ts";
 import { resolveDeskTicketOrAsk } from "./deskAskWhich.ts";
 import { resolveCodingTaskText, taskTextForTicket } from "./shared.ts";
 
@@ -191,11 +195,25 @@ export async function deskPickupTicket(input: {
     }
   }
 
+  if (latest?.status === "pr_closed") {
+    const prUrl = isGitHubPrUrl(latest.detail)
+      ? latest.detail
+      : resolvePrUrlFromJobDetail(latest.detail);
+    return ack({
+      notifier: input.notifier,
+      text: input.text,
+      kind: "Already done",
+      ticketId,
+      lead: `This ticket already finished${prUrl ? ` (${prUrl})` : ""}.`,
+      next: "Ask for intake to start the next labeled ticket, or name another id.",
+      status: "pickup_done",
+      detail: ticketId,
+    });
+  }
+
   if (
     latest &&
-    (latest.status === "pr_closed" ||
-      latest.status === "archived" ||
-      latest.status === "ignored_noise")
+    (latest.status === "archived" || latest.status === "ignored_noise")
   ) {
     await input.memory.saveJob({
       eventId: `desk-pickup-unblock-${ticketId}-${Date.now()}`,
@@ -560,12 +578,86 @@ export async function deskSyncPr(input: {
       return p ? githubCodingRepoUrl(`${p.owner}/${p.repo}`) : undefined;
     })();
 
+  const pastedPr = input.text.match(
+    /https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i,
+  )?.[0];
+  if (pastedPr) {
+    const parsed = parseGitHubPrUrl(pastedPr);
+    const ticketParsed = parseGithubTicketId(ticketId);
+    if (
+      parsed &&
+      ticketParsed &&
+      parsed.owner.toLowerCase() === ticketParsed.owner.toLowerCase() &&
+      parsed.repo.toLowerCase() === ticketParsed.repo.toLowerCase()
+    ) {
+      const prMeta = await fetchPullRequest({
+        owner: parsed.owner,
+        repo: parsed.repo,
+        number: parsed.number,
+      });
+      const merged = prMeta?.merged ?? false;
+      await input.memory.saveJob({
+        eventId: `desk-sync-pr-url-${ticketId}-${Date.now()}`,
+        status: merged ? "pr_closed" : "pr_opened",
+        detail: pastedPr,
+        createdAt: new Date().toISOString(),
+        ticketId,
+        ...(repoUrl ? { repoUrl } : {}),
+        ...(prMeta?.headRef ? { branch: prMeta.headRef } : {}),
+        ...(latest?.agentId ? { agentId: latest.agentId } : {}),
+        ...(latest?.summary ? { summary: latest.summary } : {}),
+        ...(latest?.blurb ? { blurb: latest.blurb } : {}),
+      });
+      return ack({
+        notifier: input.notifier,
+        text: input.text,
+        kind: merged ? "Merged" : "Linked",
+        ticketId,
+        lead: merged
+          ? `PR #${parsed.number} is merged — ${ticketId} is marked done here.`
+          : `Linked open PR #${parsed.number} to ${ticketId}.`,
+        next: merged
+          ? "Ask for intake to start the next labeled ticket."
+          : "Say if you want more coding on it.",
+        status: merged ? "sync_pr_merged" : "sync_pr_linked",
+        detail: ticketId,
+      });
+    }
+  }
+
   try {
     const found = await findOpenPrForTicket({
       ticketId,
       ...(repoUrl ? { repoUrl } : {}),
     });
     if (!found) {
+      const merged = await findMergedPrForTicket({
+        ticketId,
+        ...(repoUrl ? { repoUrl } : {}),
+      });
+      if (merged) {
+        await input.memory.saveJob({
+          eventId: `desk-sync-pr-merged-${ticketId}-${Date.now()}`,
+          status: "pr_closed",
+          detail: merged.prUrl,
+          createdAt: new Date().toISOString(),
+          ticketId,
+          ...(repoUrl ? { repoUrl } : {}),
+          ...(merged.headRef ? { branch: merged.headRef } : {}),
+          ...(latest?.summary ? { summary: latest.summary } : {}),
+          ...(latest?.blurb ? { blurb: latest.blurb } : {}),
+        });
+        return ack({
+          notifier: input.notifier,
+          text: input.text,
+          kind: "Merged",
+          ticketId,
+          lead: `PR #${merged.number} for ${ticketId} is already merged on GitHub.`,
+          next: "Ask for intake to start the next labeled ticket.",
+          status: "sync_pr_merged",
+          detail: ticketId,
+        });
+      }
       return ack({
         notifier: input.notifier,
         text: input.text,
@@ -706,14 +798,19 @@ export async function deskRunIntake(input: {
   send?: DeskSend;
 }): Promise<DeskAck> {
   if (!(await isAcceptingWork())) {
-    return ack({
-      notifier: input.notifier,
-      text: input.text,
-      kind: "Intake",
-      lead: "Factory is paused or stopped — intake did not run.",
-      next: "Start the factory in the operator UI, then ask for intake again.",
-      status: "intake_skipped",
-    });
+    if (looksLikeFactoryStartIntent(input.text)) {
+      await setRunState("running");
+      log.info("desk-actions", "Telegram start — factory runState → running");
+    } else {
+      return ack({
+        notifier: input.notifier,
+        text: input.text,
+        kind: "Intake",
+        lead: "Factory is paused or stopped — intake did not run.",
+        next: 'Say "restart factory and intake" from here, or tap Start on the Desk.',
+        status: "intake_skipped",
+      });
+    }
   }
   const send = input.send ?? ((e) => inngest.send(e));
   const result = await pollAndSendTickets({

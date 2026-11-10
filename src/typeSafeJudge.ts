@@ -488,7 +488,7 @@ export function createTypeSafeJudge({
       };
     },
 
-    async judgeHumanReply({ text, openNeedsYou }): Promise<HumanReplyJudgment> {
+    async judgeHumanReply({ text, openNeedsYou, memoryFacts }): Promise<HumanReplyJudgment> {
       if (openNeedsYou.length === 0) {
         return {
           action: "ignore",
@@ -503,9 +503,11 @@ export function createTypeSafeJudge({
           role: "manager_human_reply",
           text,
           openNeedsYou,
+          memoryFacts: memoryFacts?.slice(0, 6000) || "(none)",
           guidance: [
             "The human is answering from their phone in natural language (or tapped a button).",
-            "Map the reply onto one open needs_you ticket when several exist.",
+            "memoryFacts is local factory memory (jobs, the open decision text, journal). Use it. Do not invent tickets or treat a merged ticket as still waiting.",
+            "Map the reply onto one open needs_you ticket when several exist. Prefer the ticket the memory shows they were just discussing.",
             "You only choose the route — you do not write the Telegram reply.",
             "resume_coding when they state a usable preference/fact for the open decision (even with extra chatter).",
             "Also resume_coding when the open needs_you was a coding/setup failure and they say they fixed the blocker or want to try again — do not require a product preference in that case.",

@@ -353,7 +353,7 @@ describe("brief follow-up chat", () => {
       });
       expect(result.status).toBe("brief_continued");
       expect(followUp).toHaveBeenCalled();
-      expect(notifier.bodies.at(-1)).toMatch(/push that to the coder|Continuing|mocks/i);
+      expect(notifier.bodies.at(-1)).toMatch(/PR #40|finished and updated/i);
     });
   });
 

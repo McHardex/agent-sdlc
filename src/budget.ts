@@ -100,6 +100,8 @@ type BudgetFile = {
     typesafe: VendorBucket;
   };
   byTicket: Record<string, TicketSpendRow>;
+  /** Operator waived the daily cap (Telegram / desk) until this ISO time. */
+  dailyWaivedUntil?: string;
 };
 
 function today() {
@@ -193,6 +195,16 @@ function normalizeBudget(
 
   // Keep ledger precision as stored (≤6 dp) — do not round vendors to 4 dp
   // or tiny TypeSafe/Judge spend collapses to 0 in digests.
+  let dailyWaivedUntil = parsed.dailyWaivedUntil?.trim();
+  if (dailyWaivedUntil) {
+    const until = Date.parse(dailyWaivedUntil);
+    if (!Number.isFinite(until) || until <= Date.now()) {
+      dailyWaivedUntil = undefined;
+    }
+  } else {
+    dailyWaivedUntil = undefined;
+  }
+
   const data: BudgetFile = {
     day: today(),
     daySpendUsd: cursorDay + typesafeDay,
@@ -209,6 +221,7 @@ function normalizeBudget(
       },
     },
     byTicket,
+    ...(dailyWaivedUntil ? { dailyWaivedUntil } : {}),
   };
   return data;
 }
@@ -258,6 +271,32 @@ async function save(data: BudgetFile) {
 /** Today's recorded spend in USD (active workspace) — all vendors. */
 export async function getTodaySpendUsd() {
   return (await load()).daySpendUsd;
+}
+
+/** True when the operator waived the daily cap (still within `dailyWaivedUntil`). */
+export async function isDailyBudgetWaived(): Promise<boolean> {
+  const until = (await load()).dailyWaivedUntil;
+  if (!until) return false;
+  const t = Date.parse(until);
+  return Number.isFinite(t) && t > Date.now();
+}
+
+/**
+ * Operator override from Telegram / desk — allows one more coding wave today.
+ * Default: until end of UTC day.
+ */
+export async function waiveDailyBudget(hours?: number): Promise<string> {
+  const data = await load();
+  const until =
+    hours != null && hours > 0
+      ? new Date(Date.now() + hours * 60 * 60_000)
+      : new Date(`${today()}T23:59:59.999Z`);
+  data.dailyWaivedUntil = until.toISOString();
+  await save(data);
+  log.info("budget", "Daily cap waived by operator", {
+    until: data.dailyWaivedUntil,
+  });
+  return data.dailyWaivedUntil;
 }
 
 /** This UTC month's recorded spend in USD (active workspace) — all vendors. */

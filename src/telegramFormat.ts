@@ -63,6 +63,11 @@ export function blocks(...parts: Array<string | false | null | undefined>): stri
     .join("\n\n");
 }
 
+/** Blank line between tight `•` rows so a list can be read on a phone. */
+export function openListSpacing(html: string): string {
+  return html.replace(/([^\n])\n(• )/g, "$1\n\n$2");
+}
+
 /** Soft cap for a single Telegram message body (leave room for title). */
 export const TELEGRAM_BODY_SOFT_MAX = 2800;
 

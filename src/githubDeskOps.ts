@@ -253,23 +253,31 @@ export async function listOpenPullRequests(input: {
  * Prefer Fixes/Closes #N in title/body; else head branch containing the number;
  * else the sole open PR in the repo.
  */
-export async function findOpenPrForTicket(input: {
-  ticketId: string;
-  repoUrl?: string;
-  token?: string;
-}): Promise<OpenPullRequest | null> {
+function resolveTicketOwnerRepo(
+  ticketId: string,
+  repoUrl?: string,
+): { owner: string; repo: string; number: number } | null {
   const parsed =
-    parseGithubTicketId(input.ticketId) ??
+    parseGithubTicketId(ticketId) ??
     (() => {
-      const n = parseTicketNumber(input.ticketId);
-      if (!n || !input.repoUrl) return null;
+      const n = parseTicketNumber(ticketId);
+      if (!n || !repoUrl) return null;
       try {
-        const { owner, repo } = parseOwnerRepo(input.repoUrl);
+        const { owner, repo } = parseOwnerRepo(repoUrl);
         return { owner, repo, number: n };
       } catch {
         return null;
       }
     })();
+  return parsed;
+}
+
+export async function findOpenPrForTicket(input: {
+  ticketId: string;
+  repoUrl?: string;
+  token?: string;
+}): Promise<OpenPullRequest | null> {
+  const parsed = resolveTicketOwnerRepo(input.ticketId, input.repoUrl);
   if (!parsed) return null;
 
   const open = await listOpenPullRequests({
@@ -278,6 +286,45 @@ export async function findOpenPrForTicket(input: {
     token: input.token,
   });
   return pickOpenPrForIssue(open, parsed.number);
+}
+
+/** Recently merged PR for this issue (sync when human says merged / task done). */
+export async function findMergedPrForTicket(input: {
+  ticketId: string;
+  repoUrl?: string;
+  token?: string;
+}): Promise<OpenPullRequest | null> {
+  const parsed = resolveTicketOwnerRepo(input.ticketId, input.repoUrl);
+  if (!parsed) return null;
+
+  const result = await githubApiRest({
+    method: "GET",
+    path: `/repos/${parsed.owner}/${parsed.repo}/pulls?state=closed&sort=updated&direction=desc&per_page=25`,
+    token: input.token,
+  });
+  if (!result.ok || !Array.isArray(result.json)) return null;
+
+  const closed = (result.json as Array<Record<string, unknown>>)
+    .filter((row) => row.merged_at)
+    .map((row) => {
+      const number = Number(row.number);
+      const htmlUrl = String(row.html_url ?? "");
+      const title = String(row.title ?? "");
+      const body = String(row.body ?? "");
+      const head = row.head as { ref?: string } | undefined;
+      if (!Number.isFinite(number) || !htmlUrl) return null;
+      return {
+        prUrl: htmlUrl,
+        number,
+        title,
+        body,
+        headRef: head?.ref?.trim() || "",
+        htmlUrl,
+      } satisfies OpenPullRequest;
+    })
+    .filter((x): x is OpenPullRequest => x != null);
+
+  return pickOpenPrForIssue(closed, parsed.number);
 }
 
 /** Pure matcher — prefer Fixes #N, then head branch, then sole open PR. */
@@ -296,11 +343,51 @@ export function pickOpenPrForIssue(
   );
   if (byClosing) return byClosing;
 
-  const byHead = open.find((pr) => pr.headRef.includes(String(n)));
+  const headNeedle = `luckzone-${n}`;
+  const byHead = open.find((pr) => {
+    const ref = pr.headRef.toLowerCase();
+    return ref.includes(headNeedle) || ref.includes(`issue-${n}`);
+  });
   if (byHead) return byHead;
+
+  const looseHead = open.find((pr) => pr.headRef.includes(String(n)));
+  if (looseHead) return looseHead;
 
   if (open.length === 1) return open[0]!;
   return null;
+}
+
+export type PullRequestMeta = OpenPullRequest & { merged: boolean };
+
+/** Fetch one PR by number — used when the human pastes a GitHub pull URL. */
+export async function fetchPullRequest(input: {
+  owner: string;
+  repo: string;
+  number: number;
+  token?: string;
+}): Promise<PullRequestMeta | null> {
+  const result = await githubApiRest({
+    method: "GET",
+    path: `/repos/${input.owner}/${input.repo}/pulls/${input.number}`,
+    token: input.token,
+  });
+  if (!result.ok) return null;
+  const row = result.json as Record<string, unknown>;
+  const htmlUrl = String(row.html_url ?? "");
+  const number = Number(row.number);
+  const title = String(row.title ?? "");
+  const body = String(row.body ?? "");
+  const head = row.head as { ref?: string } | undefined;
+  if (!htmlUrl || !Number.isFinite(number)) return null;
+  return {
+    prUrl: htmlUrl,
+    number,
+    title,
+    body,
+    headRef: head?.ref?.trim() || "",
+    htmlUrl,
+    merged: Boolean(row.merged_at),
+  };
 }
 
 export async function commentOnPullRequest(input: {

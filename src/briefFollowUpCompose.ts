@@ -5,7 +5,7 @@ import type { LastBriefItem } from "./lastBrief.ts";
 import {
   bold,
   blocks,
-  bullet,
+  code,
   esc,
   labeled,
   labeledUrl,
@@ -91,9 +91,11 @@ export function ensureDeskReplyStructure(plain: string): string {
   }
   flush();
 
-  // Natural chat: leave short unlabeled prose alone (Cursor-like).
+  // Natural chat: leave unlabeled prose alone, including a multi-line list.
+  // A single long paragraph still opens with its first sentence.
   if (sections.size === 0) {
-    if (t.length <= 400) return t;
+    const contentLines = t.split("\n").filter((line) => line.trim());
+    if (contentLines.length > 1 || t.length <= 400) return t;
     return firstSentence(t, 280);
   }
 
@@ -128,17 +130,59 @@ function isDeskHeaderLine(line: string): boolean {
   return false;
 }
 
-function renderDeskBodyLines(lines: string[]): string {
-  return lines
-    .map((line) => {
-      if (!line.trim()) return "";
-      if (/^[-•*]\s+/.test(line)) {
-        return bullet(linkifyLine(line.replace(/^[-•*]\s+/, "")));
-      }
-      return linkifyLine(line);
-    })
+function isSoftHeader(line: string): boolean {
+  const t = line.trim();
+  if (!t || t.length > 48 || !t.endsWith(":")) return false;
+  if (/^[-•*]/.test(t)) return false;
+  return !/[.!?]/.test(t.slice(0, -1));
+}
+
+/** `• 03:00 UTC (0 3 * * *) — Nightly health check` → a phone card. */
+function renderBulletLine(line: string): string {
+  let text = line.replace(/^[-•*]\s+/, "").trim();
+  if (/^https?:\/\//i.test(text)) return linkifyLine(text);
+  let cron = "";
+  const cronMatch = text.match(/\(([^)]+)\)/);
+  if (
+    cronMatch &&
+    /[\d*]/.test(cronMatch[1]!) &&
+    /\s/.test(cronMatch[1]!)
+  ) {
+    cron = cronMatch[1]!.trim();
+    text = text.replace(cronMatch[0], "").replace(/\s{2,}/g, " ").trim();
+  }
+  const split = text.match(/^(.+?)\s+[—–-]\s+([\s\S]+)$/);
+  const rawLead = (split?.[1] ?? text).trim();
+  const lead = rawLead
+    ? rawLead.charAt(0).toUpperCase() + rawLead.slice(1)
+    : "";
+  const detail = split?.[2]?.trim() ?? "";
+  const inner = [
+    lead ? bold(lead) : "",
+    detail ? linkifyLine(detail) : "",
+    cron ? code(cron) : "",
+  ]
     .filter(Boolean)
     .join("\n");
+  return `<blockquote>${inner}</blockquote>`;
+}
+
+function renderDeskBodyLines(lines: string[]): string {
+  const out: string[] = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) continue;
+    if (isSoftHeader(t)) {
+      out.push(bold(t.slice(0, -1).trim()));
+      continue;
+    }
+    if (/^[-•*]\s+/.test(t)) {
+      out.push(renderBulletLine(t));
+      continue;
+    }
+    out.push(linkifyLine(t));
+  }
+  return out.join("\n\n");
 }
 
 /**

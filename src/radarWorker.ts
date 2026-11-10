@@ -8,8 +8,9 @@ import { log } from "./log.ts";
 import { recordJournal } from "./journal.ts";
 import { collectRadar } from "./radarFetch.ts";
 import { saveRadar } from "./radarState.ts";
+import { RADAR_CRON } from "./factorySchedule.ts";
 
-export const RADAR_CRON = "0 7 * * 5";
+export { RADAR_CRON } from "./factorySchedule.ts";
 
 type RadarReadResult = { listed: number; sourcesOk: number; kept: boolean };
 

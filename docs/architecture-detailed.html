@@ -4,106 +4,237 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agent-sdlc · detailed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #f6f5f2;
-    --ink: #1d1c1a;
-    --dim: #6f6c66;
-    --line: #d9d5cd;
-    --panel: #fff;
-    --see: #0f766e;
-    --clock: #1d4ed8;
-    --walk: #b45309;
-    --hand: #6d28d9;
-    --keep: #3f6212;
+    color-scheme: dark;
+    --ink: #e7eef8;
+    --ink-soft: #c9d4e4;
+    --muted: #b7c3d4;
+    --line: rgba(148, 163, 184, 0.28);
+    --line-strong: rgba(148, 163, 184, 0.48);
+    --paper: #020617;
+    --panel: #0b1220;
+    --panel-2: #111a2b;
+    --accent: #22d3ee;
+    --font: "Outfit", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse 42% 32% at 0% -8%, rgba(240, 171, 252, 0.08), transparent 55%),
+      radial-gradient(ellipse 36% 28% at 100% 0%, rgba(34, 211, 238, 0.08), transparent 50%),
+      var(--paper);
     color: var(--ink);
-    font: 15px/1.45 "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    font: 15px/1.45 var(--font);
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100vh;
-    width: 100%;
     overflow: hidden;
   }
   header {
-    padding: 16px 22px 12px;
+    padding: 14px 18px 12px;
     border-bottom: 1px solid var(--line);
-    background: var(--panel);
+    background: rgba(11, 18, 32, 0.94);
   }
-  h1 { margin: 0; font-size: 1.15rem; letter-spacing: -0.02em; }
-  header p { margin: 4px 0 0; color: var(--dim); font-size: 0.92rem; }
-  header a { color: var(--see); }
+  .top {
+    display: flex;
+    gap: 18px;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .eyebrow {
+    margin: 0 0 3px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+  h1 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: -0.03em; }
+  header p.lead { margin: 6px 0 0; max-width: 62rem; color: var(--muted); }
+  header a { color: var(--accent); }
+  header a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .find {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    min-width: 220px;
+  }
+  .find label { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
+  .find input {
+    width: 240px;
+    font: 0.92rem/1.2 var(--font);
+    color: var(--ink);
+    background: #070d18;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .find-count { min-height: 1em; font-family: var(--mono); font-size: 0.72rem; color: var(--accent); }
+  .shelves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .shelves button {
+    font: 500 0.8rem/1 var(--font);
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 5px 10px;
+    cursor: pointer;
+  }
+  .shelves button.is-on { background: rgba(255, 255, 255, 0.05); }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 340px;
     min-height: 0;
-    min-width: 0;
   }
-  .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; cursor: grab; }
+  .stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    cursor: grab;
+    background:
+      radial-gradient(ellipse 36% 28% at 50% 30%, rgba(34, 211, 238, 0.05), transparent 70%),
+      linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+      #070d18;
+    background-size: auto, 40px 40px, 40px 40px, auto;
+  }
   .stage.is-drag { cursor: grabbing; }
   svg { width: 100%; height: 100%; display: block; }
-  .node text { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
-  .edge { fill: none; stroke: #b7b2a8; stroke-width: 1.25; }
-  .edge.is-on { stroke: var(--ink); stroke-width: 2; }
+  .node text { font-family: var(--mono); font-size: 11px; fill: var(--ink); }
+  .node .chip { fill: rgba(2, 6, 23, 0.92); }
+  .edge { fill: none; stroke-width: 1.6; }
+  .edge-flow {
+    fill: none;
+    stroke: #f8fafc;
+    stroke-width: 1.15;
+    stroke-dasharray: 4 12;
+    animation: flow 0.85s linear infinite;
+  }
+  @keyframes flow { to { stroke-dashoffset: -32; } }
   .node { cursor: pointer; }
-  .node circle { stroke: #fff; stroke-width: 2; }
-  .node.is-dim { opacity: 0.18; }
-  .col-title { font-size: 12px; font-weight: 650; letter-spacing: 0.02em; }
+  .node.is-dim { opacity: 0.28; }
+  .col-title { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; }
+  .zoom {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    gap: 6px;
+    z-index: 2;
+  }
+  .zoom button {
+    font: 600 0.85rem/1 var(--font);
+    color: var(--ink);
+    background: rgba(11, 18, 32, 0.92);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    min-width: 2.1rem;
+    min-height: 2.1rem;
+    padding: 0 0.7rem;
+    cursor: pointer;
+  }
+  .zoom button:hover { border-color: var(--accent); }
   aside {
     border-left: 1px solid var(--line);
     background: var(--panel);
-    padding: 18px 18px 24px;
+    padding: 16px 16px 28px;
     overflow: auto;
   }
-  aside h2 { margin: 0 0 6px; font-size: 1.05rem; }
-  aside .group { margin: 0 0 10px; font-size: 0.78rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
-  aside .story { margin: 0 0 14px; }
-  aside h3 { margin: 0 0 8px; font-size: 0.78rem; color: var(--dim); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+  aside h2 { margin: 0 0 8px; font-size: 1.25rem; letter-spacing: -0.02em; }
+  aside .group { margin: 0 0 8px; font-family: var(--mono); font-size: 0.75rem; font-weight: 600; }
+  aside .story { margin: 0 0 12px; color: var(--ink-soft); }
+  aside h3 { margin: 14px 0 6px; font-family: var(--mono); font-size: 0.75rem; color: var(--muted); font-weight: 600; }
+  .shelf-card {
+    display: block;
+    width: 100%;
+    text-align: left;
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-left-width: 3px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--ink-soft);
+    font: inherit;
+    cursor: pointer;
+  }
+  .shelf-card strong { color: var(--ink); }
+  .shelf-card:hover { border-color: var(--line-strong); }
+  .talk { margin: 0 0 10px; }
+  .talk p { margin: 0 0 6px; font-family: var(--mono); font-size: 0.72rem; font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips button {
     font: inherit;
-    font-size: 0.82rem;
-    border: 1px solid var(--line);
-    background: var(--bg);
+    font-size: 0.8rem;
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    background: var(--panel-2);
     border-radius: 999px;
-    padding: 3px 8px;
+    padding: 4px 9px;
     cursor: pointer;
   }
-  .chips button:hover { border-color: var(--ink); }
-  .file { margin-top: 14px; color: var(--dim); font-size: 0.82rem; font-family: ui-monospace, monospace; }
-  @media (max-width: 800px) {
-    .layout { grid-template-columns: 1fr; grid-template-rows: minmax(280px, 50vh) auto; }
+  .chips button:hover { border-color: var(--accent); }
+  .file { margin-top: 14px; color: var(--accent); font-size: 0.8rem; font-family: var(--mono); }
+  .hint { margin: 8px 0 0; color: var(--muted); font-size: 0.82rem; }
+  @media (max-width: 900px) {
+    .top { flex-direction: column; align-items: stretch; }
+    .find { align-items: stretch; }
+    .find input { width: 100%; }
+    .layout { grid-template-columns: 1fr; grid-template-rows: minmax(340px, 54vh) auto; }
     aside { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .edge-flow { animation: none; display: none; }
+    .node circle.dot { filter: none; }
   }
 </style>
 </head>
 <body>
 <header>
-  <h1>Detailed</h1>
-  <p>Every piece that exists is a dot. The tint is the shelf it sits under. <strong>ARMS</strong> is Applications, Routines, Memory, Skills. Click a dot. The short shelf is the <a href="./architecture-onion.html">overview</a>.</p>
+  <div class="top">
+    <div>
+      <p class="eyebrow">agent-sdlc</p>
+      <h1>Detailed</h1>
+      <p class="lead">Every piece that exists is a dot. The tint is the shelf it sits under. <strong>ARMS</strong> is Applications, Routines, Memory, Skills. Click a dot. The short shelf is the <a href="./architecture-onion.html">overview</a>.</p>
+    </div>
+    <div class="find">
+      <label for="find">Find a piece</label>
+      <input id="find" type="search" placeholder="Name, file, or a word in the story" autocomplete="off" />
+      <span class="find-count" id="findCount"></span>
+    </div>
+  </div>
+  <div class="shelves" id="shelves" aria-label="Shelves"></div>
 </header>
 <div class="layout">
   <div class="stage" id="stage">
+    <div class="zoom" aria-label="Map view">
+      <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+      <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+      <button type="button" id="zoomReset">Reset view</button>
+    </div>
     <svg id="graph" role="img" aria-label="Graph of factory pieces and who they talk to"></svg>
   </div>
   <aside id="panel">
     <h2>Click a dot</h2>
-    <p class="story">Click a dot. Only that piece's lines show, so you can see who it talks to. Drag to move. Scroll to zoom.</p>
+    <p class="story">Click a dot. Only that piece's lines show, so you can see who it talks to.</p>
   </aside>
 </div>
 <script>
 var GROUPS = [
-  { id: "you", letter: "", title: "You open", color: "#115e59" },
-  { id: "apps", letter: "A", title: "Applications", color: "#6d28d9" },
-  { id: "routines", letter: "R", title: "Routines", color: "#1d4ed8" },
-  { id: "walk", letter: "", title: "Inside ticket-run", color: "#b45309" },
-  { id: "skills", letter: "S", title: "Skills", color: "#0f766e" },
-  { id: "memory", letter: "M", title: "Memory", color: "#3f6212" },
-  { id: "building", letter: "", title: "The building", color: "#44403c" }
+  { id: "you", letter: "", title: "You open", color: "#f0abfc", note: "The five tabs on the desk, and the lock on the door." },
+  { id: "apps", letter: "A", title: "Applications", color: "#a78bfa", note: "Hands that touch the outside world." },
+  { id: "routines", letter: "R", title: "Routines", color: "#22d3ee", note: "Clocks and doorbells that start work." },
+  { id: "walk", letter: "", title: "Inside ticket-run", color: "#fb923c", note: "The rooms one ticket walks through." },
+  { id: "skills", letter: "S", title: "Skills", color: "#34d399", note: "How a hard moment is done." },
+  { id: "memory", letter: "M", title: "Memory", color: "#fbbf24", note: "The drawers under .data." },
+  { id: "building", letter: "", title: "The building", color: "#94a3b8", note: "What stays switched on." }
 ];
 var NODES = [
   { id: "desk", group: "you", label: "Desk", story: "Desk shows tickets in flight, and Start, Pause, Stop, and Archive.", file: "src/operatorUi.ts" },
@@ -247,27 +378,39 @@ var EDGES = [
 var byId = {};
 NODES.forEach(function (n) { byId[n.id] = n; });
 var selected = null;
-var COL = 268, ROW = 52;
-var vx = 12, vy = 4, vw = 1800, vh = 920;
+var shelfFocus = null;
+var query = "";
+var COL = 300, ROW = 42;
+var vx = 8, vy = 4, vw = 2200, vh = 900;
+var home = { x: vx, y: vy, w: vw, h: vh };
+var SVG = "http://www.w3.org/2000/svg";
+var plateDown = null;
 
 function place() {
   var right = 0, bottom = 0;
   GROUPS.forEach(function (g, gi) {
     var members = NODES.filter(function (n) { return n.group === g.id; });
     members.forEach(function (n, i) {
-      n.x = 56 + gi * COL;
-      n.y = 72 + i * ROW;
+      n.x = 78 + gi * COL;
+      n.y = 86 + i * ROW;
       if (n.x > right) right = n.x;
       if (n.y > bottom) bottom = n.y;
     });
   });
-  vw = right + 230;
-  vh = bottom + 44;
+  vx = 4;
+  vy = 0;
+  vw = right + 240;
+  vh = bottom + 56;
+  home = { x: vx, y: vy, w: vw, h: vh };
 }
 
 function colorOf(node) {
   for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].id === node.group) return GROUPS[i].color;
-  return "#444";
+  return "#7dd3fc";
+}
+
+function groupOf(id) {
+  return GROUPS.filter(function (g) { return g.id === id; })[0];
 }
 
 function neighbors(id) {
@@ -279,78 +422,290 @@ function neighbors(id) {
   return set;
 }
 
+function matches(n) {
+  if (!query) return true;
+  var q = query.toLowerCase();
+  return n.label.toLowerCase().indexOf(q) >= 0 || n.file.toLowerCase().indexOf(q) >= 0 || n.story.toLowerCase().indexOf(q) >= 0;
+}
+
+function matchList() {
+  return NODES.filter(matches);
+}
+
+function isDim(n, near) {
+  if (query) return !matches(n) && selected !== n.id;
+  if (selected) return selected !== n.id && !(near && near[n.id]);
+  if (shelfFocus) return n.group !== shelfFocus;
+  return false;
+}
+
+function el(name) {
+  return document.createElementNS(SVG, name);
+}
+
+function shelfName(g) {
+  return (g.letter ? g.letter + " · " : "") + g.title;
+}
+
+function curve(a, b) {
+  var sameShelf = Math.abs(a.x - b.x) < 30;
+  if (sameShelf) {
+    var my = (a.y + b.y) / 2;
+    return "M " + a.x + " " + a.y + " Q " + (a.x - 36) + " " + my + " " + b.x + " " + b.y;
+  }
+  var lane = Math.abs(a.y - b.y) < 12 ? Math.min(a.y, b.y) - 22 : (a.y + b.y) / 2;
+  return "M " + a.x + " " + a.y + " C " + a.x + " " + lane + ", " + b.x + " " + lane + ", " + b.x + " " + b.y;
+}
+
+function chamfer(x, y, w, h, cut) {
+  return "M " + (x + cut) + " " + y +
+    " H " + (x + w - cut) +
+    " L " + (x + w) + " " + (y + cut) +
+    " V " + (y + h - cut) +
+    " L " + (x + w - cut) + " " + (y + h) +
+    " H " + (x + cut) +
+    " L " + x + " " + (y + h - cut) +
+    " V " + (y + cut) + " Z";
+}
+
 function render() {
   var svg = document.getElementById("graph");
   svg.setAttribute("viewBox", vx + " " + vy + " " + vw + " " + vh);
   svg.replaceChildren();
+  var defs = el("defs");
+  var filter = el("filter");
+  filter.setAttribute("id", "glow");
+  filter.setAttribute("x", "-90%");
+  filter.setAttribute("y", "-90%");
+  filter.setAttribute("width", "280%");
+  filter.setAttribute("height", "280%");
+  var blur = el("feGaussianBlur");
+  blur.setAttribute("stdDeviation", "2.6");
+  blur.setAttribute("result", "b");
+  var merge = el("feMerge");
+  var n1 = el("feMergeNode");
+  n1.setAttribute("in", "b");
+  var n2 = el("feMergeNode");
+  n2.setAttribute("in", "SourceGraphic");
+  merge.appendChild(n1);
+  merge.appendChild(n2);
+  filter.appendChild(blur);
+  filter.appendChild(merge);
+  defs.appendChild(filter);
+  svg.appendChild(defs);
+
+  var span = 0;
+  GROUPS.forEach(function (g) {
+    var members = NODES.filter(function (n) { return n.group === g.id; });
+    if (members.length > 1) span = Math.max(span, members[members.length - 1].y - members[0].y);
+  });
+
   GROUPS.forEach(function (g) {
     var members = NODES.filter(function (n) { return n.group === g.id; });
     if (!members.length) return;
-    var x0 = members[0].x, y0 = members[0].y, y1 = members[members.length - 1].y;
-    var plate = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    plate.setAttribute("x", x0 - 26);
-    plate.setAttribute("y", y0 - 32);
-    plate.setAttribute("width", "240");
-    plate.setAttribute("height", String((y1 - y0) + 58));
-    plate.setAttribute("rx", "14");
+    var x0 = members[0].x;
+    var y0 = members[0].y;
+    var focused = shelfFocus === g.id;
+    var plate = el("path");
+    plate.setAttribute("d", chamfer(x0 - 34, y0 - 46, 268, span + 78, 14));
     plate.setAttribute("fill", g.color);
-    plate.setAttribute("opacity", "0.09");
+    plate.setAttribute("fill-opacity", focused ? "0.1" : "0.045");
+    plate.setAttribute("stroke", g.color);
+    plate.setAttribute("stroke-opacity", focused ? "0.85" : "0.32");
+    plate.setAttribute("stroke-width", focused ? "1.6" : "1");
+    plate.addEventListener("pointerdown", function (event) {
+      plateDown = { x: event.clientX, y: event.clientY, id: g.id };
+    });
+    plate.addEventListener("click", function (event) {
+      event.stopPropagation();
+      if (!plateDown || plateDown.id !== g.id) return;
+      var dx = event.clientX - plateDown.x;
+      var dy = event.clientY - plateDown.y;
+      if (dx * dx + dy * dy > 25) return;
+      focusShelf(g.id);
+    });
     svg.appendChild(plate);
-    var title = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    var rule = el("line");
+    rule.setAttribute("x1", x0 - 20);
+    rule.setAttribute("x2", x0 + 150);
+    rule.setAttribute("y1", y0 - 58);
+    rule.setAttribute("y2", y0 - 58);
+    rule.setAttribute("stroke", g.color);
+    rule.setAttribute("stroke-width", "2");
+    svg.appendChild(rule);
+    var title = el("text");
     title.setAttribute("class", "col-title");
-    title.setAttribute("x", x0 - 14);
-    title.setAttribute("y", y0 - 40);
-    title.setAttribute("text-anchor", "start");
+    title.setAttribute("x", x0 - 20);
+    title.setAttribute("y", y0 - 66);
     title.setAttribute("fill", g.color);
-    title.textContent = (g.letter ? g.letter + " · " : "") + g.title;
+    title.textContent = shelfName(g);
     svg.appendChild(title);
   });
+
   var near = selected ? neighbors(selected) : null;
-  EDGES.forEach(function (e) {
-    var a = byId[e[0]], b = byId[e[1]];
-    if (!a || !b) return;
-    var on = selected && (e[0] === selected || e[1] === selected);
-    if (!on) return;
-    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    var dx = b.x - a.x;
-    var dy = b.y - a.y;
-    var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-    var bow = Math.max(48, Math.min(110, dist * 0.22));
-    var mx = (a.x + b.x) / 2;
-    var my = (a.y + b.y) / 2 - bow;
-    path.setAttribute("d", "M " + a.x + " " + a.y + " Q " + mx + " " + my + " " + b.x + " " + b.y);
-    path.setAttribute("class", "edge" + (on ? " is-on" : ""));
-    svg.appendChild(path);
-  });
+  if (selected) {
+    EDGES.forEach(function (e) {
+      var a = byId[e[0]], b = byId[e[1]];
+      if (!a || !b) return;
+      if (e[0] !== selected && e[1] !== selected) return;
+      var d = curve(a, b);
+      var path = el("path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", "edge");
+      path.setAttribute("stroke", colorOf(a));
+      path.setAttribute("filter", "url(#glow)");
+      svg.appendChild(path);
+      var flow = el("path");
+      flow.setAttribute("d", d);
+      flow.setAttribute("class", "edge-flow");
+      svg.appendChild(flow);
+    });
+  }
+
   NODES.forEach(function (n) {
-    var g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    g.setAttribute("class", "node" + (selected && selected !== n.id && !(near && near[n.id]) ? " is-dim" : ""));
+    var dim = isDim(n, near);
+    var g = el("g");
+    g.setAttribute("class", "node" + (dim ? " is-dim" : ""));
     g.setAttribute("role", "button");
+    g.setAttribute("tabindex", "0");
     g.setAttribute("aria-label", n.label);
-    var c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    g.setAttribute("aria-pressed", selected === n.id ? "true" : "false");
+    var hit = el("circle");
+    hit.setAttribute("cx", n.x);
+    hit.setAttribute("cy", n.y);
+    hit.setAttribute("r", "14");
+    hit.setAttribute("fill", "transparent");
+    if (selected === n.id) {
+      var ring = el("circle");
+      ring.setAttribute("cx", n.x);
+      ring.setAttribute("cy", n.y);
+      ring.setAttribute("r", "13");
+      ring.setAttribute("fill", "none");
+      ring.setAttribute("stroke", "#e7eef8");
+      ring.setAttribute("stroke-opacity", "0.85");
+      ring.setAttribute("stroke-width", "1.2");
+      g.appendChild(ring);
+    }
+    var c = el("circle");
+    c.setAttribute("class", "dot");
     c.setAttribute("cx", n.x);
     c.setAttribute("cy", n.y);
-    c.setAttribute("r", selected === n.id ? 9 : 7);
+    c.setAttribute("r", selected === n.id ? "7.5" : "5.5");
     c.setAttribute("fill", colorOf(n));
-    var t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    t.setAttribute("x", n.x + 11);
-    t.setAttribute("y", n.y + 18);
-    t.setAttribute("text-anchor", "start");
+    c.setAttribute("stroke", selected === n.id ? "#e7eef8" : "rgba(2, 6, 23, 0.8)");
+    c.setAttribute("stroke-width", selected === n.id ? "2" : "1.2");
+    if (!dim) c.setAttribute("filter", "url(#glow)");
+    var t = el("text");
+    t.setAttribute("x", n.x + 16);
+    t.setAttribute("y", n.y + 4);
     t.textContent = n.label;
+    g.appendChild(hit);
     g.appendChild(c);
     g.appendChild(t);
     g.addEventListener("click", function (event) {
       event.stopPropagation();
       choose(n.id);
     });
+    g.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      choose(n.id);
+    });
     svg.appendChild(g);
+    if (!n.labelW) n.labelW = t.getBBox().width;
+    var chip = el("rect");
+    chip.setAttribute("class", "chip");
+    chip.setAttribute("x", n.x + 10);
+    chip.setAttribute("y", n.y - 9);
+    chip.setAttribute("width", n.labelW + 12);
+    chip.setAttribute("height", 18);
+    chip.setAttribute("rx", "4");
+    chip.setAttribute("stroke", colorOf(n));
+    chip.setAttribute("stroke-opacity", dim ? "0.25" : "0.55");
+    g.insertBefore(chip, t);
   });
+}
+
+function frameNodes(ids) {
+  var nodes = ids.map(function (id) { return byId[id]; }).filter(Boolean);
+  if (!nodes.length) return;
+  var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  nodes.forEach(function (n) {
+    minX = Math.min(minX, n.x - 48);
+    maxX = Math.max(maxX, n.x + 230);
+    minY = Math.min(minY, n.y - 70);
+    maxY = Math.max(maxY, n.y + 36);
+  });
+  var rect = document.getElementById("stage").getBoundingClientRect();
+  var aspect = rect.width / Math.max(1, rect.height);
+  var bw = Math.max(760, maxX - minX);
+  var bh = Math.max(480, maxY - minY);
+  if (bw / bh < aspect) bw = bh * aspect;
+  else bh = bw / aspect;
+  bw = Math.min(bw, home.w);
+  bh = bw / aspect;
+  vx = (minX + maxX) / 2 - bw / 2;
+  vy = (minY + maxY) / 2 - bh / 2;
+  vw = bw;
+  vh = bh;
 }
 
 function choose(id) {
   selected = selected === id ? null : id;
+  if (selected) {
+    shelfFocus = null;
+    frameNodes([selected].concat(Object.keys(neighbors(selected))));
+    paintShelves();
+  }
   render();
   paintPanel();
+}
+
+function paintShelves() {
+  var row = document.getElementById("shelves");
+  row.replaceChildren();
+  GROUPS.forEach(function (g) {
+    var count = NODES.filter(function (n) { return n.group === g.id; }).length;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = shelfName(g) + " · " + count;
+    b.style.color = g.color;
+    b.style.borderColor = shelfFocus === g.id ? g.color : "";
+    if (shelfFocus === g.id) b.className = "is-on";
+    b.setAttribute("aria-pressed", shelfFocus === g.id ? "true" : "false");
+    b.addEventListener("click", function () { focusShelf(g.id); });
+    row.appendChild(b);
+  });
+}
+
+function focusShelf(id) {
+  if (shelfFocus === id) {
+    shelfFocus = null;
+    vx = home.x;
+    vy = home.y;
+    vw = home.w;
+    vh = home.h;
+  } else {
+    shelfFocus = id;
+    var members = NODES.filter(function (n) { return n.group === id; });
+    var minX = members[0].x - 70;
+    var maxX = members[0].x + 250;
+    var minY = members[0].y - 90;
+    var maxY = members[members.length - 1].y + 48;
+    var rect = document.getElementById("stage").getBoundingClientRect();
+    var aspect = rect.width / Math.max(1, rect.height);
+    var bw = Math.max(520, maxX - minX);
+    var bh = Math.max(420, maxY - minY);
+    if (bw / bh < aspect) bw = bh * aspect;
+    else bh = bw / aspect;
+    vx = (minX + maxX) / 2 - bw / 2;
+    vy = (minY + maxY) / 2 - bh / 2;
+    vw = bw;
+    vh = bh;
+  }
+  paintShelves();
+  render();
+  if (!selected) paintPanel();
 }
 
 function paintPanel() {
@@ -364,13 +719,30 @@ function paintPanel() {
     p.textContent = NODES.length + " dots. Each one exists. The tint is its shelf. A, R, M, and S are ARMS. The other columns are the windows you open, the rooms inside ticket-run, and the building. Click a dot.";
     panel.appendChild(h);
     panel.appendChild(p);
+    GROUPS.forEach(function (g) {
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "shelf-card";
+      card.style.borderLeftColor = g.color;
+      var name = document.createElement("strong");
+      var count = NODES.filter(function (n) { return n.group === g.id; }).length;
+      name.textContent = shelfName(g) + " · " + count + ". ";
+      card.appendChild(name);
+      card.appendChild(document.createTextNode(g.note));
+      card.addEventListener("click", function () { focusShelf(g.id); });
+      panel.appendChild(card);
+    });
+    var hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "Click a shelf to move there. Drag to pan. The wheel and the buttons zoom. Lines appear when you click a dot.";
+    panel.appendChild(hint);
     return;
   }
   var node = byId[selected];
+  var shelf = groupOf(node.group);
   var band = document.createElement("p");
   band.className = "group";
   band.style.color = colorOf(node);
-  var shelf = GROUPS.filter(function (g) { return g.id === node.group; })[0];
   band.textContent = (shelf.letter ? "Under " + shelf.letter + " · " : "") + shelf.title;
   var h2 = document.createElement("h2");
   h2.textContent = node.label;
@@ -379,34 +751,101 @@ function paintPanel() {
   story.textContent = node.story;
   var h3 = document.createElement("h3");
   h3.textContent = "Talks to";
-  var chips = document.createElement("div");
-  chips.className = "chips";
-  Object.keys(neighbors(selected)).forEach(function (nid) {
-    var b = document.createElement("button");
-    b.type = "button";
-    b.textContent = byId[nid].label;
-    b.addEventListener("click", function () { choose(nid); });
-    chips.appendChild(b);
-  });
-  var file = document.createElement("p");
-  file.className = "file";
-  file.textContent = node.file;
   panel.appendChild(band);
   panel.appendChild(h2);
   panel.appendChild(story);
   panel.appendChild(h3);
-  panel.appendChild(chips);
+  var near = neighbors(selected);
+  var any = false;
+  GROUPS.forEach(function (g) {
+    var ids = Object.keys(near).filter(function (nid) { return byId[nid].group === g.id; });
+    if (!ids.length) return;
+    any = true;
+    var block = document.createElement("div");
+    block.className = "talk";
+    var label = document.createElement("p");
+    label.style.color = g.color;
+    label.textContent = shelfName(g);
+    var chips = document.createElement("div");
+    chips.className = "chips";
+    ids.forEach(function (nid) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = byId[nid].label;
+      b.addEventListener("click", function () { choose(nid); });
+      chips.appendChild(b);
+    });
+    block.appendChild(label);
+    block.appendChild(chips);
+    panel.appendChild(block);
+  });
+  if (!any) {
+    var none = document.createElement("p");
+    none.className = "hint";
+    none.textContent = "Nothing else is wired to this dot.";
+    panel.appendChild(none);
+  }
+  var file = document.createElement("p");
+  file.className = "file";
+  file.textContent = node.file;
   panel.appendChild(file);
+}
+
+function zoomBy(factor) {
+  var nextW = Math.max(480, Math.min(home.w * 1.8, vw * factor));
+  var nextH = vh * (nextW / vw);
+  vx += (vw - nextW) / 2;
+  vy += (vh - nextH) / 2;
+  vw = nextW;
+  vh = nextH;
+  render();
+}
+
+function resetView() {
+  shelfFocus = null;
+  vx = home.x;
+  vy = home.y;
+  vw = home.w;
+  vh = home.h;
+  paintShelves();
+  render();
 }
 
 place();
 render();
 paintPanel();
+paintShelves();
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(function () {
+    NODES.forEach(function (n) { n.labelW = 0; });
+    render();
+  });
+}
+
+document.getElementById("zoomIn").addEventListener("click", function () { zoomBy(0.82); });
+document.getElementById("zoomOut").addEventListener("click", function () { zoomBy(1.22); });
+document.getElementById("zoomReset").addEventListener("click", resetView);
+
+var find = document.getElementById("find");
+find.addEventListener("input", function () {
+  query = find.value.trim();
+  var list = query ? matchList() : [];
+  document.getElementById("findCount").textContent = query ? (list.length + (list.length === 1 ? " piece" : " pieces")) : "";
+  render();
+});
+find.addEventListener("keydown", function (event) {
+  if (event.key !== "Enter") return;
+  var list = matchList();
+  if (!list.length || !query) return;
+  event.preventDefault();
+  if (selected === list[0].id) selected = null;
+  choose(list[0].id);
+});
 
 var stage = document.getElementById("stage");
 var drag = null;
 stage.addEventListener("pointerdown", function (event) {
-  if (event.target.closest && event.target.closest(".node")) return;
+  if (event.target.closest && (event.target.closest(".node") || event.target.closest("button"))) return;
   drag = { x: event.clientX, y: event.clientY, vx: vx, vy: vy };
   stage.classList.add("is-drag");
 });
@@ -424,7 +863,7 @@ window.addEventListener("pointerup", function () {
 stage.addEventListener("wheel", function (event) {
   event.preventDefault();
   var factor = event.deltaY > 0 ? 1.08 : 0.92;
-  var nextW = Math.max(420, Math.min(2200, vw * factor));
+  var nextW = Math.max(480, Math.min(home.w * 1.8, vw * factor));
   var nextH = vh * (nextW / vw);
   var rect = stage.getBoundingClientRect();
   var px = (event.clientX - rect.left) / rect.width;
@@ -435,15 +874,12 @@ stage.addEventListener("wheel", function (event) {
   vh = nextH;
   render();
 }, { passive: false });
-svgClickToClear();
-function svgClickToClear() {
-  document.getElementById("graph").addEventListener("click", function () {
-    if (!selected) return;
-    selected = null;
-    render();
-    paintPanel();
-  });
-}
+document.getElementById("graph").addEventListener("click", function () {
+  if (!selected) return;
+  selected = null;
+  render();
+  paintPanel();
+});
 </script>
 </body>
 </html>

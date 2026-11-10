@@ -105,7 +105,11 @@ export async function recordPostPrAutomatedFollowUp(
 }
 
 export type PostPrCoderFollowUpResult =
-  | { ok: true }
+  | {
+      ok: true;
+      prUrl?: string;
+      needsHuman?: { question: string };
+    }
   | { ok: false; reason: "cap_exceeded"; used: number; cap: number };
 
 /**
@@ -122,8 +126,12 @@ export async function postPrCoderFollowUp(input: {
 }): Promise<PostPrCoderFollowUpResult> {
   const prUrl = input.followUp.prUrl?.trim();
   if (!prUrl || !isGitHubPrUrl(prUrl)) {
-    await input.coder.followUp(input.followUp);
-    return { ok: true };
+    const ran = await input.coder.followUp(input.followUp);
+    return {
+      ok: true,
+      ...(ran.prUrl ? { prUrl: ran.prUrl } : {}),
+      ...(ran.needsHuman ? { needsHuman: ran.needsHuman } : {}),
+    };
   }
 
   const jobs = await input.memory.listJobs();
@@ -132,14 +140,18 @@ export async function postPrCoderFollowUp(input: {
     return { ok: false, reason: "cap_exceeded", used, cap };
   }
 
-  await input.coder.followUp(input.followUp);
+  const ran = await input.coder.followUp(input.followUp);
   await recordPostPrAutomatedFollowUp(input.memory, {
     prUrl,
     ...(input.ticketId ? { ticketId: input.ticketId } : {}),
     source: input.source,
     tag: input.eventTag,
   });
-  return { ok: true };
+  return {
+    ok: true,
+    ...(ran.prUrl ? { prUrl: ran.prUrl } : {}),
+    ...(ran.needsHuman ? { needsHuman: ran.needsHuman } : {}),
+  };
 }
 
 /** Review webhook path: needs_you row + attention route when shared cap is exhausted. */

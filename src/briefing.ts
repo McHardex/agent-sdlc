@@ -27,6 +27,7 @@ import { loadStackedPrManifest, stackedPrPositionLabel } from "./stackedPrs.ts";
 import { loadHealthState } from "./healthState.ts";
 import { log } from "./log.ts";
 import { isRealTicket } from "./factoryStatus.ts";
+import { recallJournal } from "./journalRecall.ts";
 import {
   blocks,
   bold,
@@ -130,6 +131,22 @@ export async function sendMorningBriefing({
     }
   } catch (error) {
     log.warn("briefing", "Health line skipped", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  try {
+    const hits = await recallJournal({
+      query: "yesterday",
+      limit: 5,
+    });
+    if (hits && !hits.startsWith("(no journal")) {
+      glanceLines.push(section("Since yesterday"));
+      for (const line of hits.split("\n").slice(0, 5)) {
+        glanceLines.push(bullet(esc(line)));
+      }
+    }
+  } catch (error) {
+    log.warn("briefing", "Journal recall skipped", {
       error: error instanceof Error ? error.message : String(error),
     });
   }

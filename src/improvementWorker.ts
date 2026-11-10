@@ -11,6 +11,9 @@ import { addProposal } from "./proposals.ts";
 import { listProposals } from "./proposals.ts";
 import { buildScoreboard } from "./scoreboard.ts";
 import { skillMissDrafts, skillProofView } from "./skillProof.ts";
+import { IMPROVEMENT_CRON } from "./factorySchedule.ts";
+
+export { IMPROVEMENT_CRON };
 
 export async function runImprovementCycle(now = Date.now()) {
   const since = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -74,7 +77,7 @@ export async function runImprovementCycle(now = Date.now()) {
 export const improvementWorker = inngest.createFunction(
   {
     id: "improvement-cycle",
-    triggers: [{ cron: "0 4 * * *" }],
+    triggers: [{ cron: IMPROVEMENT_CRON }],
   },
   async ({ step }) => {
     const plan = await step.run("improvement-cycle", () => runImprovementCycle());

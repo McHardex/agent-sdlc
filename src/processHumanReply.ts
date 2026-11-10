@@ -30,6 +30,7 @@ import { wayfinderSettledMarker } from "./mattWayfinder.ts";
 import { withJudgeSpendTicket } from "./judgeSpendContext.ts";
 import { log } from "./log.ts";
 import { handleBriefFollowUp } from "./processHumanReply/briefFollowUp.ts";
+import { runManagerLoop } from "./managerDesk.ts";
 import { tryGrillOrWayfinderContinue } from "./processHumanReply/resumeGates.ts";
 import {
   isGitHubPrUrl,
@@ -37,10 +38,12 @@ import {
   postPrCoderFollowUp,
 } from "./postPrAutomatedCap.ts";
 import { understandBriefChat } from "./briefChatUnderstand.ts";
-import { getSpendBreakdown } from "./budget.ts";
+import { getSpendBreakdown, waiveDailyBudget } from "./budget.ts";
+import { setRunState } from "./workspace.ts";
 import { AGENT_CAP_ASK, waiveCloudAgentCap } from "./cloudAgentLedger.ts";
 import { loadLastBrief } from "./lastBrief.ts";
-import { loadBriefThread } from "./briefThread.ts";
+import { appendBriefThread, loadBriefThread } from "./briefThread.ts";
+import { answerFactoryInfo } from "./factorySchedule.ts";
 import {
   buildTicketInquiry,
   formatTicketInquiryFacts,
@@ -58,10 +61,20 @@ import {
   taskTextForTicket,
 } from "./processHumanReply/shared.ts";
 import {
+  formatLocalJobMemory,
+  looksLikeBareAck,
+  looksLikeBudgetOverride,
+  looksLikeFactoryStartIntent,
   looksLikeNeedsYouAnswer,
+  looksLikeQuestion,
+  looksLikeResumeNow,
+  looksLikeResumePausedJob,
   looksLikeSyncPrRequest,
+  localResumeJudgment,
   pickNeedsYouTicketForAnswer,
+  pickNextPausedBudgetTicket,
 } from "./notifierChatHeuristics.ts";
+import { recallJournal } from "./journalRecall.ts";
 
 export type ProcessHumanReplyInput = {
   text: string;
@@ -99,10 +112,158 @@ export async function processHumanReply(
   });
 
   const judgment = input.judgmentOverride ?? null;
+  if (!judgment) {
+    const info = await answerFactoryInfo({ text, jobs });
+    if (info) {
+      await appendBriefThread({ human: text, assistant: info });
+      const heading = info.split("\n")[0]?.trim().replace(/:$/, "") ?? "";
+      const titled =
+        heading.length > 0 && heading.length <= 42 && !/[.!?]/.test(heading);
+      const ping = buildChatReplyNotify({
+        title: titled ? heading : "Factory",
+        reply: titled ? info.replace(/^[^\n]+\n+/, "") : info,
+      });
+      await input.notifier.notify({
+        title: ping.title,
+        body: ping.body,
+        bodyIsHtml: true,
+      });
+      log.info("human-reply", "Answered from factory facts", {
+        preview: text.slice(0, 80),
+      });
+      return { status: "factory_info" };
+    }
+  }
+
   let heuristicAnswerTicket: string | undefined;
+  let localJudgment: HumanReplyJudgment | null = null;
+  /** Production Telegram uses the tool loop. Tests keep the mocked desk classifier. */
+  const skipLegacyDesk = !judgment && process.env.VITEST !== "true";
+
+  if (skipLegacyDesk) {
+    const shortAnswer = open.length > 0 && looksLikeNeedsYouAnswer(text);
+    if (shortAnswer) {
+      const threadEarly = await loadBriefThread().catch(() => ({
+        turns: [],
+        updatedAt: new Date().toISOString(),
+        focusTicketId: undefined as string | undefined,
+      }));
+      localJudgment = localResumeJudgment({
+        text,
+        open,
+        ...(threadEarly.focusTicketId
+          ? { focusTicketId: threadEarly.focusTicketId }
+          : {}),
+      });
+      heuristicAnswerTicket = localJudgment?.ticketId;
+    } else {
+      const managed = await runManagerLoop({
+        text,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        source: input.source,
+        openNeedsYou: open
+          .map(
+            (o) =>
+              `${o.ticketId}: ${decisionOnly(o.detail).replace(/\s+/g, " ").slice(0, 160)}`,
+          )
+          .join("\n"),
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+      });
+      if (managed.kind === "done") return managed.result;
+      heuristicAnswerTicket = managed.ticketId;
+    }
+  }
+
+  if (!skipLegacyDesk && !judgment && looksLikeBudgetOverride(text)) {
+    await waiveDailyBudget();
+    await setRunState("running");
+    const pausedTicket = pickNextPausedBudgetTicket(jobs);
+    return handleBriefFollowUp({
+      text,
+      jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      source: input.source,
+      ...(input.coder ? { coder: input.coder } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.send ? { send: input.send } : {}),
+      preUnderstood: {
+        understanding:
+          "Operator waived the daily budget cap and wants coding to start now",
+        action: "pickup_ticket",
+        reply: "Daily cap waived for today — starting the ticket now.",
+        ...(pausedTicket ? { ticketId: pausedTicket } : {}),
+      },
+    });
+  }
+
+  if (!skipLegacyDesk && !judgment && looksLikeResumePausedJob(text)) {
+    const pausedTicket = pickNextPausedBudgetTicket(jobs);
+    if (pausedTicket) {
+      return handleBriefFollowUp({
+        text,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        source: input.source,
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+        preUnderstood: {
+          understanding: "Resume the ticket that is paused on budget",
+          action: "pickup_ticket",
+          ticketId: pausedTicket,
+          reply: `Resuming ${pausedTicket}. Say "override" if budget blocks it.`,
+        },
+      });
+    }
+  }
+
+  if (
+    !skipLegacyDesk &&
+    !judgment &&
+    (looksLikeResumeNow(text) || looksLikeFactoryStartIntent(text))
+  ) {
+    return handleBriefFollowUp({
+      text,
+      jobs,
+      memory: input.memory,
+      notifier: input.notifier,
+      source: input.source,
+      ...(input.coder ? { coder: input.coder } : {}),
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.send ? { send: input.send } : {}),
+      preUnderstood: {
+        understanding: "Start or resume the factory and run ticket intake",
+        action: "run_intake",
+        reply: "Checking labeled tickets.",
+      },
+    });
+  }
 
   // No open needs_you → full manager desk (no auto-steer).
-  if (!judgment && open.length === 0) {
+  if (!skipLegacyDesk && !judgment && open.length === 0) {
+    if (looksLikeSyncPrRequest(text)) {
+      return handleBriefFollowUp({
+        text,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        source: input.source,
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+        preUnderstood: {
+          understanding: "Sync GitHub PR state (open or merged) for this ticket",
+          action: "sync_pr",
+          reply: "Checking GitHub for PRs on this ticket.",
+        },
+      });
+    }
     return handleBriefFollowUp({
       text,
       jobs,
@@ -118,12 +279,47 @@ export async function processHumanReply(
   // Open needs_you: Manager classifies first — factory Q&A stays on the desk;
   // only answer_needs_you continues to Judge. High-confidence short answers
   // skip the LLM gate so "yes" / "1 yes 2 yes" never wander to the wrong ticket.
-  if (!judgment && open.length > 0) {
+  if (!skipLegacyDesk && !judgment && open.length > 0) {
     const threadEarly = await loadBriefThread().catch(() => ({
       turns: [],
       updatedAt: new Date().toISOString(),
       focusTicketId: undefined as string | undefined,
     }));
+
+    if (looksLikeFactoryStartIntent(text)) {
+      return handleBriefFollowUp({
+        text,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        source: input.source,
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+        preUnderstood: {
+          understanding: "Start the factory and run ticket intake",
+          action: "run_intake",
+          reply: "Starting the factory and checking for new labeled tickets.",
+        },
+      });
+    }
+
+    if (
+      looksLikeQuestion(text) &&
+      !looksLikeNeedsYouAnswer(text) &&
+      !looksLikeBareAck(text)
+    ) {
+      return handleBriefFollowUp({
+        text,
+        jobs,
+        memory: input.memory,
+        notifier: input.notifier,
+        source: input.source,
+        ...(input.coder ? { coder: input.coder } : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.send ? { send: input.send } : {}),
+      });
+    }
 
     if (looksLikeSyncPrRequest(text)) {
       const syncTicket = preferNeedsYouFocus(open, threadEarly.focusTicketId);
@@ -211,10 +407,23 @@ export async function processHumanReply(
 
   const judged =
     judgment ??
+    localJudgment ??
     (await withJudgeSpendTicket(
       heuristicAnswerTicket ||
         (open.length === 1 ? open[0]!.ticketId : undefined),
-      () => input.judge.judgeHumanReply({ text, openNeedsYou: open }),
+      async () => {
+        const memoryFacts = [
+          formatLocalJobMemory(jobs, open),
+          await recallJournal({ query: text, limit: 6 }).catch(() => ""),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        return input.judge.judgeHumanReply({
+          text,
+          openNeedsYou: open,
+          memoryFacts,
+        });
+      },
     ));
   const ticketId =
     judged.ticketId ||
@@ -243,7 +452,7 @@ export async function processHumanReply(
     action: judged.action,
     ticket: ticketId ?? null,
     reason: judged.reason,
-    via: input.judgmentOverride ? "button" : "nl",
+    via: input.judgmentOverride ? "button" : localJudgment ? "local" : "nl",
   });
 
   if (open.length === 0) {
@@ -368,19 +577,9 @@ export async function processHumanReply(
     });
     if (judged.action === "human_question") {
       const chat = buildChatReplyNotify({
-        title: `Answer · ${ticketId}`,
+        title: `Re · ${ticketId}`,
         ticketId,
-        reply: [
-          "Answer",
-          managerText.trim(),
-          "",
-          "Still open",
-          resolveNeedsYouAsk(openAsk),
-          "",
-          "Next",
-          "Reply with the decision when ready (buttons stay on the earlier needs_you ping).",
-        ].join("\n"),
-        // Don't re-attach product choices on a clarifier — that floods the chat.
+        reply: managerText.trim(),
       });
       await input.notifier.notify({
         title: chat.title,

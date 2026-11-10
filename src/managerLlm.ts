@@ -3,10 +3,12 @@
  * Used for stack plan, grill, quality gate, and brief chat — not product coding.
  * Same vendor + API key family as the Cloud Agents coder. Voice STT uses Gemini separately.
  */
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Agent, JsonlLocalAgentStore } from "@cursor/sdk";
+import { fileURLToPath } from "node:url";
+import { Agent, JsonlLocalAgentStore, readOnlyFs, tempFs } from "@cursor/sdk";
+import type { FileSystem, SettingSource } from "@cursor/sdk";
 import type { z } from "zod";
 import { log } from "./log.ts";
 import { getEffectiveSettings } from "./workspace.ts";
@@ -52,9 +54,62 @@ async function resolveModelId(apiKey: string): Promise<string> {
   const env = process.env.MANAGER_LLM_MODEL?.trim();
   if (env) return env;
   if (cachedModelId) return cachedModelId;
-  const { allowlist } = await discoverCloudAgentCoderModelAllowlist({ apiKey });
-  cachedModelId = allowlist.cheap || allowlist.standard || "composer-2.5";
+  const { allowlist, models } = await discoverCloudAgentCoderModelAllowlist({
+    apiKey,
+  });
+  // IDE label "Composer 2.5 Fast" is `composer-2.5` on the Cloud Agents model list.
+  const fast =
+    models.find((m) => m.id === "composer-2.5-fast") ??
+    models.find((m) => m.id === "composer-2.5") ??
+    models.find((m) => /composer-2\.5/i.test(m.id));
+  cachedModelId = fast?.id || allowlist.cheap || "composer-2.5";
   return cachedModelId;
+}
+
+const agentsMdPath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "AGENTS.md",
+);
+
+/** Current map, or null when the file is missing or empty. */
+export async function readManagerAgentsMd(): Promise<string | null> {
+  try {
+    const text = await readFile(agentsMdPath, "utf8");
+    return text.trim() ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The only tree the manager model sees. Cursor loads `/AGENTS.md` as the
+ * project rule when `settingSources` includes `project`. Writes are refused.
+ * Host files, rules, and hooks stay out.
+ */
+export async function managerProjectFs(): Promise<FileSystem> {
+  const text = await readManagerAgentsMd();
+  if (!text) {
+    log.warn("manager-llm", "AGENTS.md missing — manager ask has no project map");
+  }
+  return readOnlyFs(tempFs(text ? { "/AGENTS.md": text } : {}));
+}
+
+/** Local session for every manager ask: project rules on, host repo off. */
+export function managerAskLocal(cwd: string): {
+  cwd: string;
+  store: JsonlLocalAgentStore;
+  settingSources: SettingSource[];
+  reportedWorkspacePath: string;
+  fs: () => Promise<FileSystem>;
+} {
+  return {
+    cwd,
+    store: new JsonlLocalAgentStore(path.join(cwd, "store")),
+    settingSources: ["project"],
+    reportedWorkspacePath: "/",
+    fs: () => managerProjectFs(),
+  };
 }
 
 async function scratchDir(): Promise<string> {
@@ -107,11 +162,7 @@ async function askOnce(input: {
       model: { id: input.modelId },
       // Text-only: no shell/read/edit — Ask-shaped, not a coding agent.
       tools: [],
-      local: {
-        cwd,
-        store: new JsonlLocalAgentStore(path.join(cwd, "store")),
-        settingSources: [],
-      },
+      local: managerAskLocal(cwd),
     }),
   );
 
@@ -142,11 +193,7 @@ export async function warmManagerLlm(apiKey?: string): Promise<void> {
         apiKey: key,
         model: { id: await resolveModelId(key) },
         tools: [],
-        local: {
-          cwd,
-          store: new JsonlLocalAgentStore(path.join(cwd, "store")),
-          settingSources: [],
-        },
+        local: managerAskLocal(cwd),
       });
       await agent[Symbol.asyncDispose]?.().catch(() => undefined);
       log.info("manager-llm", "Warmed Cursor local Ask executor", {

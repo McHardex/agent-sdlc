@@ -2,6 +2,7 @@ import { inngest } from "./client.ts";
 import { pollAndSendTickets } from "./ticketIntake.ts";
 import { isAcceptingWork } from "./workspace.ts";
 import { log } from "./log.ts";
+import { TICKET_INTAKE_CRON } from "./factorySchedule.ts";
 
 /**
  * Slow safety-net ticket discovery (on-demand intake is primary via chat / Operator).
@@ -10,7 +11,7 @@ import { log } from "./log.ts";
 export const ticketIntakeWorker = inngest.createFunction(
   {
     id: "ticket-intake",
-    triggers: [{ cron: "0 */4 * * *" }],
+    triggers: [{ cron: TICKET_INTAKE_CRON }],
   },
   async ({ step }) => {
     const accepting = await step.run("check-run-state", async () =>

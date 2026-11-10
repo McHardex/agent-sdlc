@@ -9,6 +9,7 @@ import { recordJournal } from "./journal.ts";
 import { noteCodeReviewAgents } from "./skillProof.ts";
 import { getActive, workspaceDir } from "./workspace.ts";
 import type { SpendSource } from "./budget.ts";
+import { log } from "./log.ts";
 
 /** Hard max new Cloud Agents one ticket may create in a rolling window. */
 export const MAX_CLOUD_AGENTS_PER_TICKET = Math.max(
@@ -138,20 +139,59 @@ export async function latestAgentIdForTicket(
   return rows.at(-1)?.agentId;
 }
 
+async function bindAgentIdOnRunningJob(ticketId: string, agentId: string): Promise<void> {
+  const { memory } = await import("./memory.ts");
+  const { latestByTicketId } = await import("./jobState.ts");
+  const latest = latestByTicketId(await memory.listJobs()).get(ticketId);
+  if (!latest || latest.status !== "running" || latest.agentId) return;
+  await memory.saveJob({
+    eventId: `agent-bind-${ticketId}-${Date.now()}`,
+    status: "running",
+    detail: latest.detail,
+    createdAt: new Date().toISOString(),
+    ticketId,
+    agentId,
+    ...(latest.repoUrl ? { repoUrl: latest.repoUrl } : {}),
+    ...(latest.modelId ? { modelId: latest.modelId } : {}),
+    ...(latest.agentUrl ? { agentUrl: latest.agentUrl } : {}),
+    ...(latest.branch ? { branch: latest.branch } : {}),
+    ...(latest.summary ? { summary: latest.summary } : {}),
+    ...(latest.blurb ? { blurb: latest.blurb } : {}),
+    ...(latest.priority ? { priority: latest.priority } : {}),
+  });
+}
+
 export async function recordCloudAgentStart(row: {
   ticketId: string;
   agentId: string;
   reason: AgentStartReason;
 }): Promise<void> {
   const ledger = await loadCloudAgentLedger();
-  ledger.starts.push({ ...row, at: new Date().toISOString() });
-  await saveCloudAgentLedger(ledger);
-  await recordJournal({
-    kind: "coder_start",
-    ticketId: row.ticketId,
-    stage: "coding",
-    fields: { agentId: row.agentId, reason: row.reason },
-  });
+  const dup = ledger.starts.some(
+    (s) =>
+      s.ticketId === row.ticketId &&
+      s.agentId === row.agentId &&
+      !s.waived &&
+      Date.now() - Date.parse(s.at) < AGENT_CAP_WINDOW_MS,
+  );
+  if (!dup) {
+    ledger.starts.push({ ...row, at: new Date().toISOString() });
+    await saveCloudAgentLedger(ledger);
+    await recordJournal({
+      kind: "coder_start",
+      ticketId: row.ticketId,
+      stage: "coding",
+      fields: { agentId: row.agentId, reason: row.reason },
+    });
+  }
+  try {
+    await bindAgentIdOnRunningJob(row.ticketId, row.agentId);
+  } catch (error) {
+    log.warn("cloud-agent-ledger", "Could not bind agent on running job", {
+      ticket: row.ticketId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const starts = ledger.starts.filter((start) => start.ticketId === row.ticketId).length;
   await noteCodeReviewAgents(row.ticketId, starts);
 }

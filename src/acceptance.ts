@@ -4,6 +4,27 @@
  * We do not require a heading named "Acceptance" — repos use Test plan, Checklist, etc.
  */
 
+/** Bullets under ## Done when (with or without checkboxes). */
+function criteriaFromDoneWhenSection(task: string): string[] {
+  const m = task.match(/^##\s*Done when\b([\s\S]*?)(?=\n##\s|\n#\s|$)/i);
+  // Also accept "Done when" sections not at column 0 (ticket title lines above).
+  const section =
+    m ??
+    task.match(/\n##\s*Done when\b([\s\S]*?)(?=\n##\s|\n#\s|$)/i);
+  if (!section?.[1]) return [];
+  return section[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\s+/.test(line))
+    .map((line) =>
+      line
+        .replace(/^[-*]\s+/, "")
+        .replace(/^\[[ x]\]\s+/i, "")
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
 /** Pull explicit criteria from a ticket, or fall back to the whole task. */
 export function deriveAcceptanceCriteria(task: string): string[] {
   const lines = task
@@ -22,6 +43,10 @@ export function deriveAcceptanceCriteria(task: string): string[] {
     .filter((line): line is string => Boolean(line));
 
   if (marked.length > 0) return marked;
+
+  const doneWhen = criteriaFromDoneWhenSection(task);
+  if (doneWhen.length > 0) return doneWhen;
+
   return task.trim() ? [task.trim()] : [];
 }
 
