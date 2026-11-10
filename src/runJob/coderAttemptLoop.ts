@@ -159,7 +159,7 @@ export async function runCoderAttemptLoop(
         // Cursor caps concurrent Cloud Agents. If we already have one for this
         // ticket, always reuse it — never unarchive + startTask (that would be 2).
         if (prior.agentId && !allowNewCloudAgent) {
-          const branch = prior.branch || startingRef || "main";
+          const branch = startingRef || prior.branch || "main";
           log.info("job", "Reusing Cloud Agent from before archive", {
             ticket: who,
             agentId: prior.agentId,
@@ -178,6 +178,7 @@ export async function runCoderAttemptLoop(
               allowNewCloudAgent: false,
               preferAgentId: prior.agentId,
               startingRef: branch,
+              ...(stackedPrLayer != null ? { stackedPrLayer } : {}),
             });
           } catch (reuseErr) {
             const stillKnown = ticketId
@@ -241,7 +242,7 @@ export async function runCoderAttemptLoop(
             const binding = ticketId
               ? rememberedCloudAgentBinding(jobsNow, ticketId)
               : {};
-            const branch = binding.branch || startingRef || "main";
+            const branch = startingRef || binding.branch || "main";
             log.info("job", "Reusing the ticket's existing Cloud Agent", {
               ticket: who,
               agentId: known,
@@ -258,6 +259,7 @@ export async function runCoderAttemptLoop(
                 allowNewCloudAgent: false,
                 preferAgentId: known,
                 startingRef: branch,
+                ...(stackedPrLayer != null ? { stackedPrLayer } : {}),
               });
             } catch (reuseErr) {
               if (

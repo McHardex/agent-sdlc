@@ -128,6 +128,8 @@ export type CloudAgentCoderPort = {
     allowNewCloudAgent?: boolean;
     /** From ledger / memory when the latest job row dropped agentId. */
     preferAgentId?: string;
+    /** When >1, reuse agent but open this stack layer's PR (not layer 1's). */
+    stackedPrLayer?: number;
   }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch

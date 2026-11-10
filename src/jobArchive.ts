@@ -271,6 +271,23 @@ export async function resolveExistingCloudAgentForTicket(
   return undefined;
 }
 
+/** Branch + optional PR to reuse when continuing the same agent (not a new stack layer). */
+export function cloudAgentReuseFromBinding(input: {
+  binding: RememberedCloudAgentBinding;
+  startingRef: string;
+  startingRefOverride?: string;
+  stackedPrLayer?: number;
+}): { workBranch: string; reusePr?: string } {
+  const explicitRef = input.startingRefOverride?.trim();
+  const newStackedLayer =
+    input.stackedPrLayer != null && input.stackedPrLayer > 1;
+  const workBranch = newStackedLayer
+    ? explicitRef || input.startingRef
+    : explicitRef || input.binding.branch || input.startingRef;
+  const reusePr = newStackedLayer ? undefined : input.binding.prUrl;
+  return { workBranch, ...(reusePr ? { reusePr } : {}) };
+}
+
 export function rememberedCloudAgentBinding(
   jobs: JobRecord[],
   ticketId: string,

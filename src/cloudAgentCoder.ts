@@ -25,6 +25,7 @@ import {
   taskRequestsFreshCloudAgent,
 } from "./cloudAgentLedger.ts";
 import {
+  cloudAgentReuseFromBinding,
   ensureCloudAgentUnarchived,
   loadWorkspaceJobRecords,
   rememberedCloudAgentBinding,
@@ -777,6 +778,7 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
     ticketId,
     allowNewCloudAgent,
     preferAgentId,
+    stackedPrLayer,
   }) {
     assertCodingTask(task);
     const url = normalizeRepoUrl(repoUrl);
@@ -801,13 +803,19 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
       );
       if (existing) {
         const binding = rememberedCloudAgentBinding(jobs, ticketId);
-        const workBranch = binding.branch || startingRef;
+        const { workBranch, reusePr } = cloudAgentReuseFromBinding({
+          binding,
+          startingRef,
+          startingRefOverride,
+          stackedPrLayer,
+        });
         await ensureCloudAgentUnarchived(existing);
         log.info("coder", "Continuing on existing Cloud Agent instead of creating", {
           ticketId,
           agentId: existing,
           branch: workBranch,
-          reusePr: binding.prUrl ?? null,
+          reusePr: reusePr ?? null,
+          stackedPrLayer: stackedPrLayer ?? null,
         });
         let continued = await cloudAgentCoder.followUp({
           repoUrl: url,
@@ -815,16 +823,20 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
           comment: [
             "Continue this ticket on the existing Cloud Agent.",
             "Do not create a second Cloud Agent.",
-            ...(binding.prUrl
+            ...(reusePr
               ? ["Stay on the existing PR — do not open a second PR."]
-              : []),
+              : stackedPrLayer != null && stackedPrLayer > 1
+                ? [
+                    `Stack layer ${stackedPrLayer}: open this layer's PR on branch \`${workBranch}\` — do not reuse layer 1's PR.`,
+                  ]
+                : []),
             "",
             prompt,
           ].join("\n"),
           agentId: existing,
           ticketId,
           mode: planFirst ? "plan" : "agent",
-          ...(binding.prUrl ? { prUrl: binding.prUrl } : {}),
+          ...(reusePr ? { prUrl: reusePr } : {}),
           ...(modelId ? { modelId } : {}),
         });
         if (continued.needsHuman) {
@@ -837,8 +849,8 @@ export const cloudAgentCoder: CloudAgentCoderPort = {
 
         let final: RunWaitResult = {
           branch: continued.branch ?? workBranch,
-          ...(continued.prUrl || binding.prUrl
-            ? { prUrl: continued.prUrl || binding.prUrl }
+          ...(continued.prUrl || reusePr
+            ? { prUrl: continued.prUrl || reusePr }
             : {}),
         };
         let runId = "continued";

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { JobRecord } from "../src/ports.ts";
 import {
+  cloudAgentReuseFromBinding,
   rememberedCloudAgentBinding,
   resolveExistingCloudAgentForTicket,
 } from "../src/jobArchive.ts";
@@ -145,5 +146,33 @@ describe("rememberedCloudAgentBinding", () => {
     expect(rememberedCloudAgentBinding(jobs, "acme/app#2").prUrl).toBe(
       "https://github.com/acme/app/pull/9",
     );
+  });
+});
+
+describe("cloudAgentReuseFromBinding", () => {
+  const binding = {
+    agentId: "bc-1",
+    branch: "cursor/gh-stack-s01",
+    prUrl: "https://github.com/acme/app/pull/1",
+  };
+
+  it("keeps layer 1 PR when continuing the same work", () => {
+    const { workBranch, reusePr } = cloudAgentReuseFromBinding({
+      binding,
+      startingRef: "main",
+    });
+    expect(workBranch).toBe("cursor/gh-stack-s01");
+    expect(reusePr).toBe(binding.prUrl);
+  });
+
+  it("drops layer 1 PR for stacked layer 2+ and uses promote startingRef", () => {
+    const { workBranch, reusePr } = cloudAgentReuseFromBinding({
+      binding,
+      startingRef: "main",
+      startingRefOverride: "cursor/gh-stack-s01",
+      stackedPrLayer: 2,
+    });
+    expect(workBranch).toBe("cursor/gh-stack-s01");
+    expect(reusePr).toBeUndefined();
   });
 });
