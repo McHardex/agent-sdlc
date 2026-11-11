@@ -1,10 +1,27 @@
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   deriveAcceptanceCriteria,
   formatCriteriaFallbackSection,
   prBodyCoversCriteria,
 } from "./acceptance.ts";
+
+const FACTORY_DEFAULT_REL = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "templates",
+  "factory-default-pull_request_template.md",
+);
+
+let cachedFactoryDefault: string | null = null;
+
+/** Default PR skeleton when a coding repo has no GitHub template (factory-owned). */
+export function factoryDefaultPrTemplate(): string {
+  if (cachedFactoryDefault) return cachedFactoryDefault;
+  cachedFactoryDefault = readFileSync(FACTORY_DEFAULT_REL, "utf8");
+  return cachedFactoryDefault;
+}
 
 /** Common GitHub PR template locations (first hit wins). */
 const TEMPLATE_CANDIDATES = [
@@ -86,25 +103,18 @@ export function buildPrBody({
     return [body, "", closes].join("\n");
   };
 
-  if (!template?.trim()) {
-    return {
-      usedTemplate: false,
-      appendedFallback: true,
-      prBody: withClosing([agentNote, "", fallback].join("\n")),
-    };
-  }
-
-  const trimmed = template.trim();
+  const trimmed = (template?.trim() || factoryDefaultPrTemplate()).trim();
+  const fromRepo = Boolean(template?.trim());
   if (prBodyCoversCriteria({ prBody: trimmed, criteria })) {
     return {
-      usedTemplate: true,
+      usedTemplate: fromRepo,
       appendedFallback: false,
       prBody: withClosing([trimmed, "", agentNote].join("\n")),
     };
   }
 
   return {
-    usedTemplate: true,
+    usedTemplate: fromRepo,
     appendedFallback: true,
     prBody: withClosing([trimmed, "", fallback, "", agentNote].join("\n")),
   };

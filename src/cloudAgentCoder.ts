@@ -180,9 +180,10 @@ function buildPrompt({
     closes
       ? `The FIRST line of the PR body MUST be exactly: ${closes}`
       : null,
-    "PR body MUST include this acceptance checklist:",
+    "PR body MUST use the repo `.github/pull_request_template.md` when present; otherwise use Summary, Product requirements, How to test, Test cases, Checklist, and ## Verification.",
+    "PR body MUST include this acceptance checklist (under Product requirements or Agent verification):",
     agentVerification,
-    "PR body MUST also include a filled ## Verification section (band + commands or files checked).",
+    "PR body MUST include a filled ## Verification section (band + commands or files checked).",
     "Follow the ## Verify band section in this brief exactly — heavy requires matt-pocock-code-review before open; light skips that phase.",
     "Opening the pull request is the LAST step of your sequence. Do not open the PR until the Verify band phase is complete.",
     "A separate manager quality gate will run after the PR opens — do not claim ready if Verification is empty.",
