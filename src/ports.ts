@@ -121,6 +121,15 @@ export type CloudAgentCoderPort = {
     verifyBand?: "light" | "heavy";
     /** Ticket key for the per-ticket Cloud Agent cap and spend attribution. */
     ticketId?: string;
+    /**
+     * When false (default), an existing ledger agent is continued via followUp
+     * instead of POST /agents. Set true for setup-blocked fresh retries.
+     */
+    allowNewCloudAgent?: boolean;
+    /** From ledger / memory when the latest job row dropped agentId. */
+    preferAgentId?: string;
+    /** When >1, reuse agent but open this stack layer's PR (not layer 1's). */
+    stackedPrLayer?: number;
   }) => Promise<StartTaskResult>;
   /**
    * Push a follow-up commit on an existing PR branch
@@ -210,6 +219,8 @@ export type JobRecord = {
    * Why this row is waiting / was claimed — scheduler ranks review > promote > new.
    */
   queueKind?: "review" | "promote" | "new";
+  /** Open PR URL when compaction dropped dedicated pr_opened rows. */
+  prUrl?: string;
 };
 
 /**

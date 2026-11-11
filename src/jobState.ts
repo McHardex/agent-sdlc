@@ -141,6 +141,31 @@ export function findJobByPrUrl({
   return undefined;
 }
 
+/** Bookkeeping row after a human resume — ticket is still live; do not prune its agent. */
+export function isResumeAbandonedJob(job: JobRecord): boolean {
+  return (
+    job.status === "abandoned" && /human replied — resuming/i.test(job.detail)
+  );
+}
+
+/** Whether this ticket should still reuse its Cloud Agent (not factory-done). */
+export function ticketRetainsCloudAgent(
+  jobs: JobRecord[],
+  ticketId: string,
+): boolean {
+  const latest = latestByTicketId(jobs).get(ticketId);
+  if (!latest) return false;
+  if (isResumeAbandonedJob(latest)) return true;
+  return [
+    "running",
+    "queued",
+    "needs_you",
+    "pr_opened",
+    "pr_paused",
+    "paused_budget",
+  ].includes(latest.status);
+}
+
 /** Statuses that block Ticket Intake again for a ticket. */
 export const BLOCKING_JOB_STATUSES = new Set<JobStatus>([
   "running",

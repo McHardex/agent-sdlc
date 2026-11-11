@@ -4,6 +4,18 @@ import {
   deriveFactoryPrTitle,
   heavyBandPrMattVerificationReady,
 } from "../src/cloudAgentCoder.ts";
+import { taskRequestsFreshCloudAgent } from "../src/cloudAgentLedger.ts";
+
+describe("taskRequestsFreshCloudAgent", () => {
+  it("allows a new agent only on setup-blocked retries", () => {
+    expect(
+      taskRequestsFreshCloudAgent(
+        "Fix it\n(Operator asked to retry after fixing Cloud Agent setup/billing/auth.)",
+      ),
+    ).toBe(true);
+    expect(taskRequestsFreshCloudAgent("Fix the header")).toBe(false);
+  });
+});
 
 describe("autoCreatePrOnAgentStart", () => {
   it("keeps autoCreatePR on for light or unset band", () => {

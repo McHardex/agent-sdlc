@@ -84,6 +84,30 @@ describe("compactJobRecords", () => {
     expect(out[0]?.priority).toBe("P0");
   });
 
+  it("backfills prUrl when the latest row is not pr_opened", () => {
+    const jobs: JobRecord[] = [
+      {
+        eventId: "1",
+        status: "pr_opened",
+        detail: "https://github.com/a/b/pull/7",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-7",
+        agentId: "bc-7",
+        branch: "agent/7",
+      },
+      {
+        eventId: "2",
+        status: "needs_you",
+        detail: "confirm approach",
+        createdAt: "2026-01-01T01:00:00.000Z",
+        ticketId: "GH-7",
+      },
+    ];
+    const out = compactJobRecords(jobs);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.prUrl).toBe("https://github.com/a/b/pull/7");
+  });
+
   it("preserves post-pr auto counter rows and drops superseded archived", async () => {
     const {
       dropSupersededArchived,
@@ -257,6 +281,37 @@ describe("reconcilePullRequests", () => {
     expect(latestByTicketId(memory.rows).get("GH-404")?.status).toBe(
       "pr_closed",
     );
+  });
+});
+
+describe("saveJob reactivation from archived", () => {
+  it("carries prUrl and agent binding onto the live row", async () => {
+    await withIsolatedData(async () => {
+      const { memory } = await import("../src/memory.ts");
+      await memory.saveJob({
+        eventId: "arch",
+        status: "archived",
+        detail:
+          "archived — was pr_opened: https://github.com/a/b/pull/12",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        ticketId: "GH-12",
+        agentId: "bc-12",
+        branch: "agent/12",
+      });
+      await memory.saveJob({
+        eventId: "live",
+        status: "needs_you",
+        detail: "confirm",
+        createdAt: "2026-01-01T01:00:00.000Z",
+        ticketId: "GH-12",
+      });
+      const jobs = await memory.listJobs();
+      const live = jobs.find((j) => j.eventId === "live");
+      expect(live?.prUrl).toBe("https://github.com/a/b/pull/12");
+      expect(live?.agentId).toBe("bc-12");
+      expect(live?.branch).toBe("agent/12");
+      expect(jobs.some((j) => j.status === "archived")).toBe(false);
+    });
   });
 });
 
